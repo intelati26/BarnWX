@@ -8,21 +8,19 @@ set right. Both are read from the environment or tools/local.cfg.
 
 obs    one row per reading, t = epoch seconds, every sensor in FIELDS. Values are whole numbers, value x scale (SQLite keeps small whole
        numbers in 1 to 3 bytes); the app divides by the same scale (Field in Db.kt, which must match FIELDS).
-daily  one row per calendar day, local clock time (America/Chicago). The station's own daily counters reset at the same midnight.
+daily  one row per calendar day, in this computer's time zone (set TZ to use another; it should match the phone's). The station's own daily counters reset at the same midnight.
 Only the fields listed are copied: never the record's passkey, device id or location. An `airport` table made by iem_fetch.py is kept.
 
 Cleaning: PM of 999.9 (sensor error) and rain events over 30 in are left out. Rain and strikes per day are summed from counter
 increases, because the station can report yesterday's total in the first reading after midnight."""
 import datetime as D, json, math, os, sqlite3, sys
-from zoneinfo import ZoneInfo
 from config import setting
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else setting('ARCHIVE')
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'src', 'main', 'assets', 'ambient_test.db')
-TZ = ZoneInfo('America/Chicago')
 HPA = 33.8639
 _pf = setting('PRESSURE_FROM')
-OFFSET_FIXED = D.datetime.fromisoformat(_pf).replace(tzinfo=TZ).timestamp() if _pf else 0
+OFFSET_FIXED = D.datetime.fromisoformat(_pf).timestamp() if _pf else 0
 # column, Ambient field, scale
 FIELDS = [('temp', 'tempf', 10), ('dew', 'dewPoint', 10), ('feels', 'feelsLike', 10), ('rh', 'humidity', 1),
           ('wind', 'windspeedmph', 10), ('gust', 'windgustmph', 10), ('dir', 'winddir', 1), ('dir10', 'winddir_avg10m', 1),
@@ -87,7 +85,7 @@ def main():
     temp_at = {t // 300: val(r, 'temp') for t, r in rows}; pres_at = {t // 300: val(r, 'pres') for t, r in rows}
     days, prev = {}, {'rday': None, 'lday': None}
     for t, r in rows:
-        dt = D.datetime.fromtimestamp(t, TZ)
+        dt = D.datetime.fromtimestamp(t)
         a = days.setdefault(dt.date(), {'r': [], 'rain': 0.0, 'strikes': 0, 'wet': 0, 'run': 0, 'last_wet': None, 'near': None, 'lt': False})
         a['r'].append((t, r))
         for col, out in (('rday', 'rain'), ('lday', 'strikes')):
@@ -106,7 +104,7 @@ def main():
         s = lambda c: [(val(r, c), t) for t, r in a['r'] if r[IX[c]] is not None]
         T = s('temp')
         if not T: continue
-        mid = lambda x: int(D.datetime(x.year, x.month, x.day, tzinfo=TZ).timestamp())
+        mid = lambda x: int(D.datetime(x.year, x.month, x.day).timestamp())
         v = lambda c: [x for x, _ in s(c)]
         lo, hi = min(T), max(T, key=lambda x: (x[0], -x[1])); g = max(s('gust'), key=lambda x: (x[0], -x[1]))
         ws = [(val(r, 'wind'), val(r, 'dir')) for _, r in a['r'] if r[IX['wind']] and r[IX['dir']] is not None]

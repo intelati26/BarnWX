@@ -27,7 +27,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
 
-val zone: ZoneId = ZoneId.of("America/Chicago")
+/** The phone's time zone, read on each use so a change applies without restarting. */
+val zone: ZoneId get() = ZoneId.systemDefault()
 private val hour = DateTimeFormatter.ofPattern("h a")
 private fun hourName(t: Long) = Instant.ofEpochSecond(t).atZone(zone).format(hour)
 private val clock = DateTimeFormatter.ofPattern("h:mm a")
