@@ -1,0 +1,10 @@
+build/
+.gradle/
+local.properties
+app/src/main/assets/*.db
+*.apk
+
+# private notes and settings
+*.local.md
+tools/local.cfg
+*.png

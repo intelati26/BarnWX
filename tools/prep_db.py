@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Make the app's database from a station archive: SQLite, table obs(dateutc INTEGER ms, record TEXT: the raw Ambient JSON), read only.
+
+    python3 tools/prep_db.py [SOURCE.db]   ->  app/src/main/assets/ambient_test.db
+
+SOURCE.db can also come from ARCHIVE; PRESSURE_FROM (ISO local time) drops relative pressure recorded before the station's offset was
+set right. Both are read from the environment or tools/local.cfg.
+
+obs    one row per reading, t = epoch seconds, every sensor in FIELDS. Values are whole numbers, value x scale (SQLite keeps small whole
+       numbers in 1 to 3 bytes); the app divides by the same scale (Field in Db.kt, which must match FIELDS).
+daily  one row per calendar day, local clock time (America/Chicago). The station's own daily counters reset at the same midnight.
+Only the fields listed are copied: never the record's passkey, device id or location. An `airport` table made by iem_fetch.py is kept.
+
+Cleaning: PM of 999.9 (sensor error) and rain events over 30 in are left out. Rain and strikes per day are summed from counter
+increases, because the station can report yesterday's total in the first reading after midnight."""
+import datetime as D, json, math, os, sqlite3, sys
+from zoneinfo import ZoneInfo
+from config import setting
+
+SRC = sys.argv[1] if len(sys.argv) > 1 else setting('ARCHIVE')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'src', 'main', 'assets', 'ambient_test.db')
+TZ = ZoneInfo('America/Chicago')
+HPA = 33.8639
+_pf = setting('PRESSURE_FROM')
+OFFSET_FIXED = D.datetime.fromisoformat(_pf).replace(tzinfo=TZ).timestamp() if _pf else 0
+# column, Ambient field, scale
+FIELDS = [('temp', 'tempf', 10), ('dew', 'dewPoint', 10), ('feels', 'feelsLike', 10), ('rh', 'humidity', 1),
+          ('wind', 'windspeedmph', 10), ('gust', 'windgustmph', 10), ('dir', 'winddir', 1), ('dir10', 'winddir_avg10m', 1),
+          ('pres', 'baromrelin', 10), ('pabs', 'baromabsin', 10),       # stored as hPa
+          ('rrate', 'hourlyrainin', 100), ('rday', 'dailyrainin', 100), ('revent', 'eventrainin', 100), ('rweek', 'weeklyrainin', 100),
+          ('rmonth', 'monthlyrainin', 100), ('ryear', 'yearlyrainin', 100), ('solar', 'solarradiation', 1), ('uv', 'uv', 1),
+          ('lhour', 'lightning_hour', 1), ('lday', 'lightning_day', 1), ('ldist', 'lightning_distance', 10), ('ltime', 'lightning_time', 1),
+          ('tin', 'tempinf', 10), ('rhin', 'humidityin', 1), ('dewin', 'dewPointin', 10), ('feelsin', 'feelsLikein', 10),
+          ('t1', 'temp1f', 10), ('rh1', 'humidity1', 1), ('dew1', 'dewPoint1', 10), ('feels1', 'feelsLike1', 10),
+          ('pm25', 'pm25', 10), ('pm25d', 'pm25_24h', 10), ('aqi', 'aqi_pm25', 1), ('pm25in', 'pm25_in_aqin', 10), ('pm10in', 'pm10_in_aqin', 10),
+          ('co2', 'co2_in_aqin', 1), ('bout', 'battout', 1), ('bin', 'battin', 1), ('b1', 'batt1', 1), ('b25', 'batt_25', 1),
+          ('bco2', 'batt_co2', 1), ('blight', 'batt_lightning', 1)]
+COLS = [f[0] for f in FIELDS]; IX = {c: i for i, c in enumerate(COLS)}
+
+
+def convert(t, d):
+    r = []
+    for col, key, scale in FIELDS:
+        v = d.get(key)
+        if v is not None:
+            if col in ('pres', 'pabs'): v *= HPA
+            if col == 'pres' and t < OFFSET_FIXED: v = None
+            elif col in ('pm25', 'pm25d', 'pm25in', 'pm10in') and v >= 999: v = None
+            elif col == 'aqi' and (d.get('pm25') or 0) >= 999: v = None
+            elif col == 'revent' and v > 30: v = None
+            elif col == 'ltime': v = v // 1000 if v > 1.7e12 else None
+        r.append(None if v is None else round(v * scale))
+    return r
+
+
+def vapor(dew_f):
+    c = (dew_f - 32) / 1.8
+    return 6.112 * math.exp(17.67 * c / (c + 243.5))
+
+
+DAILY = '''day INTEGER PRIMARY KEY, start_t INTEGER, end_t INTEGER, n INTEGER, tmin REAL, tmin_t INTEGER, tmax REAL, tmax_t INTEGER, tmean REAL,
+ dmin REAL, dmax REAL, rhmin REAL, rhmax REAL, vp REAL, gust REAL, gust_t INTEGER, wmean REAL, wdir REAL, pmin REAL, pmax REAL, dp3 REAL, dp3_t INTEGER,
+ rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER'''
+
+
+def main():
+    if not SRC:
+        sys.exit('no archive: give SOURCE.db or set ARCHIVE')
+    src = sqlite3.connect(f'file:{SRC}?mode=ro', uri=True)
+    rows = [(ms // 1000, convert(ms // 1000, json.loads(rec))) for ms, rec in src.execute('select dateutc, record from obs order by dateutc')]
+    airport = []
+    if os.path.exists(OUT):
+        old = sqlite3.connect(OUT)
+        if old.execute("select 1 from sqlite_master where name='airport'").fetchone(): airport = old.execute('select * from airport').fetchall()
+        old.close()
+    tmp = OUT + '.new'
+    if os.path.exists(tmp): os.remove(tmp)
+    o = sqlite3.connect(tmp)
+    o.execute(f"CREATE TABLE obs (t INTEGER PRIMARY KEY, {', '.join(c + ' INTEGER' for c in COLS)})")
+    o.executemany(f"insert into obs values ({','.join('?' * (len(COLS) + 1))})", [(t, *r) for t, r in rows])
+    o.execute(f'CREATE TABLE daily ({DAILY})')
+    o.execute('create table airport (station TEXT, t INTEGER, temp REAL, dew REAL, rh REAL, wind REAL, gust REAL, pres REAL, PRIMARY KEY (station, t)) WITHOUT ROWID')
+    o.executemany('insert into airport values (?,?,?,?,?,?,?,?)', airport)
+
+    scale = {c: s for c, _, s in FIELDS}
+    val = lambda r, c: None if r[IX[c]] is None else r[IX[c]] / scale[c]
+    temp_at = {t // 300: val(r, 'temp') for t, r in rows}; pres_at = {t // 300: val(r, 'pres') for t, r in rows}
+    days, prev = {}, {'rday': None, 'lday': None}
+    for t, r in rows:
+        dt = D.datetime.fromtimestamp(t, TZ)
+        a = days.setdefault(dt.date(), {'r': [], 'rain': 0.0, 'strikes': 0, 'wet': 0, 'run': 0, 'last_wet': None, 'near': None, 'lt': False})
+        a['r'].append((t, r))
+        for col, out in (('rday', 'rain'), ('lday', 'strikes')):
+            v = val(r, col)
+            if v is None: continue
+            p = prev[col]; inc = 0 if p is None else (v if v < p else v - p); prev[col] = v
+            a[out] += inc
+            if col == 'lday' and inc > 0 and val(r, 'ldist') is not None: a['near'] = min(a['near'] or 99, val(r, 'ldist'))
+            if col == 'rday' and inc > 0:      # a wet spell: rain tips no more than 30 minutes apart
+                a['spell'] = a['spell'] if a['last_wet'] and t - a['last_wet'] <= 1800 else t
+                a['last_wet'] = t; a['wet'] = max(a['wet'], (t - a['spell']) // 60 + 5)
+        if r[IX['lday']] is not None: a['lt'] = True
+
+    out = []
+    for day, a in sorted(days.items()):
+        s = lambda c: [(val(r, c), t) for t, r in a['r'] if r[IX[c]] is not None]
+        T = s('temp')
+        if not T: continue
+        mid = lambda x: int(D.datetime(x.year, x.month, x.day, tzinfo=TZ).timestamp())
+        v = lambda c: [x for x, _ in s(c)]
+        lo, hi = min(T), max(T, key=lambda x: (x[0], -x[1])); g = max(s('gust'), key=lambda x: (x[0], -x[1]))
+        ws = [(val(r, 'wind'), val(r, 'dir')) for _, r in a['r'] if r[IX['wind']] and r[IX['dir']] is not None]
+        x, y = sum(w * math.sin(math.radians(b)) for w, b in ws), sum(w * math.cos(math.radians(b)) for w, b in ws)
+        def change(at, col, back):                                  # largest change over `back` seconds that ends in this day
+            best = (None, None)
+            for q, t in s(col):
+                p = at.get((t - back) // 300)
+                if p is not None and (best[0] is None or abs(q - p) > abs(best[0])): best = (q - p, t)
+            return best
+        P = v('pres'); d3 = change(pres_at, 'pres', 10800); d24 = change(temp_at, 'temp', 86400)
+        mn = lambda q, f: f(q) if q else None
+        out.append((day.year * 10000 + day.month * 100 + day.day, mid(day), mid(day + D.timedelta(days=1)), len(T), lo[0], lo[1], hi[0], hi[1], sum(q for q, _ in T) / len(T),
+                    mn(v('dew'), min), mn(v('dew'), max), mn(v('rh'), min), mn(v('rh'), max), sum(vapor(q) for q in v('dew')) / len(v('dew')), g[0], g[1],
+                    sum(v('wind')) / len(v('wind')), math.degrees(math.atan2(x, y)) % 360 if ws else None, mn(P, min), mn(P, max), *d3,
+                    round(a['rain'], 2), a['wet'], mn(v('solar'), max), mn(v('uv'), max), int(a['strikes']) if a['lt'] else None, a['near'], *d24))
+    o.executemany(f"insert into daily values ({','.join('?' * 30)})", out)
+    o.commit(); o.execute('vacuum'); o.close(); os.replace(tmp, OUT)
+    print(len(rows), 'readings,', len(out), 'days,', len(airport), 'airport rows kept ->', os.path.getsize(OUT) // 1024, 'KB')
+
+
+if __name__ == '__main__':
+    main()

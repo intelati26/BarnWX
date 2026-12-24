@@ -1,0 +1,112 @@
+package app.ambienttest
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+
+val dayName: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE d MMM yyyy")
+private val shortDate = DateTimeFormatter.ofPattern("d MMM yyyy")
+private fun signed(v: Float, dec: Int) = (if (v >= 0) "+" else "\u2212") + num(abs(v), dec)
+
+/** What a day's numbers mean beside the other stored days. [days] is newest first. */
+class DayContext(private val days: List<Day>) {
+    private val byDay = days.associateBy { it.day }
+    private val falls = days.map { it.d24 }.filter { it < 0 }.sorted()
+    private val rises = days.map { it.d24 }.filter { it > 0 }.sortedDescending()
+
+    fun dayBefore(d: Day): Day? = byDay[key(d.date.minusDays(1))]
+    fun yearBefore(d: Day): Day? = byDay[key(d.date.minusYears(1))]
+    private fun key(x: java.time.LocalDate) = x.year * 10000 + x.monthValue * 100 + x.dayOfMonth
+
+    /** "coldest high since ..." when nothing in the 30 days before matched it; the longest-standing of the four. */
+    private fun record(i: Int): String? {
+        val d = days[i]
+        if (!d.whole) return null
+        class R(val text: String, val v: (Day) -> Float, val sign: Int)
+        return listOf(R("coldest high", { it.tmax }, -1), R("warmest high", { it.tmax }, 1), R("coldest low", { it.tmin }, -1), R("warmest low", { it.tmin }, 1)).mapNotNull { q ->
+            var j = i + 1
+            while (j < days.size && !(days[j].whole && (q.v(days[j]) - q.v(d)) * q.sign >= 0)) j++
+            val back = if (j < days.size) (d.date.toEpochDay() - days[j].date.toEpochDay()).toInt() else if (days.size - i > 180) Int.MAX_VALUE else 0
+            if (back < 30) null else back to if (j < days.size) "${q.text} since ${days[j].date.format(shortDate)}" else "${q.text} since the station started"
+        }.maxByOrNull { it.first }?.second
+    }
+
+    fun lines(i: Int): List<String> {
+        val d = days[i]; val out = ArrayList<String>()
+        record(i)?.let { out += it.replaceFirstChar(Char::uppercase) }
+        if (abs(d.d24) >= 20f) {
+            val list = if (d.d24 < 0) falls else rises
+            val rank = list.indexOfFirst { if (d.d24 < 0) it >= d.d24 else it <= d.d24 } + 1
+            out += "24-hour change ${signed(d.d24, 1)}\u00B0 (${clockTime(d.d24T)}), ${ordinal(rank)} largest ${if (d.d24 < 0) "fall" else "rise"}"
+        }
+        yearBefore(d)?.let { out += "A year earlier: ${num(it.tmax, 0)}\u00B0 / ${num(it.tmin, 0)}\u00B0" }
+        return out
+    }
+    private fun ordinal(n: Int) = "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+}
+
+private fun facts(d: Day): List<Pair<String, String>> = buildList {
+    add("Moisture" to "dew point ${num(d.dmin, 0)} to ${num(d.dmax, 0)}\u00B0, RH ${num(d.rhmin, 0)} to ${num(d.rhmax, 0)}%, vapor ${num(d.vapor, 1)} hPa")
+    add("Wind" to "gust ${num(d.gust, 0)} mph${if (d.gust > 0) " at ${clockTime(d.gustT)}" else ""}, mean ${num(d.wmean, 1)}, from ${compass(d.wdir)}")
+    if (!d.pmin.isNaN()) add("Pressure" to "${num(d.pmin, 1)} to ${num(d.pmax, 1)} hPa" + if (d.dp3.isNaN()) "" else ", most in 3 h ${signed(d.dp3, 1)}")
+    add("Rain" to if (d.rain > 0) "${num(d.rain, 2)} in" + (if (d.wet > 5) ", longest spell ${if (d.wet >= 60) "${d.wet / 60} h ${d.wet % 60} min" else "${d.wet} min"}" else "") else "none")
+    add("Sun" to "peak ${num(d.solar, 0)} W/m\u00B2, UV ${num(d.uv, 0)}")
+    if (!d.strikes.isNaN()) add("Lightning" to if (d.strikes > 0) "${d.strikes.toInt()} strikes" + (if (d.near.isNaN()) "" else ", nearest ${num(d.near, 0)} mi") else "none")
+}
+
+@Composable
+fun DayCard(d: Day, index: Int, ctx: DayContext, pts: Readings?, open: () -> Unit) {
+    val c = look()
+    val facts = remember(d) { facts(d) }
+    val lines = remember(d, ctx) { ctx.lines(index) }
+    val before = remember(d, ctx) { ctx.dayBefore(d) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(c.card).clickable(onClick = open).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(d.date.format(dayName), color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            if (!d.whole) Text("  ${if (index == 0) "so far" else "part of the day missing"}", color = c.soft, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            if (d.midnightHigh && d.whole) Text("high at midnight", color = c.ink, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.grid).padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Extreme("High", d.tmax, d.tmaxT, Modifier.width(80.dp)); Extreme("Low", d.tmin, d.tminT, Modifier.width(80.dp))
+            Spark(pts, d, Modifier.weight(1f).height(54.dp))
+        }
+        Text("Mean ${num(d.tmean, 1)}\u00B0" + if (before != null && d.whole && before.whole) ", ${signed(d.tmean - before.tmean, 1)}\u00B0 from the day before" else "", color = c.soft, fontSize = 12.sp)
+        Spacer(Modifier.height(4.dp))
+        facts.forEach { (k, v) -> Row { Text(k, Modifier.width(68.dp), color = c.soft, fontSize = 12.sp); Text(v, color = c.ink, fontSize = 12.sp) } }
+        if (lines.isNotEmpty()) Spacer(Modifier.height(4.dp))
+        lines.forEach { Text(it, color = c.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+    }
+}
+
+@Composable
+private fun Extreme(label: String, v: Float, t: Long, modifier: Modifier) {
+    val c = look()
+    Column(modifier) { Text("$label ${clockTime(t)}", color = c.soft, fontSize = 10.sp, maxLines = 1); Text("${num(v, 1)}\u00B0", color = c.ink, fontSize = 22.sp) }
+}
+
+/** The day's temperature (blue) and dew point (green), midnight to midnight. */
+@Composable
+private fun Spark(r: Readings?, d: Day, modifier: Modifier) {
+    val c = look()
+    Canvas(modifier) {
+        if (r == null || r.size < 2) return@Canvas
+        val lo = minOf(d.tmin, if (d.dmin.isNaN()) d.tmin else d.dmin) - 1f; val hi = d.tmax + 1f
+        val x = { t: Long -> size.width * (t - d.start) / (d.end - d.start) }; val y = { v: Float -> size.height * (1 - (v - lo) / (hi - lo)) }
+        drawPath(linePath(r.t, r[Field.DEW], x, y), c.s3, style = Stroke(1.dp.toPx()))
+        drawPath(linePath(r.t, r[Field.TEMP], x, y), c.s1, style = Stroke(1.5.dp.toPx()))
+    }
+}
