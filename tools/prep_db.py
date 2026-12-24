@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the app's database from a station archive: SQLite, table obs(dateutc INTEGER ms, record TEXT: the raw Ambient JSON), read only.
 
-    python3 tools/prep_db.py [SOURCE.db]   ->  app/src/main/assets/ambient_test.db
+    python3 tools/prep_db.py [SOURCE.db]   ->  app/src/main/assets/seed.db
 
 SOURCE.db can also come from ARCHIVE; PRESSURE_FROM (ISO local time) drops relative pressure recorded before the station's offset was
 set right. Both are read from the environment or tools/local.cfg.
@@ -17,7 +17,7 @@ import datetime as D, json, math, os, sqlite3, sys
 from config import setting
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else setting('ARCHIVE')
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'src', 'main', 'assets', 'ambient_test.db')
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'src', 'main', 'assets', 'seed.db')
 HPA = 33.8639
 _pf = setting('PRESSURE_FROM')
 OFFSET_FIXED = D.datetime.fromisoformat(_pf).timestamp() if _pf else 0
@@ -77,6 +77,9 @@ def main():
     o.execute(f"CREATE TABLE obs (t INTEGER PRIMARY KEY, {', '.join(c + ' INTEGER' for c in COLS)})")
     o.executemany(f"insert into obs values ({','.join('?' * (len(COLS) + 1))})", [(t, *r) for t, r in rows])
     o.execute(f'CREATE TABLE daily ({DAILY})')
+    o.execute('create table meta (k TEXT PRIMARY KEY, v TEXT)')
+    zone = os.environ.get('TZ') or os.path.realpath('/etc/localtime').split('zoneinfo/')[-1]
+    o.execute("insert into meta values ('zone', ?)", (zone,))
     o.execute('create table airport (station TEXT, t INTEGER, temp REAL, dew REAL, rh REAL, wind REAL, gust REAL, pres REAL, PRIMARY KEY (station, t)) WITHOUT ROWID')
     o.executemany('insert into airport values (?,?,?,?,?,?,?,?)', airport)
 

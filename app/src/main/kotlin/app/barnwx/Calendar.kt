@@ -1,0 +1,180 @@
+package app.barnwx
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.WeekFields
+import java.util.Locale
+
+private val monthName = DateTimeFormatter.ofPattern("MMMM yyyy")
+private val short = DateTimeFormatter.ofPattern("d MMM")
+
+/** One day's piece of the month's readings. */
+private class Cell(val day: Day, val from: Int, val to: Int, val rainByHour: FloatArray)
+
+/**
+ * A month at a glance, after StationComparisonScripts' bymonth.py and bymonth_viz.py: tinted by mean temperature, high and low,
+ * the temperature line, hourly rain, strikes; then the month's summary. Clearness is left out: it needs the station's location.
+ */
+@Composable
+fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int) -> Unit) {
+    val c = look()
+    val byDate = remember(h) { h.days.withIndex().associate { it.value.date to it.index } }
+    val first = h.days.last().date; val last = h.days.first().date
+    val days = remember(h, month) { (1..month.lengthOfMonth()).mapNotNull { byDate[month.atDay(it)]?.let { i -> h.days[i] } } }
+    val r by produceState<Readings?>(null, h, month) {
+        value = null
+        if (days.isNotEmpty()) value = withContext(Dispatchers.IO) { h.db.readings(days.minOf { it.start }, days.maxOf { it.end }, "month", listOf(Field.TEMP, Field.DEW, Field.SOLAR, Field.RDAY)) }
+    }
+    val cells = remember(r, days) {
+        val q = r ?: return@remember emptyMap<LocalDate, Cell>()
+        fun index(t: Long) = q.t.binarySearch(t).let { if (it >= 0) it else -it - 1 }
+        val total = q.rainTotal
+        days.associate { d ->
+            val a = index(d.start); val b = index(d.end)
+            val hours = FloatArray(24); var prev = if (a > 0) total[a - 1].takeIf { !it.isNaN() } ?: 0f else 0f
+            for (i in a until b) if (!total[i].isNaN()) { hours[((q.t[i] - d.start) / 3600).toInt().coerceIn(0, 23)] += total[i] - prev; prev = total[i] }
+            d.date to Cell(d, a, b, hours)
+        }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Arrow("\u2039", month > YearMonth.from(first)) { go(month.minusMonths(1)) }
+            Text(month.format(monthName), color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            Arrow("\u203A", month < YearMonth.from(last)) { go(month.plusMonths(1)) }
+        }
+        val start = WeekFields.of(Locale.getDefault()).firstDayOfWeek
+        Row { (0L..6L).forEach { Text(start.plus(it).getDisplayName(TextStyle.SHORT, Locale.getDefault()), color = c.soft, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) } }
+        val lead = (month.atDay(1).dayOfWeek.value - start.value + 7) % 7
+        val slots = List(lead) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
+        slots.chunked(7).forEach { week ->
+            val w = week.mapNotNull { it?.let { d -> cells[d] } }                 // one scale per week, as the script does
+            val lo = w.minOfOrNull { it.day.tmin } ?: 0f; val hi = w.maxOfOrNull { it.day.tmax } ?: 1f
+            val rainTop = maxOf(0.1f, w.maxOfOrNull { it.rainByHour.max() } ?: 0f)
+            Row {
+                week.forEach { date ->
+                    if (date == null) Spacer(Modifier.weight(1f)) else {
+                        val i = byDate[date]; val d = i?.let { h.days[it] }
+                        DayBox(date, d, cells[date], r, lo, hi, rainTop, Modifier.weight(1f)) { i?.let(open) }
+                    }
+                }
+                repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        if (days.isNotEmpty()) Card { Summary(days, r) }
+    }
+}
+
+@Composable
+private fun Arrow(text: String, enabled: Boolean, go: () -> Unit) {
+    Text(text, color = if (enabled) look().ink else look().grid, fontSize = 26.sp, textAlign = TextAlign.Center, modifier = Modifier.width(56.dp).clickable(enabled, onClick = go).padding(vertical = 4.dp))
+}
+
+@Composable
+private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Float, hi: Float, rainTop: Float, modifier: Modifier, open: () -> Unit) {
+    val c = look()
+    val tint = d?.tmean?.let { Color.hsl(225f * (1f - ((it + 10f) / 115f).coerceIn(0f, 1f)), 0.7f, 0.5f, if (isDark()) 0.22f else 0.15f) } ?: Color.Transparent
+    val shape = RoundedCornerShape(6.dp)
+    Column(modifier.padding(1.dp).height(96.dp).clip(shape).background(c.card).background(tint).border(1.dp, c.grid, shape).clickable(d != null, onClick = open).padding(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("${date.dayOfMonth}", color = c.soft, fontSize = 10.sp, lineHeight = 12.sp)
+            if (d != null && d.strikes > 0) Text("\u26A1${d.strikes.toInt()}", color = c.ink, fontSize = 9.sp, lineHeight = 12.sp)
+        }
+        if (d == null) return@Column
+        Text("${num(d.tmax, 0)}\u00B0", color = c.s2, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
+        Text("${num(d.tmin, 0)}\u00B0", color = c.s1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
+        Text(if (d.rain > 0.01f) "${num(d.rain, 2)}\"" else "", color = c.s3, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
+        Canvas(Modifier.fillMaxWidth().weight(1f)) {
+            if (cell == null || r == null) return@Canvas
+            val lineH = size.height * 0.68f; val x = { t: Long -> size.width * (t - d.start) / (d.end - d.start) }
+            val y = { v: Float -> lineH * (1 - (v - lo) / (hi - lo).coerceAtLeast(1f)) }
+            val temps = r[Field.TEMP]
+            val slice = FloatArray(cell.to - cell.from) { temps[cell.from + it] }
+            drawPath(linePath(r.t.copyOfRange(cell.from, cell.to), slice, x, y), c.ink, style = Stroke(1.dp.toPx()))
+            val bar = size.height - lineH
+            cell.rainByHour.forEachIndexed { hour, v ->
+                if (v > 0.001f) { val bh = bar * (v / rainTop); drawRect(c.s3, Offset(size.width * hour / 24f, size.height - bh), Size(size.width / 28f, bh)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Summary(days: List<Day>, r: Readings?) {
+    val c = look()
+    fun on(v: Float, d: Day, unit: String = "\u00B0", dec: Int = 0) = "${num(v, dec)}$unit (${d.date.format(short)})"
+    val whole = days.filter { it.whole }
+    val rows = buildList {
+        add("Days reporting" to "${days.size}")
+        days.maxBy { it.tmax }.let { add("Highest" to on(it.tmax, it, dec = 1)) }
+        days.minBy { it.tmin }.let { add("Lowest" to on(it.tmin, it, dec = 1)) }
+        add("Average" to "${num((days.sumOf { it.tmean.toDouble() * it.n } / days.sumOf { it.n }).toFloat(), 1)}\u00B0")
+        whole.maxByOrNull { it.tmin }?.let { add("Warmest low" to on(it.tmin, it)) }
+        whole.minByOrNull { it.tmax }?.let { add("Coolest high" to on(it.tmax, it)) }
+        days.filter { !it.dmax.isNaN() }.maxByOrNull { it.dmax }?.let { add("Highest dew point" to on(it.dmax, it)) }
+        days.filter { !it.dmin.isNaN() }.minByOrNull { it.dmin }?.let { add("Lowest dew point" to on(it.dmin, it)) }
+        r?.let { q -> val dew = q[Field.DEW].filter { !it.isNaN() }; if (dew.isNotEmpty()) add("Average dew point" to "${num(dew.average().toFloat(), 1)}\u00B0") }
+        add("Rain" to "${num(days.sumOf { it.rain.toDouble() }.toFloat(), 2)} in on ${days.count { it.rain > 0.01f }} days")
+        days.filter { !it.gust.isNaN() }.maxByOrNull { it.gust }?.let { add("Peak gust" to on(it.gust, it, " mph")) }
+        if (days.any { !it.strikes.isNaN() }) add("Lightning strikes" to "${days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }}")
+        days.filter { !it.near.isNaN() }.minByOrNull { it.near }?.let { add("Closest strike" to on(it.near, it, " mi", 1)) }
+        r?.let { q ->
+            val s = q[Field.SOLAR]; var mj = 0.0
+            for (i in 0 until q.size - 1) if (!s[i].isNaN()) mj += s[i] * minOf(q.t[i + 1] - q.t[i], 600L) / 1e6
+            add("Solar energy" to "${num(mj.toFloat(), 0)} MJ/m\u00B2")
+        }
+    }
+    Text("Month summary", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    rows.forEach { (k, v) -> Row(Modifier.fillMaxWidth().padding(top = 3.dp)) { Text(k, color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(v, color = c.ink, fontSize = 13.sp) } }
+}
+
+/** Every stored month, newest first; tap one for its calendar. */
+@Composable
+fun MonthList(h: Home, open: (YearMonth) -> Unit) {
+    val c = look()
+    val months = remember(h) { h.days.groupBy { YearMonth.from(it.date) }.toList() }
+    LazyColumn(contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        items(months, key = { it.first.toString() }) { (month, days) ->
+            val mean = remember(days) { (days.sumOf { it.tmean.toDouble() * it.n } / days.sumOf { it.n }).toFloat() }
+            Card(Modifier.clickable { open(month) }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(month.format(monthName), color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                    Text("${num(days.maxOf { it.tmax }, 0)}\u00B0", color = c.s2, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("  ${num(days.minOf { it.tmin }, 0)}\u00B0", color = c.s1, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+                val strikes = days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }
+                val gust = days.filter { !it.gust.isNaN() }.maxOfOrNull { it.gust } ?: Float.NaN
+                Text("Average ${num(mean, 1)}\u00B0 \u00B7 rain ${num(days.sumOf { it.rain.toDouble() }.toFloat(), 2)} in on ${days.count { it.rain > 0.01f }} days \u00B7 gust ${num(gust, 0)} mph" +
+                    (if (strikes > 0) " \u00B7 \u26A1$strikes" else "") + (if (days.size < month.lengthOfMonth()) " \u00B7 ${days.size} days" else ""), color = c.soft, fontSize = 12.sp)
+            }
+        }
+    }
+}

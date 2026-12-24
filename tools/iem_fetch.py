@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from config import setting
 
 URL = "https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py"
-DB = os.path.join(os.path.dirname(__file__), '..', 'app', 'src', 'main', 'assets', 'ambient_test.db')
+DB = os.path.join(os.path.dirname(__file__), '..', 'app', 'src', 'main', 'assets', 'seed.db')
 KT_TO_MPH, MB_TO_INHG = 1.150779, 0.0295300
 
 

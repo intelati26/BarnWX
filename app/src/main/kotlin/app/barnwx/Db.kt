@@ -1,11 +1,10 @@
-package app.ambienttest
+package app.barnwx
 
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.os.SystemClock
 import android.util.Log
-import java.io.File
 
 /** Every stored sensor column with the scale prep_db.py used (stored whole number / scale = value). Units: F, %, mph, degrees, hPa, in, W/m2, mi, ug/m3, ppm. */
 enum class Field(val col: String, val scale: Float) {
@@ -62,23 +61,19 @@ class Day(
     val date: java.time.LocalDate get() = java.time.LocalDate.of(day / 10000, day / 100 % 100, day % 100)
 }
 
-/** Read-only access to the packaged database, with every query timed into logcat (tag BENCH). */
+/** The stored readings (see Store), with every query timed into logcat (tag BENCH). */
 class Db(context: Context) {
+    val sql: SQLiteDatabase
     private val db: SQLiteDatabase
 
     init {
-        val f = File(context.filesDir, "ambient_test.db")
         val t0 = SystemClock.elapsedRealtime()
-        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-        val copy = !f.exists() || f.lastModified() < installed            // a new install may bring a new database
-        if (copy) {
-            val tmp = File(context.filesDir, "ambient_test.db.new")
-            context.assets.open("ambient_test.db").use { i -> tmp.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
-            check(tmp.renameTo(f)) { "could not put the database in place" }
-        }
-        db = SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READONLY)
-        Log.i("BENCH", "database ready: ${if (copy) "copied" else "already there"}, ${SystemClock.elapsedRealtime() - t0} ms, ${f.length() / 1024} KB")
+        sql = Store.open(context)
+        db = sql
+        Log.i("BENCH", "database ready: ${SystemClock.elapsedRealtime() - t0} ms")
     }
+
+    fun count(): Long = db.rawQuery("SELECT COUNT(*) FROM obs", null).use { it.moveToFirst(); it.getLong(0) }
 
     private inline fun <T> timed(what: String, block: () -> T): T {
         val t0 = SystemClock.elapsedRealtimeNanos()

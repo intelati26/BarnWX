@@ -8,3 +8,8 @@ app/src/main/assets/*.db
 *.local.md
 tools/local.cfg
 *.png
+
+# signing keys never belong in the repo
+*.jks
+*.keystore
+signing.properties

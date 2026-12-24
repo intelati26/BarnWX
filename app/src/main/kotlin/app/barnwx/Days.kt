@@ -1,7 +1,8 @@
-package app.ambienttest
+package app.barnwx
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,7 +74,7 @@ fun DayCard(d: Day, index: Int, ctx: DayContext, pts: Readings?, open: () -> Uni
     val facts = remember(d) { facts(d) }
     val lines = remember(d, ctx) { ctx.lines(index) }
     val before = remember(d, ctx) { ctx.dayBefore(d) }
-    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(c.card).clickable(onClick = open).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(c.card).then(if (c.card == c.page) Modifier.border(1.dp, c.grid, RoundedCornerShape(12.dp)) else Modifier).clickable(onClick = open).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(d.date.format(dayName), color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (!d.whole) Text("  ${if (index == 0) "so far" else "part of the day missing"}", color = c.soft, fontSize = 12.sp)

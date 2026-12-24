@@ -1,4 +1,4 @@
-package app.ambienttest
+package app.barnwx
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -39,7 +39,14 @@ fun compass(d: Float): String = if (d.isNaN()) "-" else listOf("N", "NNE", "NE",
 class Look(val page: Color, val card: Color, val ink: Color, val soft: Color, val grid: Color, val s1: Color, val s2: Color, val s3: Color, val mute: Color)
 private val lightLook = Look(Color(0xFFF3F3F3), Color.White, Color(0xFF191919), Color(0xFF666666), Color(0xFFE3E3E3), Color(0xFF257DE0), Color(0xFFF47230), Color(0xFF00B894), Color(0xFFC9CDD1))
 private val darkLook = Look(Color.Black, Color(0xFF191919), Color(0xFFEFEFEF), Color(0xFF9C9C9C), Color(0xFF333333), Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFF55595D))
-@Composable fun look(): Look = if (isSystemInDarkTheme()) darkLook else lightLook
+// OLED: every surface truly black, so those pixels are off; cards are told apart by their outline
+private val oledLook = Look(Color.Black, Color.Black, Color(0xFFD6D6D6), Color(0xFF8E8E8E), Color(0xFF2A2A2A), Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFF44484B))
+
+/** The theme setting and its choices; "auto" follows the phone. */
+val themes = listOf("auto" to "Follow phone", "light" to "Light gray", "dark" to "Dark", "oled" to "OLED black")
+var themeChoice by mutableStateOf("auto")
+@Composable fun isDark(): Boolean = themeChoice == "dark" || themeChoice == "oled" || (themeChoice == "auto" && isSystemInDarkTheme())
+@Composable fun look(): Look = when { !isDark() -> lightLook; themeChoice == "oled" -> oledLook; else -> darkLook }
 
 enum class Mark { LINE, BAR, DOT }
 class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mark.LINE, val get: (Readings) -> FloatArray)

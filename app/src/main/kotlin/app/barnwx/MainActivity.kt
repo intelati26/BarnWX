@@ -1,4 +1,4 @@
-package app.ambienttest
+package app.barnwx
 
 import android.os.Bundle
 import android.os.Process
@@ -6,15 +6,19 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -24,6 +28,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -36,6 +42,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -43,12 +50,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.YearMonth
 import kotlin.math.abs
 
 private const val TAG = "BENCH"
 
 /** Everything the first screen needs, read in one go from the stored database. */
-class Home(val db: Db, val last: Long, val now: Readings, val dayAgo: Float?, val days: List<Day>, val ctx: DayContext) {
+class Home(val db: Db, val count: Long, val last: Long, val now: Readings, val dayAgo: Float?, val days: List<Day>, val ctx: DayContext) {
     private fun over(from: java.time.LocalDate, to: java.time.LocalDate) = days.filter { it.date in from..to }
     private val today = Instant.ofEpochSecond(last).atZone(zone).toLocalDate()
     private val periods = listOf("today" to over(today, today), "yesterday" to over(today.minusDays(1), today.minusDays(1)), "7 days" to over(today.minusDays(6), today),
@@ -67,14 +75,21 @@ class MainActivity : ComponentActivity() {
         Log.i(TAG, "onCreate at +${sinceProcess()} ms since process start")
         val bench = intent.getBooleanExtra("bench", false)
         setContent {
-            MaterialTheme {
+            val dark = isDark()
+            SideEffect {          // status and navigation bar icons must contrast with the chosen theme, not the phone's
+                val bars = if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                enableEdgeToEdge(bars, bars)
+            }
+            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
                 var home by remember { mutableStateOf<Home?>(null) }
-                LaunchedEffect(Unit) {
+                var version by remember { mutableIntStateOf(0) }          // bumped when an import adds readings
+                LaunchedEffect(version) {
                     home = withContext(Dispatchers.IO) {
-                        val db = Db(applicationContext)
+                        val db = home?.db ?: Db(applicationContext)
+                        themeChoice = Settings.get(db.sql, "theme") ?: "auto"
                         db.lastTime()?.let { last ->
                             val days = db.days()
-                            Home(db, last, db.readings(last - 86400 + 1, last + 1, "24 h, every sensor"), db.tempNear(last - 86400), days, DayContext(days))
+                            Home(db, db.count(), last, db.readings(last - 86400 + 1, last + 1, "24 h, every sensor"), db.tempNear(last - 86400), days, DayContext(days))
                         }
                     }
                 }
@@ -89,7 +104,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Box(Modifier.fillMaxSize().background(look().page).statusBarsPadding()) {
                     val h = home
-                    if (h == null) Text("Reading stored data", color = look().soft, modifier = Modifier.padding(16.dp)) else App(h, bench)
+                    if (h == null) Text("Reading stored data", color = look().soft, modifier = Modifier.padding(16.dp)) else App(h, bench) { version++ }
                 }
             }
         }
@@ -97,21 +112,56 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(h: Home, bench: Boolean) {
-    var open by rememberSaveable { mutableStateOf<Int?>(null) }          // the day shown in full, as an index into h.days
-    val list = rememberLazyListState()
-    val i = open
-    if (i == null) HomeScreen(h, list, bench) { open = it }
-    else {
+private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
+    var page by rememberSaveable { mutableStateOf(if (bench) "Days" else "Now") }
+    var group by rememberSaveable { mutableStateOf<String?>(null) }       // the front tile opened, if any
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }           // the day shown in full, as an index into h.days
+    val graphs = rememberLazyListState(); val days = rememberLazyListState()
+    var view by rememberSaveable { mutableStateOf(if (bench) "List" else "Calendar") }   // within the Days tab
+    var month by rememberSaveable { mutableStateOf(YearMonth.from(h.days.first().date).toString()) }
+    val cursor = remember(h, group, page) { mutableStateOf<Long?>(null) }
+    val i = open; val g = group
+    if (i != null) {
         BackHandler { open = null }
         DayScreen(h, i, { open = it }) { open = null }
+        return
+    }
+    if (g != null) BackHandler { group = null } else if (page != "Now") BackHandler { page = "Now" }
+    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (g != null) { Tab("Back") { group = null }; Text(g, color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+            else listOf("Now", "Graphs", "Days", "Settings").forEach { name -> Tab(name, selected = page == name) { page = name } }
+            Spacer(Modifier.weight(1f))
+            CursorTag(cursor, h.now)
+        }
+        when {
+            g != null -> LazyColumn(contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+                items(panels.filter { it.title in groups.getValue(g) && !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.title }) { p -> PanelCard(p, h, cursor) }
+                if (g == "Temperature") item { Card { Ranges(h) } }
+            }
+            page == "Graphs" -> LazyColumn(state = graphs, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+                items(panels.filter { !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.title }, contentType = { "panel" }) { p -> PanelCard(p, h, cursor) }
+                item(key = "batteries") { Card { Batteries(h.now) } }
+            }
+            page == "Days" -> Column {
+                Row { listOf("Calendar", "Months", "List").forEach { name -> Tab(name, selected = view == name) { view = name } } }
+                when (view) {
+                    "List" -> DayList(h, days, bench) { open = it }
+                    "Months" -> MonthList(h) { month = it.toString(); view = "Calendar" }
+                    else -> MonthCalendar(h, YearMonth.parse(month), { month = it.toString() }) { open = it }
+                }
+            }
+            page == "Settings" -> Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) { DataScreen(h.db, h.count, changed) }
+            else -> Front(h) { group = it }
+        }
     }
 }
 
 @Composable
-private fun Tab(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun Tab(text: String, enabled: Boolean = true, selected: Boolean = false, onClick: () -> Unit) {
     val c = look()
-    Text(text, color = if (enabled) c.ink else c.grid, fontSize = 14.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp))
+    Text(text, color = if (!enabled) c.grid else c.ink, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp))
 }
 
 /** The picked time, with a way to clear it. */
@@ -122,43 +172,35 @@ private fun CursorTag(cursor: MutableState<Long?>, r: Readings) {
     Tab("${clockTime(t)}  \u2715") { cursor.value = null }
 }
 
-private fun LazyListScope.panelItems(r: Readings, cursor: MutableState<Long?>, rainNote: String?) {
-    items(panels.filter { !(it.hideWhenEmpty && it.empty(r)) }, key = { it.title }, contentType = { "panel" }) { p ->
-        Card { PanelView(p, r, cursor); if (p.title == "Rain" && rainNote != null) Text("$rainNote in", color = look().soft, fontSize = 12.sp) }
-    }
+@Composable
+private fun PanelCard(p: Panel, h: Home, cursor: MutableState<Long?>) {
+    Card { PanelView(p, h.now, cursor); if (p.title == "Rain") Text("${h.rain} in", color = look().soft, fontSize = 12.sp) }
+}
+
+private fun LazyListScope.panelItems(r: Readings, cursor: MutableState<Long?>) {
+    items(panels.filter { !(it.hideWhenEmpty && it.empty(r)) }, key = { it.title }, contentType = { "panel" }) { p -> Card { PanelView(p, r, cursor) } }
     item(key = "batteries") { Card { Batteries(r) } }
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(look().card).padding(12.dp)) { content() }
+fun Card(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val c = look(); val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.padding(vertical = 4.dp).then(modifier).fillMaxWidth().clip(shape).background(c.card)
+        .then(if (c.card == c.page) Modifier.border(1.dp, c.grid, shape) else Modifier).padding(10.dp), content = content)
 }
 
 @Composable
-private fun HomeScreen(h: Home, state: LazyListState, bench: Boolean, open: (Int) -> Unit) {
-    val scope = rememberCoroutineScope()
-    val cursor = remember { mutableStateOf<Long?>(null) }
-    val cache = remember { HashMap<Int, Readings>() }
-    val firstDay = 1 + panels.count { !(it.hideWhenEmpty && it.empty(h.now)) } + 1        // tile, panels, batteries
-    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Tab("24 hours") { scope.launch { state.scrollToItem(0) } }
-            Tab("Days") { scope.launch { state.scrollToItem(firstDay) } }
-            Spacer(Modifier.weight(1f))
-            CursorTag(cursor, h.now)
-        }
-        LazyColumn(state = state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-            item(key = "tile") { Card { OutdoorsTile(h) } }
-            panelItems(h.now, cursor, h.rain)
-            itemsIndexed(h.days, key = { _, d -> d.day }, contentType = { _, _ -> "day" }) { i, d ->
-                val pts by produceState(cache[d.day], d.day) {
-                    if (value == null) value = withContext(Dispatchers.IO) { h.db.readings(d.start, d.end, "day line", listOf(Field.TEMP, Field.DEW)) }.also { cache[d.day] = it }
-                }
-                DayCard(d, i, h.ctx, pts) { open(i) }
+private fun DayList(h: Home, state: LazyListState, bench: Boolean, open: (Int) -> Unit) {
+    val cache = remember(h) { HashMap<Int, Readings>() }
+    LazyColumn(state = state, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        itemsIndexed(h.days, key = { _, d -> d.day }, contentType = { _, _ -> "day" }) { i, d ->
+            val pts by produceState(cache[d.day], d.day, h) {
+                if (value == null || cache[d.day] == null) value = withContext(Dispatchers.IO) { h.db.readings(d.start, d.end, "day line", listOf(Field.TEMP, Field.DEW)) }.also { cache[d.day] = it }
             }
+            DayCard(d, i, h.ctx, pts) { open(i) }
         }
     }
-    if (bench) ScrollBench(state, firstDay)
+    if (bench) ScrollBench(state)
 }
 
 /** The release 1 panels for one past day, midnight to midnight. */
@@ -178,33 +220,16 @@ private fun DayScreen(h: Home, i: Int, go: (Int) -> Unit, close: () -> Unit) {
         }
         LazyColumn(state = list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "card") { DayCard(d, i, h.ctx, r?.takeIf { it.from == d.start }) {} }
-            r?.takeIf { it.from == d.start && it.size > 0 }?.let { panelItems(it, cursor, null) }
+            r?.takeIf { it.from == d.start && it.size > 0 }?.let { panelItems(it, cursor) }
         }
     }
 }
 
+/** Low to high for today, yesterday, the week, month and year. */
 @Composable
-private fun OutdoorsTile(h: Home) {
-    val c = look(); val r = h.now
-    val temp = r.last(Field.TEMP); val feels = r.feels10.lastOrNull { !it.isNaN() } ?: Float.NaN
-    val age by produceState(0L) { while (true) { value = (System.currentTimeMillis() / 1000 - h.last).coerceAtLeast(0) / 60; delay(30_000) } }
-    Text("Outdoors", color = c.soft, fontSize = 13.sp)
-    Text("${num(temp, 1)}\u00B0", color = c.ink, fontSize = 52.sp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Stat("Dew point", "${num(r.last(Field.DEW), 1)}\u00B0")
-        Stat("From yesterday", h.dayAgo?.let { val x = temp - it; "${if (x >= 0) "\u2191" else "\u2193"} ${num(abs(x), 1)}\u00B0" } ?: "-")
-        Stat(if (temp >= 80f) "Heat index" else if (feels != temp) "Wind chill" else "Feels like", "${num(feels, 1)}\u00B0")
-        Stat("Humidity", "${num(r.last(Field.RH), 0)}%")
-    }
-    val ago = if (age < 60) "$age min ago" else if (age < 2880) "${age / 60} h ${age % 60} min ago" else "${age / 1440} days ago"
-    Text("Last stored reading ${Instant.ofEpochSecond(h.last).atZone(zone).format(dayName)} ${clockTime(h.last)}, $ago", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+private fun Ranges(h: Home) {
     val lo = h.spans.minOf { it.second.lo }; val hi = h.spans.maxOf { it.second.hi }
     h.spans.forEach { (label, s) -> RangeRow(label, s, lo, hi) }
-}
-
-@Composable
-private fun Stat(label: String, value: String) {
-    Column { Text(label, fontSize = 12.sp, color = look().soft); Text(value, fontSize = 18.sp, color = look().ink, fontWeight = FontWeight.Medium) }
 }
 
 /** One period as a bar from its low to its high, the mean as a dot; every row shares one scale. */
@@ -231,7 +256,7 @@ private fun RangeRow(label: String, s: Span, scaleLo: Float, scaleHi: Float) {
 
 /** Scrolls the day cards down and back and logs frame times. */
 @Composable
-private fun ScrollBench(state: LazyListState, firstDay: Int) {
+private fun ScrollBench(state: LazyListState) {
     val px = with(LocalDensity.current) { 7920.dp.toPx() }
     LaunchedEffect(Unit) {
         delay(1500)
@@ -239,17 +264,10 @@ private fun ScrollBench(state: LazyListState, firstDay: Int) {
         val cb = object : Choreographer.FrameCallback {
             override fun doFrame(t: Long) { if (prev != 0L) frames += (t - prev); prev = t; Choreographer.getInstance().postFrameCallback(this) }
         }
-        suspend fun run(name: String, block: suspend () -> Unit) {
-            frames.clear(); prev = 0L
-            Choreographer.getInstance().postFrameCallback(cb); block(); Choreographer.getInstance().removeFrameCallback(cb)
-            val ms = frames.map { it / 1e6 }.sorted(); fun p(q: Double) = ms[((ms.size - 1) * q).toInt()]
-            Log.i(TAG, "scroll $name: ${ms.size} frames, ms p50 %.1f p95 %.1f p99 %.1f max %.1f; over 20 ms: %d; over 34 ms: %d".format(p(.5), p(.95), p(.99), ms.last(), ms.count { it > 20 }, ms.count { it > 34 }))
-        }
-        state.scrollToItem(0)
-        run("panels, first time down") { state.animateScrollBy(px / 3, tween(2000)) }
-        run("panels, back up") { state.animateScrollBy(-px / 3, tween(2000)) }
-        state.scrollToItem(firstDay)
-        delay(500)
-        run("day cards, down and back") { repeat(6) { state.animateScrollBy(px, tween(1400)) }; repeat(6) { state.animateScrollBy(-px, tween(1400)) } }
+        Choreographer.getInstance().postFrameCallback(cb)
+        repeat(6) { state.animateScrollBy(px, tween(1400)) }; repeat(6) { state.animateScrollBy(-px, tween(1400)) }
+        Choreographer.getInstance().removeFrameCallback(cb)
+        val ms = frames.map { it / 1e6 }.sorted(); fun p(q: Double) = ms[((ms.size - 1) * q).toInt()]
+        Log.i(TAG, "scroll day cards: ${ms.size} frames, ms p50 %.1f p95 %.1f p99 %.1f max %.1f; over 20 ms: %d; over 34 ms: %d".format(p(.5), p(.95), p(.99), ms.last(), ms.count { it > 20 }, ms.count { it > 34 }))
     }
 }

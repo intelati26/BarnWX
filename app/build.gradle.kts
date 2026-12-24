@@ -1,23 +1,36 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
-    buildTypes {
-        // optimized and signed with the debug key: for measuring and for your own phone, not for a store
-        release { isMinifyEnabled = true; signingConfig = signingConfigs.getByName("debug"); proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) }
-    }
-    namespace = "app.ambienttest"
+    namespace = "app.barnwx"
     compileSdk = 37
     defaultConfig {
-        applicationId = "app.ambienttest"
+        applicationId = "app.barnwx"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "0.1"
     }
     buildFeatures { compose = true }
+    // An update installs over the app only when it is signed with the same key, so that key lives outside the repo (see README).
+    // Without it the build falls back to this computer's debug key.
+    val keys = file(System.getenv("BARNWX_SIGNING") ?: "${System.getProperty("user.home")}/.barnwx/signing.properties")
+    if (keys.exists()) signingConfigs.create("barnwx") {
+        val p = Properties().apply { keys.inputStream().use { load(it) } }
+        storeFile = keys.parentFile.resolve(p.getProperty("storeFile"))
+        storePassword = p.getProperty("storePassword")
+        keyAlias = p.getProperty("keyAlias")
+        keyPassword = p.getProperty("keyPassword")
+    }
+    val signing = signingConfigs.findByName("barnwx") ?: signingConfigs.getByName("debug")
+    buildTypes {
+        debug { signingConfig = signing }
+        release { signingConfig = signing; isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt")) }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -36,4 +49,5 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.19.1")
+    implementation("org.tukaani:xz:1.10")          // LZMA2 for backups, the same compression 7-Zip uses
 }
