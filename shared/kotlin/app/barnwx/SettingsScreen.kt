@@ -53,7 +53,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         onOpen = { from ->
             work("Importing") {
                 val n = from().use { Store.import(db.sql, it) }
-                scope.launch { themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Names.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql) }; if (n > 0) changed() }
+                scope.launch { themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Names.load(db.sql); Places.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql) }; if (n > 0) changed() }
                 if (n > 0) "Added $n readings" else "Nothing new: every reading in that file is already stored"
             }
         })
@@ -75,10 +75,12 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         ClimateChoice(db)
         AreaChoice(db)
         ZoneChoice(db)
-        val ids = Names.ids(seen)
-        if (ids.isNotEmpty()) {
-            Text("Sensor names", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-            ids.forEach { id -> OutlinedTextField(Names.given(id), { Names.set(db.sql, id, it.take(24)) }, Modifier.fillMaxWidth(), label = { Text(Names.plain(id)) }, singleLine = true) }
+        val ids = Names.ids(seen); val anywhere = Places.ids(seen)
+        if (ids.isNotEmpty() || anywhere.isNotEmpty()) {
+            Text("Sensors", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Text("Name them" + (if (anywhere.isEmpty()) "." else ", and say which are inside the house: those are shown under Indoors, apart from the weather."), color = c.soft, fontSize = 13.sp)
+            ids.forEach { id -> OutlinedTextField(Names.given(id), { Names.set(db.sql, id, it.take(24)) }, Modifier.fillMaxWidth(), label = { Text(Names.plain(id)) }, singleLine = true); if (id in anywhere) PlaceChoice(db, id) }
+            if (Places.METER in anywhere) { Text("CO\u2082 meter", color = c.ink, fontSize = 15.sp); PlaceChoice(db, Places.METER) }
         }
         Text("Your data", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Text("$readings readings stored on this $deviceName. Keep a backup somewhere else. A backup holds the readings and your settings, never API keys.", color = c.soft, fontSize = 13.sp)
@@ -91,6 +93,13 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         Text("Import adds readings that are missing and never changes stored ones.", color = c.soft, fontSize = 12.sp)
         if (said.isNotEmpty()) Text(said, color = c.ink, fontSize = 14.sp)
     }
+}
+
+/** Outdoors or indoors, for one sensor. */
+@Composable
+private fun PlaceChoice(db: Db, id: String) = Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+    listOf(false to "Outdoors", true to "Indoors").forEach { (inside, name) -> val on = Places.indoors(id) == inside
+        Row(Modifier.selectable(on) { Places.set(db.sql, id, inside) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = on, onClick = null); Text("  $name", color = look().ink, fontSize = 15.sp) } }
 }
 
 /** The Ambient keys and what the last update did. */

@@ -167,7 +167,7 @@ private fun carbon(q: Readings, f: Field): Pair<String, String>? { val v = q[f];
 private fun Summary(days: List<Day>, r: Readings?) {
     val c = look()
     fun on(v: Float, d: Day, unit: String = "\u00B0", dec: Int = 0) = "${num(v, dec)}$unit (${d.date.format(short)})"
-    val whole = days.filter { it.whole }
+    val whole = days.filter { it.whole }; val meterIn = Places.indoors(Places.METER)
     val rows = buildList {
         add("Days reporting" to "${days.size}")
         days.maxBy { it.tmax }.let { add("Highest" to "${it.high(1)} (${it.date.format(short)})") }
@@ -196,9 +196,9 @@ private fun Summary(days: List<Day>, r: Readings?) {
         }
         days.filter { !it.solar.isNaN() }.maxByOrNull { it.solar }?.let { add("Strongest sun" to on(it.solar, it, " W/m\u00B2")) }
         days.filter { !it.uv.isNaN() }.maxByOrNull { it.uv }?.let { add("Highest UV index" to on(it.uv, it, "")) }
-        r?.let { q -> dust(q, Field.PM25)?.let { add(it) }; carbon(q, Field.CO2X)?.let { add(it) } }
+        r?.let { q -> dust(q, Field.PM25)?.let { add(it) }; if (!meterIn) carbon(q, Field.CO2X)?.let { add(it) } }
     }
-    val inside = r?.let { q -> listOfNotNull(mean(q[Field.TIN])?.let { "Average temperature" to "${num(it, 1)}\u00B0" }, dust(q, Field.PM25IN), carbon(q, Field.CO2)) } ?: emptyList()
+    val inside = r?.let { q -> listOfNotNull(mean(q[Field.TIN])?.let { "Average temperature" to "${num(it, 1)}\u00B0" }, dust(q, Field.PM25IN), carbon(q, Field.CO2), if (meterIn) carbon(q, Field.CO2X)?.let { (k, v) -> "$k, meter" to v } else null) } ?: emptyList()
     Text("Month summary", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     if (days.any { it.lowOpen || it.highOpen }) Text("\u2264 or \u2265: readings are missing where the real low or high may have been.", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
     Rows(rows)

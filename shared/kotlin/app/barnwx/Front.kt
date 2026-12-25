@@ -84,7 +84,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
             lost.take(4).forEach { Text(if (it.why == Unused.UNKNOWN) it.name + " = " + it.value.ifEmpty { "(not a number)" } else it.text, color = c.ink, fontSize = 12.sp) }
             if (lost.size > 4) Text("All of them are listed in Settings", color = c.soft, fontSize = 12.sp)
         }
-        val (inside, tiles) = tiles(r, h.seen).partition { it.key in indoorTiles }
+        val (inside, tiles) = tiles(r, h.seen).partition { Places.tile(it.key) }
         val degree = remember(h) { degreeTiles(h) }
         (tiles.chunked(3) + degree.chunked(3) + inside.chunked(3)).forEach { row ->
             if (row[0] === inside.firstOrNull()) Text("Indoors", color = c.soft, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 8.dp))

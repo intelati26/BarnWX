@@ -62,7 +62,7 @@ fun rained(days: List<Day>): Float = days.filter { !it.rain.isNaN() }.let { d ->
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Unused, Climate, Nearby, Area, Live, Today, Alerts) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -77,7 +77,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         LaunchedEffect(version) {
             home = withContext(Dispatchers.IO) {
                 val d = db ?: Db.shared(place).also { db = it }
-                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Names.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql)
+                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql)
                 d.lastTime()?.let { last ->
                     val days = d.days()
                     val now = d.readings(last - 86400 + 1, last + 1, "24 h, every sensor").let { r -> Live.latest?.takeIf { (t, _) -> t > last && t - last < 7200 }?.let { (t, row) -> r.plus(t, row) } ?: r }.also { it.change = d.change24(it) }
@@ -201,7 +201,7 @@ private fun LazyGridScope.allPanels(r: Readings, seen: Set<Field>, day: java.tim
     put(first); if (first.isNotEmpty()) rose(r, wind); put(rest)
     item(key = "others") { Card { Others(r, seen) } }
     item(key = "batteries") { Card { Batteries(r, seen) } }
-    if (seen.none { it in Field.INDOOR }) return
+    if (seen.none { Places.indoors(it) }) return
     item(key = "indoors", span = { GridItemSpan(maxLineSpan) }) { Text("Indoors", color = look().ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp)) }
     put(inside)
     if (others(r, seen, true).isNotEmpty()) item(key = "others in") { Card { Others(r, seen, true) } }

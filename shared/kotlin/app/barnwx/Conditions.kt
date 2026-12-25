@@ -34,7 +34,7 @@ fun condition(key: String, r: Readings, now: Long): Condition? {
         key == "sun" -> r.last(Field.UV).let { if (it >= 11f) Condition("Extreme", Tone.WORST) else if (it >= 8f) Condition("Very high", Tone.BAD) else if (it >= 6f) Condition("High", Tone.WARN) else null }
         key == "air" || key == "airin" -> (if (key == "air") listOf(Field.PM25 to Field.AQI) else listOf(Field.PM25IN to Field.AQIN, Field.PM25I to Field.AQII)).firstOrNull { !r.last(it.first).isNaN() }?.let { r.last(it.second) }?.let {
             if (it > 200f) Condition("Very bad", Tone.WORST) else if (it > 150f) Condition("Unhealthy", Tone.BAD) else if (it > 100f) Condition("Sensitive", Tone.WARN) else if (it > 50f) Condition("Moderate", Tone.NOTE) else null }
-        key == "in" -> r.last(Field.TIN).let { if (it <= 40f) Condition("Cold", Tone.COLD) else if (it >= 90f) Condition("Hot", Tone.WARN) else null }
+        key == "in" || key.startsWith("temp") && Places.indoors(key) -> r.last(if (key == "in") Field.TIN else Field.T[key.drop(4).toInt() - 1]).let { if (it <= 40f) Condition("Cold", Tone.COLD) else if (it >= 90f) Condition("Hot", Tone.WARN) else null }
         key.startsWith("temp") && key.length > 4 -> r.last(Field.T[key.drop(4).toInt() - 1]).let { if (it <= 32f) Condition("Freezing", Tone.COLD) else if (it >= 100f) Condition("Hot", Tone.WARN) else null }
         key == "leak" -> if (Field.LEAK.any { r.last(it) == 1f }) Condition("Water", Tone.BAD) else null
         else -> null

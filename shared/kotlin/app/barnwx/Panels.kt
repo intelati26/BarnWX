@@ -59,7 +59,7 @@ class Panel(val id: String, val title: String, val unit: String, val dec: Int, v
             val direction: Boolean, val hideWhenEmpty: Boolean, val words: List<String>?, val note: (Readings) -> String?,
             /** The usual range, drawn behind the lines. */
             val band: (() -> Pair<Float, Float>?)? = null) {
-    val indoor get() = series.all { it.need in Field.INDOOR }
+    val indoor get() = series.all { Places.indoors(it.need) }
     fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else num(v, dec)
     private fun Float.roundToInt0() = if (isNaN()) -1 else roundToInt()
 }

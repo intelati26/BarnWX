@@ -26,6 +26,22 @@ object Names {
     }
 }
 
+/** Which of the sensors that can be anywhere are inside the house: the numbered temperature ones ("temp1") and the CO2 meter. Outdoors unless the user says otherwise; kept as settings. */
+object Places {
+    const val METER = "co2x"
+    private val all = (1..10).map { "temp$it" } + METER
+    private val inside = mutableStateMapOf<String, Boolean>()
+    private val owner = (1..10).flatMap { n -> listOf(Field.T, Field.RHS, Field.DEWS, Field.FEELSS).map { it[n - 1] to "temp$n" } }.toMap() + (Field.CO2X to METER)
+    fun load(db: Sql) { val now = all.mapNotNull { id -> Settings.get(db, "place_$id")?.let { id to (it == "in") } }.toMap(); inside.keys.retainAll(now.keys); inside.putAll(now) }
+    fun set(db: Sql, id: String, indoors: Boolean) { inside[id] = indoors; Settings.set(db, "place_$id", if (indoors) "in" else "out") }
+    fun indoors(id: String) = inside[id] == true
+    fun indoors(f: Field) = f in Field.INDOOR || owner[f]?.let { indoors(it) } == true
+    /** The ones among [seen] the user can place. */
+    fun ids(seen: Set<Field>) = all.filter { id -> owner.any { (f, o) -> o == id && f in seen } }
+    /** Whether a front tile is about indoors. */
+    fun tile(key: String) = key == "in" || key == "airin" || indoors(key)
+}
+
 /** Wind speed: the reading itself, or an average where a station sends only that. */
 private val speeds = listOf(Field.WIND, Field.WIND2, Field.WIND10)
 
@@ -71,7 +87,7 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     add("pm25in", "Indoor PM2.5", "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), from = 0f, least = 10f)
     add("pm10", "Indoor PM10", "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), from = 0f, least = 10f)
     add("co2", "Indoor CO\u2082", "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), least = 200f)
-    add("co2x", "CO\u2082", "ppm", 0, "air", s("CO\u2082", 1, Field.CO2X), least = 200f)
+    add("co2x", "CO\u2082 meter", "ppm", 0, if (Places.indoors(Places.METER)) "airin" else "air", s("CO\u2082", 1, Field.CO2X), least = 200f)
     add("tair", "Air sensor temperature", F, 1, "airin", s("Temperature", 1, Field.TAIR), least = 5f)
     add("rhair", "Air sensor humidity", "%", 0, "airin", s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f)
     for (n in 1..10) {
@@ -87,9 +103,6 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     Field.RELAY.forEachIndexed { i, f -> add("relay${i + 1}", Names.of("relay", i + 1), "", 0, "relay", s("Now", 1, f), words = switchWords) }
     return out
 }
-
-/** The front tiles that are about indoors. */
-val indoorTiles = setOf("in", "airin")
 
 /** A small front card; tapping it opens the panels that carry its [key]. */
 class Tile(val key: String, val name: String, val value: String, val note: String, val data: FloatArray, val least: Float,
@@ -119,15 +132,16 @@ fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
     room("in", "Indoor", Field.TIN, Field.RHIN)
     for (n in 1..10) room("temp$n", Names.of("temp", n), Field.T[n - 1], Field.RHS[n - 1])
     // particles first, then carbon dioxide and what the air sensor itself reads; outdoors and indoors each on its own
-    fun air(key: String, name: String, pms: List<Pair<Field, Field>>, co2: Field) {
+    fun air(key: String, name: String, pms: List<Pair<Field, Field>>, vararg carbon: Field) {
+        val co2 = carbon.firstOrNull { it in seen }
         val pm = pms.firstOrNull { it.first in seen }
         if (pm != null) { val (dust, index) = pm; val q = r.last(index)
-            add(Tile(key, name, if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", if (any(co2)) "CO\u2082 ${num(r.last(co2), 0)}" else "PM2.5", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3")) }
-        else if (any(co2)) add(Tile(key, name, num(r.last(co2), 0), "ppm CO\u2082", r[co2], 200f, "CO\u2082, ppm"))
+            add(Tile(key, name, if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", if (co2 != null) "CO\u2082 ${num(r.last(co2), 0)}" else "PM2.5", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3")) }
+        else if (co2 != null) add(Tile(key, name, num(r.last(co2), 0), "ppm CO\u2082", r[co2], 200f, "CO\u2082, ppm"))
         else if (key == "airin") { if (any(Field.PM10IN)) add(Tile(key, name, num(r.last(Field.PM10IN), 0), "PM10", r[Field.PM10IN], 10f, "PM10, \u00B5g/m\u00B3")) else room(key, "Air sensor", Field.TAIR, Field.RHAIR) }
     }
-    air("air", "Air", listOf(Field.PM25 to Field.AQI), Field.CO2X)
-    air("airin", "Indoor air", listOf(Field.PM25IN to Field.AQIN, Field.PM25I to Field.AQII), Field.CO2)
+    air("air", "Air", listOf(Field.PM25 to Field.AQI), *(if (Places.indoors(Places.METER)) emptyArray() else arrayOf(Field.CO2X)))
+    air("airin", "Indoor air", listOf(Field.PM25IN to Field.AQIN, Field.PM25I to Field.AQII), Field.CO2, *(if (Places.indoors(Places.METER)) arrayOf(Field.CO2X) else emptyArray()))
     for (n in 1..10) {
         val m = Field.SOILM[n - 1]; val t = Field.SOILT[n - 1]; val c = Field.SOILC.getOrNull(n - 1); val name = Names.of("soil", n)
         val more = if (any(t)) "soil ${num(r.last(t), 0)}\u00B0" else "soil moisture"
@@ -183,7 +197,7 @@ private val batteryFields = setOf(Field.BOUT, Field.BIN, Field.B25, Field.B25IN,
 fun others(r: Readings, seen: Set<Field>, indoor: Boolean): List<Pair<String, String>> {
     val drawn = panels(seen).flatMap { p -> p.series.map { it.need } }.toSet() + batteryFields
     val named = labels.associateBy { it.first }
-    return Field.entries.filter { it in seen && it !in drawn && (it in Field.INDOOR) == indoor }.sortedBy { f -> labels.indexOfFirst { it.first == f }.let { if (it < 0) labels.size else it } }.map { f ->
+    return Field.entries.filter { it in seen && it !in drawn && Places.indoors(it) == indoor }.sortedBy { f -> labels.indexOfFirst { it.first == f }.let { if (it < 0) labels.size else it } }.map { f ->
         val v = r.last(f); val (_, name, unit) = named[f] ?: Triple(f, f.ambient, "")
         name to when {
             v.isNaN() -> "-"
