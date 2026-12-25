@@ -17,6 +17,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.ln
 
 /** A long-term station and its 1991-2020 average high and low for each of the year's 366 days. */
 class Normals(val id: String, val name: String, val years: Int, private val high: ShortArray, private val low: ShortArray) {
@@ -26,6 +27,18 @@ class Normals(val id: String, val name: String, val years: Int, private val high
 
     /** How far the middle of the day's high and low is from the average one; null for a day whose real high or low may be missing. */
     fun off(d: Day): Float? = if (!d.whole || d.lowOpen || d.highOpen) null else (d.tmax + d.tmin) / 2 - (high(d.date) + low(d.date)) / 2
+}
+
+/** The usual dew point of each day at a station: the 1991-2020 normal and the 10th and 90th percentiles, between which it lies four times in five. */
+class DewNormals(val name: String, val miles: Int, private val mid: ShortArray, private val low: ShortArray, private val high: ShortArray) {
+    private fun at(d: LocalDate) = LocalDate.of(2020, d.monthValue, d.dayOfMonth).dayOfYear - 1
+    fun normal(d: LocalDate) = mid[at(d)] / 10f
+    fun low(d: LocalDate) = low[at(d)] / 10f
+    fun high(d: LocalDate) = high[at(d)] / 10f
+    /** In a few words, or null without a dew point. */
+    fun word(dew: Float, d: LocalDate): String? = if (dew.isNaN()) null else (if (dew > high(d)) "humid" else if (dew < low(d)) "dry" else "usual") + " for " + d.format(DateTimeFormatter.ofPattern("MMM"))
+    /** The day's mean moisture, as a dew point, against the normal. */
+    fun off(d: Day): Float? = if (!d.whole || d.vapor.isNaN() || d.vapor <= 0f) null else ln(d.vapor / 6.112).let { 243.5 * it / (17.67 - it) * 1.8 + 32 }.toFloat() - normal(d.date)
 }
 
 /**
@@ -40,9 +53,12 @@ object Climate {
     var normals by mutableStateOf<Normals?>(null)
         private set
 
+    var dew by mutableStateOf<DewNormals?>(null)
+        private set
+
     private class File(val sites: List<Site>, val data: ByteArray, val start: Int)
-    private fun read(): File {
-        val b = XZInputStream(Climate::class.java.getResourceAsStream("/normals.xz")!!).use { it.readBytes() }
+    private fun read(name: String = "normals"): File {
+        val b = XZInputStream(Climate::class.java.getResourceAsStream("/$name.xz")!!).use { it.readBytes() }
         var end = 1; while (b[end] != 10.toByte() || b[end - 1] != 10.toByte()) end++
         val sites = String(b, 0, end - 1, Charsets.UTF_8).lines().mapIndexed { i, l -> l.split('\t').let { Site(it[0], it[1], it[2].toDouble(), it[3].toDouble(), it[4].toInt(), i) } }
         return File(sites, b, end + 1)
@@ -60,7 +76,12 @@ object Climate {
     fun load(db: Sql) {
         val id = Settings.get(db, CHOSEN)
         if (id == normals?.id) return
-        normals = if (id == null) null else { val f = read(); f.sites.firstOrNull { it.id == id }?.let { Normals(it.id, it.name, it.years, year(f, it.index), year(f, f.sites.size + it.index)) } }
+        if (id == null) { normals = null; dew = null; return }
+        val f = read(); val home = f.sites.firstOrNull { it.id == id }
+        normals = home?.let { Normals(it.id, it.name, it.years, year(f, it.index), year(f, f.sites.size + it.index)) }
+        // fewer stations have dew point normals, so it is the one nearest the climate station; the user's own position is not needed
+        dew = home?.let { h -> val w = read("dew"); val n = w.sites.size
+            w.sites.map { it to miles(h.lat, h.lon, it) }.minByOrNull { it.second }?.takeIf { it.second <= 100 }?.let { (s, far) -> DewNormals(s.name, Math.round(far).toInt(), year(w, s.index), year(w, n + s.index), year(w, 2 * n + s.index)) } }
     }
 
     fun choose(db: Sql, id: String) { Settings.set(db, CHOSEN, id); load(db) }
@@ -123,6 +144,7 @@ fun ClimateChoice(db: Db) {
     val near = remember(n, Live.busy) { Climate.near(db.sql) }
     Text("Climate average", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     Text(if (n == null) "Choose a long-term station to see which days are above or below average." else "${n.name}, ${n.years} years of 1991\u20132020", color = c.ink, fontSize = 14.sp)
+    if (n != null) Text(Climate.dew?.let { "Dew point normals: ${it.name}" + if (it.miles > 0) ", ${it.miles} miles from there" else "" } ?: "No dew point normals within 100 miles of there", color = c.soft, fontSize = 13.sp)
     Text("NOAA averages for 2,272 U.S. stations are part of the app. With Ambient keys the nearest is found on this $deviceName; your location is not sent anywhere, and only the names of the nearby stations are kept.", color = c.soft, fontSize = 13.sp)
     val shown = if (find.length >= 3) sites.filter { it.name.contains(find.trim(), ignoreCase = true) }.take(8) else near.mapNotNull { id -> sites.firstOrNull { it.id == id } }
     if (find.length < 3 && shown.isNotEmpty()) Text("Nearest first", color = c.soft, fontSize = 12.sp)

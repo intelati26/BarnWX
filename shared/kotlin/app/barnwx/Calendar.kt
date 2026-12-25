@@ -66,7 +66,7 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+    Page {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Arrow("\u2039", month > YearMonth.from(first) || canAsk && month.year > 2010) { go(month.minusMonths(1)) }
             Text(month.format(monthName), color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
@@ -91,21 +91,21 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
             }
         }
         Climate.normals?.let { Text("+ and \u2212: degrees above and below the 1991\u20132020 average at ${it.name}", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) }
-        if (canAsk) Card { Download(month) }
+        if (canAsk) Card { Download(h.db.sql, month) }
         if (days.isNotEmpty()) Card { Summary(days, r) }
     }
 }
 
 /** Fetches older readings: back to the month on screen, or the whole record. */
 @Composable
-private fun Download(month: YearMonth) {
+private fun Download(db: Sql, month: YearMonth) {
     val c = look(); val running = Live.want != null
     Text("Download from Ambient", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     if (Live.progress.isNotEmpty()) Text(Live.progress, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-    if (running) TextButton({ Live.want = null }) { Text("Stop") }
+    if (running) TextButton({ Live.stop() }) { Text("Stop") }
     else FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton({ Live.want = Live.Want(month.atDay(1)) }) { Text("Back to ${month.format(monthName)}") }
-        TextButton({ Live.want = Live.Want(null) }) { Text("Full history") }
+        TextButton({ Live.start(db, Live.Want(month.atDay(1))) }) { Text("Back to ${month.format(monthName)}") }
+        TextButton({ Live.start(db, Live.Want(null)) }) { Text("Full history") }
     }
     Text("Go to an earlier month with the arrow to pick how far back. Days already complete here are skipped.", color = c.soft, fontSize = 12.sp)
 }
@@ -186,7 +186,7 @@ private fun Summary(days: List<Day>, r: Readings?) {
 fun MonthList(h: Home, open: (YearMonth) -> Unit) {
     val c = look()
     val months = remember(h) { h.days.groupBy { YearMonth.from(it.date) }.toList() }
-    LazyColumn(contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+    PageList {
         items(months, key = { it.first.toString() }) { (month, days) ->
             val mean = remember(days) { (days.sumOf { it.tmean.toDouble() * it.n } / days.sumOf { it.n }).toFloat() }
             Card(Modifier.clickable { open(month) }) {

@@ -62,11 +62,11 @@ fun Records(h: Home, open: (Int) -> Unit) {
     val go = { d: LocalDate -> index[d]?.let(open); Unit }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > 700.dp
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        Page {
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) { Card { Extremes(h, go) } }
-                Column(Modifier.weight(1f)) { Climate.normals?.let { n -> Card { Against(h, n, go) } }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
-            } else { Card { Extremes(h, go) }; Climate.normals?.let { n -> Card { Against(h, n, go) } }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
+                Column(Modifier.weight(1f)) { Climate.normals?.let { n -> Card { Against(h, n, go) } }; if (Area.on) Card { AreaCard(h, go) }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
+            } else { Card { Extremes(h, go) }; Climate.normals?.let { n -> Card { Against(h, n, go) } }; if (Area.on) Card { AreaCard(h, go) }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
         }
     }
 }

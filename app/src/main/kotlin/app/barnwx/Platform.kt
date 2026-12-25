@@ -8,7 +8,12 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
@@ -18,6 +23,12 @@ import java.io.OutputStream
 const val deviceName = "phone"
 const val followName = "Follow phone"
 fun logBench(s: String) { Log.i("BENCH", s) }
+
+/** Phones show how far a page is scrolled by themselves. */
+val barRoom = 0.dp
+@Composable fun BoxScope.Bar(s: ScrollState) {}
+@Composable fun BoxScope.Bar(s: LazyListState) {}
+@Composable fun BoxScope.Bar(s: LazyGridState) {}
 
 @Composable
 fun Back(go: () -> Unit) = BackHandler(onBack = go)
@@ -51,6 +62,7 @@ class PhonePlace(private val context: Context) : Place {
     override val stamp = if ("seed.db" in context.assets.list("").orEmpty()) context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString() else null
     override fun seed(to: File) { context.assets.open("seed.db").use { i -> to.outputStream().use { o -> i.copyTo(o, 1 shl 16) } } }
     override fun updated() { Thread { Widget.draw(context) }.start() }
+    override fun downloading() = Download.start(context)
     override fun connect(f: File): Sql = PhoneSql(SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY))
 }
 

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <!-- BarnWX: a barn with a cup anemometer, inside the middle 66 units, which Android never crops. tools/icon.py makes every other icon from this file. -->
+  <path fill="#17324D" fill-rule="evenodd" d="M0,0h108v108h-108z"/>
+  <path fill="#F4F6F8" fill-rule="evenodd" d="M52.7,33h2.6v18h-2.6z"/>
+  <path fill="#F4F6F8" fill-rule="evenodd" d="M54,32.2L37.5,29.4L37.1,31.8L53.6,34.6zM54,32.2L70.5,29.4L70.9,31.8L54.4,34.6z"/>
+  <path fill="#F4F6F8" fill-rule="evenodd" d="M30.70,30.6a6.3,6.3 0 1,0 12.60,0a6.3,6.3 0 1,0 -12.60,0z"/>
+  <path fill="#5E7C97" fill-rule="evenodd" d="M32.50,30.6a4.5,4.5 0 1,0 9.00,0a4.5,4.5 0 1,0 -9.00,0z"/>
+  <path fill="#F4F6F8" fill-rule="evenodd" d="M64.70,30.6a6.3,6.3 0 1,0 12.60,0a6.3,6.3 0 1,0 -12.60,0z"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M55.6,32.6V45A6.2,6.2 0 0,1 55.6,32.6z"/>
+  <path fill="#C0392B" fill-rule="evenodd" d="M54,51L67,56.8L71,65V83H37V65L41,56.8z"/>
+  <path fill="#F4F6F8" fill-rule="evenodd" d="M54,47.4L69.4,54.4L75.4,66.2L72,68L66.6,57.4L54,51.7L41.4,57.4L36,68L32.6,66.2L38.6,54.4z"/>
+  <path fill="#F4F6F8" fill-rule="evenodd" d="M45,66h18v17h-18zM47.4,68.4v12.2h13.2v-12.2z"/>
+  <path fill="#F4F6F8" fill-rule="evenodd" d="M47,69.3L48.6,67.7L61,79.7L59.4,81.3zM61,69.3L59.4,67.7L47,79.7L48.6,81.3z"/>
+</svg>

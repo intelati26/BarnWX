@@ -20,6 +20,19 @@ import java.time.LocalDate
 
 private fun backupName() = "barnwx-${LocalDate.now(zone)}.csv.xz"
 
+/** When the last backup was made. Whether a shared one was really kept somewhere cannot be known. */
+object Backup {
+    fun made(db: Sql) = Settings.set(db, "backup_at", "${System.currentTimeMillis() / 1000}")
+    fun last(db: Sql): Long? = Settings.get(db, "backup_at")?.toLongOrNull()
+    /** A reminder once there is a month of days and none was made in the last 30. */
+    fun due(db: Sql, days: Int): String? {
+        if (days < 30) return null
+        val at = last(db) ?: return "No backup of your readings yet. Make one in Settings"
+        val old = (System.currentTimeMillis() / 1000 - at) / 86400
+        return if (old > 30) "The last backup is $old days old. Make a new one in Settings" else null
+    }
+}
+
 /** Settings: theme, live readings, sensor names, backup and restore. [changed] is called after an import added readings. */
 @Composable
 fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
@@ -36,11 +49,11 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         }
     }
     val files = rememberFiles(
-        onSave = { out -> work("Saving") { "Saved ${out().use { Store.export(db.sql, it) }} readings" } },
+        onSave = { out -> work("Saving") { "Saved ${out().use { Store.export(db.sql, it) }.also { Backup.made(db.sql) }} readings" } },
         onOpen = { from ->
             work("Importing") {
                 val n = from().use { Store.import(db.sql, it) }
-                scope.launch { themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Names.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql) }; if (n > 0) changed() }
+                scope.launch { themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Names.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql) }; if (n > 0) changed() }
                 if (n > 0) "Added $n readings" else "Nothing new: every reading in that file is already stored"
             }
         })
@@ -60,6 +73,8 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
             Unused.list.forEach { Text("${it.text}, last on ${Daily.dayOf(it.t, zone).format(dayName)} at ${clockTime(it.t)}", color = c.ink, fontSize = 13.sp) }
         }
         ClimateChoice(db)
+        AreaChoice(db)
+        ZoneChoice(db)
         val ids = Names.ids(seen)
         if (ids.isNotEmpty()) {
             Text("Sensor names", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
@@ -67,8 +82,9 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         }
         Text("Your data", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Text("$readings readings stored on this $deviceName. Keep a backup somewhere else. A backup holds the readings and your settings, never API keys.", color = c.soft, fontSize = 13.sp)
+        Text(remember(said) { Backup.last(db.sql)?.let { "Last backup: ${Daily.dayOf(it, zone).format(dayName)}" } ?: "No backup made yet" }, color = c.ink, fontSize = 13.sp)
         files.share?.let { share ->
-            Button(onClick = { work("Preparing the backup") { "Backup of ${share(backupName()) { Store.export(db.sql, it) }} readings ready to share" } }, enabled = !busy) { Text("Share backup") }
+            Button(onClick = { work("Preparing the backup") { "Backup of ${share(backupName()) { Store.export(db.sql, it) }.also { Backup.made(db.sql) }} readings ready to share" } }, enabled = !busy) { Text("Share backup") }
         }
         Button(onClick = { files.save(backupName()) }, enabled = !busy) { Text("Save backup to a file") }
         Button(onClick = { files.open() }, enabled = !busy) { Text("Import a backup") }

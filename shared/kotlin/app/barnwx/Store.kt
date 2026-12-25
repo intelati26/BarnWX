@@ -26,6 +26,7 @@ object Store {
     /** Raised when the daily table changes; also in prep_db.py. */
     private const val DAILY = "2"
 
+    private const val META = "meta (k TEXT PRIMARY KEY, v TEXT)"
     // The same tables tools/prep_db.py makes, for a start without a packaged database (a backup can then fill them).
     private val TABLES = listOf(
         "obs (t INTEGER PRIMARY KEY, ${Field.core.joinToString(", ") { "${it.col} INTEGER" }})",
@@ -33,13 +34,15 @@ object Store {
             "dmin REAL, dmax REAL, rhmin REAL, rhmax REAL, vp REAL, gust REAL, gust_t INTEGER, wmean REAL, wdir REAL, pmin REAL, pmax REAL, dp3 REAL, dp3_t INTEGER, " +
             "rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER, low_open INTEGER, high_open INTEGER)",
         "airport (station TEXT, t INTEGER, temp REAL, dew REAL, rh REAL, wind REAL, gust REAL, pres REAL, PRIMARY KEY (station, t)) WITHOUT ROWID",
-        "meta (k TEXT PRIMARY KEY, v TEXT)", "settings (k TEXT PRIMARY KEY, v TEXT)")
+        META, "settings (k TEXT PRIMARY KEY, v TEXT)",
+        "urma (t INTEGER PRIMARY KEY, temp INTEGER)")          // NOAA's hourly estimate for the area, tenths F (see Area)
 
     fun open(place: Place): Sql {
         val f = place.db; val stamp = place.stamp
         val fresh = !f.exists()
         if (fresh && stamp != null) unpack(place, f)
         val db = place.connect(f)
+        db.exec("CREATE TABLE IF NOT EXISTS $META")          // a first start that was cut short leaves an empty file
         if (!fresh && meta(db, "daily") != DAILY) db.exec("DROP TABLE IF EXISTS daily")      // an older version's; redone below
         TABLES.forEach { db.exec("CREATE TABLE IF NOT EXISTS $it") }
         addColumns(db, Field.core)
@@ -128,6 +131,8 @@ object Store {
         // level 6 with a 4 MB dictionary: nearly all of the size gain, at half the memory on the phone
         XZOutputStream(out, LZMA2Options(6).apply { dictSize = 1 shl 22 }).bufferedWriter().use { w ->
             Settings.forBackup(db).forEach { (k, v) -> w.write("#set $k=${v.replace("\n", " ")}\n") }
+            // one line per hour; versions that do not know these lines skip them
+            db.query("SELECT t, temp FROM urma ORDER BY t") { c -> while (c.next()) w.write("#urma ${c.getLong(0)} ${c.getInt(1)}\n") }
             w.write("t," + fields.joinToString(",") { it.col } + "\n")
             db.query("SELECT t,${fields.joinToString(",") { it.col }} FROM obs ORDER BY t") { c ->
                 val line = StringBuilder()
@@ -160,9 +165,11 @@ object Store {
         }
         return plain.bufferedReader().use { r ->
             val settings = ArrayList<Pair<String, String>>()
+            val area = ArrayList<Pair<Long, Int>>()
             var first = r.readLine()
             while (first != null && first.startsWith("#")) {
                 if (first.startsWith("#set ") && '=' in first) first.substring(5).let { settings.add(it.substringBefore('=') to it.substringAfter('=')) }
+                if (first.startsWith("#urma ")) first.split(' ').let { p -> val t = p.getOrNull(1)?.toLongOrNull(); val v = p.getOrNull(2)?.toIntOrNull(); if (t != null && v != null) area.add(t to v) }
                 first = r.readLine()
             }
             val head = first?.split(',') ?: throw IOException("The file is empty")
@@ -172,6 +179,7 @@ object Store {
             Unused.report(db, head.drop(1).filter { n -> Field.entries.none { it.col == n } }.map { Issue(it.take(60), "", "this version of BarnWX does not know that column of the backup", System.currentTimeMillis() / 1000) })
             change(db) { touched ->
                 settings.forEach { (k, v) -> Settings.restore(db, k, v) }
+                area.forEach { (t, v) -> db.put("urma", "IGNORE", "t" to t, "temp" to v) }
                 addColumns(db, cols.map { it.second })
                 db.insert(sql).use { st ->
                     var number = settings.size + 1

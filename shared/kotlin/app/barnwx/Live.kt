@@ -4,9 +4,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
@@ -42,9 +40,39 @@ object Live {
     /** Bumped to look again at once: the keys changed, or the user asked. */
     var asked by mutableIntStateOf(0)
 
+    /** The station's newest reading, between the 5-minute ones Ambient keeps. Shown but never stored, so a full day stays 288 readings. */
+    var latest by mutableStateOf<Pair<Long, Array<Long?>>?>(null)
+        private set
+    var fetching by mutableStateOf(false)
+        private set
+    private var taps by mutableIntStateOf(0)
+    fun tap() { if (!fetching) taps++ }
+
+    /** What the Refresh button does: the newest reading there is, and any 5-minute reading that is due. Requests wait a second for each other (see [request]). */
+    @Composable
+    fun Fresh(db: Sql, changed: () -> Unit) {
+        val tell by rememberUpdatedState(changed)
+        LaunchedEffect(db, taps) {
+            if (taps == 0) return@LaunchedEffect
+            fetching = true
+            val now = System.currentTimeMillis() / 1000
+            try {
+                val id = station(db)
+                val mine = get(db, "").firstOrNull { ((it as? JsonObject)?.get("macAddress") as? JsonPrimitive)?.contentOrNull == id } as? JsonObject
+                val got = (mine?.get("lastData") as? JsonObject)?.let { parse(JsonArray(listOf(it))).firstOrNull() }
+                if (got != null) latest = got
+                val due = withContext(Dispatchers.IO) { newest(db) }.let { it == null || now - it >= 360 }
+                if (due) refresh(db, now)
+                said = "Refreshed at ${clockTime(now)}" + (got?.let { ": the station last reported at ${clockTime(it.first)}" } ?: ""); failed = false
+                tell()
+            } catch (e: IOException) { said = "Refresh failed at ${clockTime(now)}: ${e.message}"; failed = true } finally { fetching = false }
+        }
+    }
+
     /** A download of older readings: back to a day, or to the start of the record. */
     class Want(val back: LocalDate?)
     var want by mutableStateOf<Want?>(null)
+        private set
     var progress by mutableStateOf("")
         private set
 
@@ -88,16 +116,30 @@ object Live {
         }
     }
 
-    /** Runs the download the user asked for. It lives beside the screens, so it goes on whichever one is open. */
-    @Composable
-    fun Download(db: Sql, changed: () -> Unit) {
-        val tell by rememberUpdatedState(changed)
-        LaunchedEffect(db, want) {
-            val w = want ?: return@LaunchedEffect
-            try { progress = history(db, w.back) { tell() } } catch (e: IOException) { progress = "$progress. Stopped: ${e.message}. Start it again to carry on." }
-            finally { tell() }                                  // also after Stop
-            want = null
+    // not tied to a screen: it goes on while the app is out of sight, for as long as the process lives (see Place.downloading)
+    private val behind = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var work: Job? = null
+    /** Bumped when the download has stored more, and when it ends. */
+    var stored by mutableIntStateOf(0)
+        private set
+
+    /** Starts the download of older readings, unless one is running. */
+    fun start(db: Sql, w: Want) {
+        if (want != null) return
+        want = w; progress = "Starting"
+        work = behind.launch {
+            try { progress = history(db, w.back) { stored++ } } catch (e: IOException) { progress = "$progress. Stopped: ${e.message}. Start it again to carry on." }
+            finally { if (want === w) want = null; stored++ }
         }
+    }
+    fun stop(why: String = "") { work?.cancel(); want = null; if (why.isNotEmpty()) progress = "$progress. $why" }
+
+    /** Outside a screen nobody is there to start it again, so a lost connection is waited out, for about 9 minutes in all. */
+    private suspend fun <T> patient(block: suspend () -> T): T {
+        val before = progress
+        for (s in listOf(5, 15, 30, 60, 120, 300)) try { return block() } catch (e: Refused) { throw e } catch (e: IOException) { progress = "$before. Waiting: ${e.message}"; delay(s * 1000L) }
+        progress = before
+        return block()
     }
 
     private fun day(t: Long): String = Daily.dayOf(t, zone).format(DateTimeFormatter.ofPattern("d MMM yyyy"))
@@ -108,7 +150,7 @@ object Live {
      * every 14 for another year. Anything found means it was an outage, and the walk goes on.
      */
     private suspend fun history(db: Sql, back: LocalDate?, changed: () -> Unit): String {
-        val station = station(db)
+        val station = patient { station(db) }
         val (have, fetched) = withContext(Dispatchers.IO) {
             db.exec("CREATE TABLE IF NOT EXISTS fetched (block INTEGER PRIMARY KEY, n INTEGER)")          // how many readings Ambient had for it
             db.query("SELECT t / $WINDOW, COUNT(*) FROM obs GROUP BY 1") { c -> buildMap { while (c.next()) put(c.getLong(0), c.getInt(1)) } } to
@@ -123,7 +165,7 @@ object Live {
 
         /** Asks for one block and stores it; false if Ambient has nothing there. */
         suspend fun ask(block: Long): Boolean {
-            val rows = page(db, station, (block + 1) * WINDOW - 1)
+            val rows = patient { page(db, station, (block + 1) * WINDOW - 1) }
             if (rows.isEmpty()) return false
             added += withContext(Dispatchers.IO) {
                 Store.add(db, rows).also {                            // an outage inside it need not be asked about again
@@ -180,13 +222,18 @@ object Live {
     }
 
     private var located = false
+    private fun place(all: List<JsonObject>): Pair<Double, Double>? {
+        val at = runCatching { all.single()["info"]!!.jsonObject["coords"]!!.jsonObject["coords"]!!.jsonObject }.getOrNull()
+        return ((at?.get("lat") as? JsonPrimitive)?.doubleOrNull ?: return null) to ((at["lon"] as? JsonPrimitive)?.doubleOrNull ?: return null)
+    }
+
+    /** The station's latitude and longitude, asked for when needed and never stored. */
+    suspend fun position(db: Sql): Pair<Double, Double>? = place(get(db, "").map { it.jsonObject })
+
     private suspend fun findStation(db: Sql): String {
         val all = get(db, "").map { it.jsonObject }
-        if (all.size == 1) {                     // its position is used once, here, to find the nearest climate station
-            val at = runCatching { all[0]["info"]!!.jsonObject["coords"]!!.jsonObject["coords"]!!.jsonObject }.getOrNull()
-            val lat = (at?.get("lat") as? JsonPrimitive)?.doubleOrNull; val lon = (at?.get("lon") as? JsonPrimitive)?.doubleOrNull
-            if (lat != null && lon != null) withContext(Dispatchers.IO) { Climate.locate(db, lat, lon) }
-        }
+        // its position is used once, here, to find the nearest climate station
+        place(all)?.let { (lat, lon) -> withContext(Dispatchers.IO) { Climate.locate(db, lat, lon) } }
         if (all.size != 1) throw Refused(if (all.isEmpty()) "these keys have no station" else "these keys have ${all.size} stations; only one is supported")
         return all[0]["macAddress"]?.jsonPrimitive?.contentOrNull ?: throw IOException("Ambient sent something unexpected")
     }

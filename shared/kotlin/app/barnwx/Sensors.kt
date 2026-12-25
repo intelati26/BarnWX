@@ -37,16 +37,18 @@ private val leakWords = listOf("OK", "leak", "offline"); private val switchWords
  * The charts for a station that has the sensors in [seen], in order. Each belongs to the front tiles named in its [Panel.tiles].
  * Colors go to a series for good, whichever others are there.
  */
-fun panels(seen: Set<Field>): List<Panel> {
+fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     val out = ArrayList<Panel>()
     fun add(id: String, title: String, unit: String, dec: Int, tiles: String, vararg series: Series, from: Float? = null, to: Float? = null, least: Float = 1f,
-            direction: Boolean = false, hideWhenEmpty: Boolean = false, words: List<String>? = null, note: (Readings) -> String? = { null }) {
+            direction: Boolean = false, hideWhenEmpty: Boolean = false, words: List<String>? = null, band: (() -> Pair<Float, Float>?)? = null, note: (Readings) -> String? = { null }) {
         val q = series.filter { it.need in seen }
-        if (q.isNotEmpty()) out += Panel(id, title, unit, dec, q, tiles.split(' '), from, to, least, direction, hideWhenEmpty, words, note)
+        if (q.isNotEmpty()) out += Panel(id, title, unit, dec, q, tiles.split(' '), from, to, least, direction, hideWhenEmpty, words, note, band)
     }
     val F = "\u00B0F"
-    add("temp", "Temperature", F, 1, "temp", s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2), need = Field.TEMP) { it.feels10 }, s("Dew point", 3, Field.DEW), least = 5f)
+    add("temp", "Temperature", F, 1, "temp", s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2), need = Field.TEMP) { it.feels10 }, s("Dew point", 3, Field.DEW), *(if (Area.on && Area.hours.first.isNotEmpty()) arrayOf(Series("Area, to ${hourName(Area.hours.first.last())}", slotColor(0), need = Field.TEMP) { Area.line(it.t) }) else emptyArray()), least = 5f)
+    add("d24", "24-hour change", F, 1, "temp", Series("Against a day earlier", slotColor(1), need = Field.TEMP) { it.change ?: FloatArray(it.size) { Float.NaN } }, least = 10f, hideWhenEmpty = true)
     add("rh", "Humidity", "%", 0, "rh in temp1", s("Outdoor", 1, Field.RH), s(Names.of("temp", 1), 2, Field.RHS[0]), s("Indoor", 3, Field.RHIN), from = 0f, to = 100f)
+    Climate.dew?.let { n -> add("dewn", "Dew point", F, 1, "rh", s("Dew point", 3, Field.DEW), least = 10f, band = { today?.let { n.low(it) to n.high(it) } }) { _ -> today?.let { "gray: usual ${num(n.low(it), 0)} to ${num(n.high(it), 0)}, normal ${num(n.normal(it), 0)}\u00B0" } } }
     add("wind", "Wind", "mph", 1, "wind", s("Gust", 0, Field.GUST, Mark.BAR), s("Speed", 1, speeds.firstOrNull { it in seen } ?: Field.WIND), from = 0f, least = 10f)
     val turn = if (Field.DIR10 in seen) s("10-minute mean", 1, Field.DIR10, Mark.DOT) else if (Field.DIR in seen) s("Direction", 1, Field.DIR, Mark.DOT) else s("2-minute mean", 1, Field.DIR2, Mark.DOT)
     add("dir", "Wind direction", "", 0, "wind", turn, from = 0f, to = 360f, direction = true) { r -> r.last(Field.DIR).takeIf { !it.isNaN() }?.let { "last ${compass(it)} (${it.toInt()}\u00B0)" } }

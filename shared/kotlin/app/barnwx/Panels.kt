@@ -20,6 +20,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
@@ -54,7 +56,9 @@ class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mar
 
 /** One chart; the charts themselves are in Sensors.kt. [words] names the values 0, 1, 2 of a sensor that reports a state. [from] and [to] fix the scale's ends; [least] is the smallest top or span, so a flat line does not fill the panel with noise. */
 class Panel(val id: String, val title: String, val unit: String, val dec: Int, val series: List<Series>, val tiles: List<String>, val from: Float?, val to: Float?, val least: Float,
-            val direction: Boolean, val hideWhenEmpty: Boolean, val words: List<String>?, val note: (Readings) -> String?) {
+            val direction: Boolean, val hideWhenEmpty: Boolean, val words: List<String>?, val note: (Readings) -> String?,
+            /** The usual range, drawn behind the lines. */
+            val band: (() -> Pair<Float, Float>?)? = null) {
     fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else num(v, dec)
     private fun Float.roundToInt0() = if (isNaN()) -1 else roundToInt()
 }
@@ -87,7 +91,7 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
         val vals = remember(p, r) { p.series.map { it.get(r) } }
         val at = cursor.value
         val i = if (at == null) -1 else nearest(r.t, at)
-        Row(Modifier.padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        FlowRow(Modifier.padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             p.series.forEachIndexed { k, q ->
                 val v = if (i >= 0) vals[k][i] else vals[k].lastOrNull { !it.isNaN() } ?: Float.NaN
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -110,7 +114,7 @@ fun nearest(t: LongArray, at: Long): Int {
 }
 
 @Composable
-private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look, pick: (Long) -> Unit) {
+private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look, pick: (Long?) -> Unit) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 11.sp, color = c.soft)
     val yt = remember(p, r) {
@@ -119,6 +123,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         if (p.from != null && p.to != null) return@remember if (p.to == 100f) listOf(0f, 50f, 100f) else listOf(0f, 10f, 20f, p.to)
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for (a in vals) for (v in a) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
+        p.band?.invoke()?.let { (a, b) -> lo = min(lo, a); hi = max(hi, b) }
         if (p.from != null) lo = p.from
         if (hi - lo < p.least) { if (p.from == null) { val m = (hi + lo) / 2; lo = m - p.least / 2; hi = m + p.least / 2 } else hi = lo + p.least }
         ticks(lo, hi)
@@ -128,9 +133,9 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         generateSequence { z.also { z = z.plusHours(6) }.atZone(zone).toEpochSecond() }.takeWhile { it <= r.to }.filter { it >= r.from }
             .map { it to hourName(it) }.toList()
     }
-    val left = 40.dp
+    val left = 40.dp; val room = with(LocalDensity.current) { left.toPx() }; var width by remember { mutableIntStateOf(1) }
     Canvas(
-        Modifier.fillMaxWidth().height(128.dp)
+        Modifier.fillMaxWidth().height(128.dp).pointed(r) { x -> pick(x?.let { timeAt(r, it, room, width.toFloat()) }) }.onSizeChanged { width = it.width }
             .pointerInput(r) { val l = left.toPx(); detectTapGestures { pick(timeAt(r, it.x, l, size.width.toFloat())) } }
             .pointerInput(r) { val l = left.toPx(); detectHorizontalDragGestures { e, _ -> e.consume(); pick(timeAt(r, e.position.x, l, size.width.toFloat())) } }
     ) {
@@ -139,6 +144,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         fun x(t: Long) = l + w * (t - r.from) / span
         fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
         val dec = if (yt.any { abs(it - it.roundToInt()) > 0.01f }) (if (yt.any { abs(it * 10 - (it * 10).roundToInt()) > 0.01f }) 2 else 1) else 0
+        p.band?.invoke()?.let { (a, b) -> drawRect(c.mute.copy(alpha = 0.35f), Offset(l, y(b)), Size(w, y(a) - y(b))) }
         yt.forEach { v ->
             drawLine(c.grid, Offset(l, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
             val m = measurer.measure(if (p.direction) compass(v % 360f) else if (p.words != null) p.text(v) else num(v, dec), style)

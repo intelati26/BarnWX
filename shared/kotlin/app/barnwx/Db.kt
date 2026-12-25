@@ -4,9 +4,15 @@ package app.barnwx
 /** Readings over [from, to) as one array per sensor; NaN where a sensor reported nothing. */
 class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Array<FloatArray>, private val whole: Map<Field, Long> = emptyMap()) {
     val size get() = t.size
+    /** Temperature against 24 hours before, filled in where it is shown (Db.change24). */
+    var change: FloatArray? = null
     operator fun get(f: Field): FloatArray = v[f.ordinal]
     /** The sensors that reported anything. */
     val seen: Set<Field> by lazy { Field.entries.filterTo(HashSet()) { !last(it).isNaN() } }
+    /** These readings with one more after them, as whole numbers in Field order. */
+    fun plus(at: Long, row: Array<Long?>) = Readings(at - 86400 + 1, at + 1, t + at, Array(v.size) { i -> FloatArray(size + 1) { k -> if (k < size) v[i][k] else row[i]?.let { x -> x / Field.entries[i].scale } ?: Float.NaN } },
+        whole + listOf(Field.RLAST, Field.LTIME).mapNotNull { f -> row[f.ordinal]?.let { f to it } }).let { r -> if (r.t[0] >= r.from) r else r.from(r.from) }
+    private fun from(start: Long): Readings { val k = t.indexOfFirst { it >= start }; return Readings(start, to, t.copyOfRange(k, size), Array(v.size) { v[it].copyOfRange(k, size) }, whole) }
     /** The last value of a time, which a Float is too coarse to hold. */
     fun lastWhole(f: Field): Long = whole[f] ?: 0
     fun last(f: Field): Float = v[f.ordinal].lastOrNull { !it.isNaN() } ?: Float.NaN

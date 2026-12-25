@@ -1,6 +1,6 @@
 # BarnWX: ideas
 
-Scope: the station and its climate, from the past up to now. Forecasts stay out.
+Scope: the station and its climate, from the past up to now. Forecasts stay out, with one exception: a line for today only.
 
 ## Built
 - **Release 1**: stored 24-hour graphs for every sensor at start-up, one shared time cursor, light and dark.
@@ -13,11 +13,27 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out.
 - **Widget**: temperature, feels like and today's rain, with a background update.
 - **Missed lows and highs**: marked where a gap in the readings may hide the real one.
 - **Theme**: follow phone, light gray, dark, OLED black.
+- **Any Ambient sensor**: every field in Ambient's list is stored; a value that cannot be used is shown as an error.
+- **Above and below average**: each day against the 1991-2020 average at the nearest long-term station.
+- **Downloads**: a rolling alpha on GitHub (APK, Windows, Linux), and a release workflow for numbered versions.
+- **Years**: a graph per year over the average range, rain through the year, seasons in numbers.
+- **Compare with the area**: the station against NOAA's URMA, for anyone in the lower 48, off until turned on.
+- **Desktop comfort**: point at any graph to read them all at that time, scroll bars.
+- **24-hour change**: a graph against the same time a day earlier, and how many stored days had a change that big.
+- **Dusk and overnight** on the day cards, timed by the station's own light sensor.
+- **Conditions in color** on the front page, always with a word (Freezing, Windy, Raining, Close lightning).
+- **Refresh button**: the station's newest reading, between the 5-minute ones. It is shown but not stored.
+- **Backup reminder** when the last one is more than 30 days old.
+- **Dew point normals**: how humid it is for the date, from NOAA's 1991-2020 normals (410 stations), beside the word for how it feels.
+- **Background download** on Android: a foreground service keeps the history download alive, with progress and Stop in a notification.
+- **Today**: NWS cold and heat alerts for the zone, MRMS radar rain within 60 miles, the nearest lightning from the station's detector, and the NWS HeatRisk level, tinted by the graver of alert and HeatRisk. Off until opened. The zone is found once from a position rounded to 0.1 degree; no regional limits are kept in the app, because each NWS office sets its own.
+- **Icon**: a barn with a cup anemometer.
 
 ## Next
-- **History**: compare days and the same day across years; month and season views.
+1. **First numbered release**: the signing secrets on GitHub, a run on a real phone and on Windows.
+2. **Nearby stations and map** (below).
 
-## Nearby stations and map (chosen next idea)
+## Nearby stations and map
 - Weather Underground personal stations around yours: current readings on a map, and a few picked neighbors as extra lines on the 24-hour graphs.
 - Needs your own API key (free for people whose station uploads to Weather Underground); it goes in app settings, never in the repo or APK.
 - The search for neighbors sends only a location rounded to 0.1 degree. Station positions stay on the phone, and the map stays one tap away so start-up is not slowed.
@@ -37,13 +53,24 @@ On first start, pick where "home" comes from. Panels and cards show only the sen
 - Public stations usually report hourly or so, not every 5 minutes, and have no indoor, air quality or lightning sensors.
 - Picking by location sends only a position rounded to 0.1 degree, or let the user type a station code.
 
+## Heat so far (sketch, not built)
+How hard the heat has been, 0 to 4, from the station's own readings. After NWS HeatRisk, which rates a forecast high and low against local thresholds that are not published; so this is a separate score and must not be called HeatRisk.
+
+1. **Day**, by hours at a heat index: 1 = two hours at 90, 2 = two hours at 100, 3 = one hour at 107 or four at 103, 4 = five hours at 107.
+2. **Night**, for days at 2 or more: one up when the low stayed at 75 or warmer, one down when it fell below 68.
+3. **Run**: the fourth day in a row at 2 or more turns a 3 into a 4.
+
+- Shown as a word and a color with the reason beside it ("4: 7 hours above 103, low 76, day 5"), on the front page in summer and on the day cards; the calendar could be colored by it.
+- A second answer beside the number: how much a fan or shade helps, from how much moisture the air can still take (skin near 95 degrees against the dew point). Hot and dry is easier to manage than hot and humid. Never suggest a fan makes extreme heat safe.
+- To settle: level 4 comes up too often in this draft, mostly from the run rule. Try hours at a dew point of 75 or more as the way up to 4 instead.
+- The levels are for a healthy person's sense of a day, not health advice, and the app has to say so.
+- The next 24 hours belong in simplemodelviewer: the same score from the National Blend's high, low and dew point, corrected by how the station usually differs from it.
+
 ## Later
-- Degree days, wind rose, monthly normals and a climograph (from StationComparisonScripts).
-- Desktop: hover to read the graphs, scroll bars, an installable package.
-- Vapor pressure or mixing ratio beside humidity.
-- A rolling 24-hour change card, ranked against the stored record.
-- Dusk and overnight temperature, humidity and dew point.
+- Degree days, wind rose and a climograph (from StationComparisonScripts).
+- Vapor pressure beside humidity on the graphs (the day cards have it).
 - A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
+- Celsius, millimeters and km/h.
 
 ## Open questions
 - Speed and scrolling are measured on an emulator only; try a real phone and a baseline profile.

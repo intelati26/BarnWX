@@ -1,6 +1,19 @@
 package app.barnwx
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.ScrollbarStyle
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.v2.ScrollbarAdapter
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -14,6 +27,16 @@ const val deviceName = "computer"
 const val followName = "Follow system"
 private val verbose = System.getenv("BARNWX_BENCH") != null
 fun logBench(s: String) { if (verbose) println("BENCH $s") }
+
+/** The scroll bar beside every page. */
+val barRoom = 14.dp
+@Composable fun BoxScope.Bar(s: ScrollState) = Bar(rememberScrollbarAdapter(s))
+@Composable fun BoxScope.Bar(s: LazyListState) = Bar(rememberScrollbarAdapter(s))
+@Composable fun BoxScope.Bar(s: LazyGridState) = Bar(rememberScrollbarAdapter(s))
+@Composable private fun BoxScope.Bar(a: ScrollbarAdapter) {
+    val c = look()
+    VerticalScrollbar(a, Modifier.align(Alignment.CenterEnd).fillMaxHeight(), style = ScrollbarStyle(48.dp, 9.dp, RoundedCornerShape(5.dp), 200, c.mute, c.soft))
+}
 
 /** What Escape does: the newest handler on screen wins, as with the back button on a phone. */
 private val backs = ArrayList<State<() -> Unit>>()

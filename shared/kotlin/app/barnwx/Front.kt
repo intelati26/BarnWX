@@ -1,7 +1,9 @@
 package app.barnwx
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,26 +34,29 @@ private fun spots() = listOf(Spot("temp", Field.TEMP, Field.FEELS, Field.DEW) { 
 
 /** One glance: the headline, the day's temperature, and a small graph per sensor. Sized to fit a phone without scrolling. */
 @Composable
-fun Front(h: Home, open: (String) -> Unit) {
+fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
     val c = look(); val r = h.now
     // the headline is the outdoor sensor; without one, the first thermometer there is
     val spot = remember(h) { spots().firstOrNull { it.temp in h.seen } ?: spots()[0] }; val out = spot.temp == Field.TEMP
     val temp = r.last(spot.temp); val feels = if (out) r.feels10.lastOrNull { !it.isNaN() } ?: Float.NaN else r.last(spot.feels)
-    val age by produceState(0L, h.last) { while (true) { value = (System.currentTimeMillis() / 1000 - h.last).coerceAtLeast(0) / 60; delay(30_000) } }
+    val age by produceState((System.currentTimeMillis() / 1000 - h.now.t.last()).coerceAtLeast(0) / 60, h.now) { while (true) { value = (System.currentTimeMillis() / 1000 - h.now.t.last()).coerceAtLeast(0) / 60; delay(30_000) } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth > 700.dp
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+    Page {
+        val usual = Climate.dew?.let { it to Daily.dayOf(r.t.last(), zone) }
         val warm = spot.temp in h.seen                         // a station can do without any thermometer
         if (warm) {
             if (!out) Text(spot.name(), color = c.soft, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Text("${num(temp, 1)}\u00B0", color = c.ink, fontSize = 64.sp, lineHeight = 66.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            val now = if (out && age <= 30) outdoor(temp, if (feels.isNaN()) temp else feels) else null
+            Text("${num(temp, 1)}\u00B0", color = now?.tone?.ink() ?: c.ink, fontSize = 64.sp, lineHeight = 66.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            now?.let { Text(it.word, color = it.tone.ink(), fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp).background(it.tone.wash(), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 2.dp)) }
             Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Stat(if (temp >= 80f) "Heat index" else if (out && feels != temp) "Wind chill" else "Feels like", "${num(feels, 1)}\u00B0")
-                Stat("Dew point", "${num(r.last(spot.dew), 1)}\u00B0")
+                Stat("Dew point", "${num(r.last(spot.dew), 1)}\u00B0", if (out) usual?.let { (n, day) -> "usual ${num(n.low(day), 0)} to ${num(n.high(day), 0)}\u00B0" } else null)
                 Stat("From yesterday", h.dayAgo?.let { val x = temp - it; "${if (x >= 0) "\u2191" else "\u2193"} ${num(abs(x), 1)}\u00B0" } ?: "-")
             }
         }
-        val ago = if (age < 60) "$age min ago" else if (age < 2880) "${age / 60} h ${age % 60} min ago" else "${age / 1440} days ago"
+        val ago = if (age < 1) "just now" else if (age < 60) "$age min ago" else if (age < 2880) "${age / 60} h ${age % 60} min ago" else "${age / 1440} days ago"
         val normal = Climate.normals?.let { n -> h.days.firstOrNull()?.date?.let { " (average ${num(n.low(it), 0)}\u00B0 to ${num(n.high(it), 0)}\u00B0)" } }
         val today = h.spans.firstOrNull { it.first == "today" }?.second
         Text((today?.let { "Today ${num(it.lo, 0)}\u00B0 to ${num(it.hi, 0)}\u00B0${normal ?: ""} \u00B7 " } ?: "") + "read $ago" + if (Live.busy) " \u00B7 updating" else if (Live.failed) " \u00B7 update failed, see Settings" else "", color = c.soft, fontSize = 12.sp,
@@ -68,6 +73,8 @@ fun Front(h: Home, open: (String) -> Unit) {
             Spark(r, listOf(r[spot.dew] to c.s3, r[spot.temp] to c.s1), 5f, { num(it, 0) }, Modifier.fillMaxWidth().height(if (wide) 170.dp else 112.dp), full = true)
         }
 
+        if (remember(Live.asked) { Live.ready(h.db.sql) }) TodayCard(h.db.sql, r)
+
         val leak = leaks(r, h.seen)
         if (leak.isNotEmpty()) Card(Modifier.clickable { open("leak") }) { Text("Water leak: ${leak.joinToString { leakName(it) }}", color = c.s2, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         // anything the station sent within the last day that could not be used
@@ -81,10 +88,11 @@ fun Front(h: Home, open: (String) -> Unit) {
         tiles.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { s ->
-                    Card(Modifier.weight(1f).clickable { open(s.key) }) {
-                        Text(s.name, color = c.soft, fontSize = 12.sp, lineHeight = 14.sp)
+                    val now = remember(h.now, age) { condition(s.key, r, System.currentTimeMillis() / 1000) }
+                    Card(Modifier.weight(1f).clickable { open(s.key) }, now?.tone?.wash() ?: Color.Transparent) {
+                        Row { Text(s.name, color = c.soft, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)); now?.let { Text(it.word, color = it.tone.ink(), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) } }
                         Text(s.value, color = c.ink, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                        Text(s.note, color = c.soft, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (s.key == "rh") usual?.let { (n, day) -> n.word(r.last(Field.DEW), day) } ?: s.note else s.note, color = c.soft, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(s.graph, color = c.soft, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                         Spark(r, listOf(s.data to c.s1), s.least, s.say, Modifier.fillMaxWidth().height(if (wide) 56.dp else 42.dp))
                     }
@@ -92,6 +100,7 @@ fun Front(h: Home, open: (String) -> Unit) {
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+        remember(h) { Backup.due(h.db.sql, h.days.size) }?.let { Text(it, color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable(onClick = settings).padding(8.dp)) }
         val low = batteries(r, h.seen).filter { it.second == true }
         if (low.isNotEmpty()) Text("Low battery: ${low.joinToString { it.first }}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
     }
@@ -99,8 +108,8 @@ fun Front(h: Home, open: (String) -> Unit) {
 }
 
 @Composable
-private fun Stat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(label, fontSize = 12.sp, color = look().soft); Text(value, fontSize = 18.sp, color = look().ink, fontWeight = FontWeight.Medium) }
+private fun Stat(label: String, value: String, note: String? = null) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(label, fontSize = 12.sp, color = look().soft); Text(value, fontSize = 18.sp, color = look().ink, fontWeight = FontWeight.Medium); note?.let { Text(it, fontSize = 11.sp, color = look().soft) } }
 }
 
 /**
