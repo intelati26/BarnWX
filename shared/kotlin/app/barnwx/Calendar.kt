@@ -99,10 +99,11 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
 /** Fetches older readings: back to the month on screen, or the whole record. */
 @Composable
 private fun Download(db: Sql, month: YearMonth) {
-    val c = look(); val running = Live.want != null
+    val c = look(); val running = Live.want?.area == false
     Text("Download from Ambient", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-    if (Live.progress.isNotEmpty()) Text(Live.progress, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+    if (Live.last?.area == false && Live.progress.isNotEmpty()) Text(Live.progress, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
     if (running) TextButton({ Live.stop() }) { Text("Stop") }
+    else if (Live.want != null) Text("The area download is running; this can start after it.", color = c.soft, fontSize = 13.sp)
     else FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton({ Live.start(db, Live.Want(month.atDay(1))) }) { Text("Back to ${month.format(monthName)}") }
         TextButton({ Live.start(db, Live.Want(null)) }) { Text("Full history") }

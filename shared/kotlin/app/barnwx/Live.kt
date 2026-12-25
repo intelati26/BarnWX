@@ -70,7 +70,10 @@ object Live {
     }
 
     /** A download of older readings: back to a day, or to the start of the record. */
-    class Want(val back: LocalDate?)
+    class Want(val back: LocalDate?, val area: Boolean = false)          // area: URMA's hours instead of the station's readings
+    /** The download running or last run. */
+    var last by mutableStateOf<Want?>(null)
+        private set
     var want by mutableStateOf<Want?>(null)
         private set
     var progress by mutableStateOf("")
@@ -126,16 +129,16 @@ object Live {
     /** Starts the download of older readings, unless one is running. */
     fun start(db: Sql, w: Want) {
         if (want != null) return
-        want = w; progress = "Starting"
+        want = w; last = w; progress = "Starting"
         work = behind.launch {
-            try { progress = history(db, w.back) { stored++ } } catch (e: IOException) { progress = "$progress. Stopped: ${e.message}. Start it again to carry on." }
+            try { progress = if (w.area) Area.backfill(db, w.back, { progress = it }) { stored++ } else history(db, w.back) { stored++ } } catch (e: IOException) { progress = "$progress. Stopped: ${e.message}. Start it again to carry on." }
             finally { if (want === w) want = null; stored++ }
         }
     }
     fun stop(why: String = "") { work?.cancel(); want = null; if (why.isNotEmpty()) progress = "$progress. $why" }
 
     /** Outside a screen nobody is there to start it again, so a lost connection is waited out, for about 9 minutes in all. */
-    private suspend fun <T> patient(block: suspend () -> T): T {
+    suspend fun <T> patient(block: suspend () -> T): T {
         val before = progress
         for (s in listOf(5, 15, 30, 60, 120, 300)) try { return block() } catch (e: Refused) { throw e } catch (e: IOException) { progress = "$before. Waiting: ${e.message}"; delay(s * 1000L) }
         progress = before

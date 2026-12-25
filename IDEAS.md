@@ -17,7 +17,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Above and below average**: each day against the 1991-2020 average at the nearest long-term station.
 - **Downloads**: a rolling alpha on GitHub (APK, Windows, Linux), and a release workflow for numbered versions.
 - **Years**: a graph per year over the average range, rain through the year, seasons in numbers.
-- **Compare with the area**: the station against NOAA's URMA, for anyone in the lower 48, off until turned on.
+- **Compare with the area**: the station against NOAA's URMA, for anyone in the lower 48, off until turned on. Temperature and dew point, older hours on request, monthly averages. The Area page follows plotter.py of StationComparisonScripts, with RTMA for the hours URMA does not have yet (HRRR would add none). The hours come straight from NOAA's files on Amazon (Noaa.kt): not compressed, so about 5 KB an hour is read, always from the same place in each file; dynamical.org is the backup.
 - **Desktop comfort**: point at any graph to read them all at that time, scroll bars.
 - **24-hour change**: a graph against the same time a day earlier, and how many stored days had a change that big.
 - **Dusk and overnight** on the day cards, timed by the station's own light sensor.

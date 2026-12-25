@@ -143,10 +143,11 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
-                Row(Modifier.horizontalScroll(rememberScrollState())) { listOf("Calendar", "Months", "Years", "List", "Records").forEach { name -> Tab(name, selected = view == name) { view = name } } }
+                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "Months", "Years", "List", "Records") + if (Area.on) listOf("Area") else emptyList()).forEach { name -> Tab(name, selected = view == name) { view = name } } }
                 when (view) {
                     "List" -> DayList(h, days, bench, show)
                     "Records" -> Records(h, show)
+                    "Area" -> if (Area.on) Compare(h, show) else view = "Calendar"
                     "Years" -> Years(h, show)
                     "Months" -> MonthList(h) { month = it.toString(); view = "Calendar" }
                     else -> MonthCalendar(h, YearMonth.parse(month), { month = it.toString() }, show)

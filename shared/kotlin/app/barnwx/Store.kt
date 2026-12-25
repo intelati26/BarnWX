@@ -35,7 +35,7 @@ object Store {
             "rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER, low_open INTEGER, high_open INTEGER)",
         "airport (station TEXT, t INTEGER, temp REAL, dew REAL, rh REAL, wind REAL, gust REAL, pres REAL, PRIMARY KEY (station, t)) WITHOUT ROWID",
         META, "settings (k TEXT PRIMARY KEY, v TEXT)",
-        "urma (t INTEGER PRIMARY KEY, temp INTEGER)")          // NOAA's hourly estimate for the area, tenths F (see Area)
+        "urma (t INTEGER PRIMARY KEY, temp INTEGER, dew INTEGER)")          // NOAA's hourly estimate for the area, tenths F (see Area)
 
     fun open(place: Place): Sql {
         val f = place.db; val stamp = place.stamp
@@ -45,6 +45,7 @@ object Store {
         db.exec("CREATE TABLE IF NOT EXISTS $META")          // a first start that was cut short leaves an empty file
         if (!fresh && meta(db, "daily") != DAILY) db.exec("DROP TABLE IF EXISTS daily")      // an older version's; redone below
         TABLES.forEach { db.exec("CREATE TABLE IF NOT EXISTS $it") }
+        if ("dew" !in columns(db, table = "urma")) db.exec("ALTER TABLE urma ADD COLUMN dew INTEGER")          // made before it was fetched
         addColumns(db, Field.core)
         if (!fresh && stamp != null && meta(db, "seed") != stamp) {
             val seed = place.scratch
@@ -86,7 +87,7 @@ object Store {
     }
 
     /** The columns obs has now: the core ones and those of every other sensor that has reported. [of] is "" or an attached database's "name.". */
-    fun columns(db: Sql, of: String = ""): Set<String> = db.query("PRAGMA ${of}table_info(obs)") { c -> buildSet { while (c.next()) add(c.getString(1)) } }
+    fun columns(db: Sql, of: String = "", table: String = "obs"): Set<String> = db.query("PRAGMA ${of}table_info($table)") { c -> buildSet { while (c.next()) add(c.getString(1)) } }
 
     /** Makes room for [fields]; returns those that were new. Adding a column leaves the stored rows as they are. */
     private fun addColumns(db: Sql, fields: List<Field>): List<Field> {
@@ -131,8 +132,8 @@ object Store {
         // level 6 with a 4 MB dictionary: nearly all of the size gain, at half the memory on the phone
         XZOutputStream(out, LZMA2Options(6).apply { dictSize = 1 shl 22 }).bufferedWriter().use { w ->
             Settings.forBackup(db).forEach { (k, v) -> w.write("#set $k=${v.replace("\n", " ")}\n") }
-            // one line per hour; versions that do not know these lines skip them
-            db.query("SELECT t, temp FROM urma ORDER BY t") { c -> while (c.next()) w.write("#urma ${c.getLong(0)} ${c.getInt(1)}\n") }
+            // one line per hour: time, temperature and, where there is one, dew point; versions that do not know these lines or the last number skip them
+            db.query("SELECT t, temp, dew FROM urma WHERE temp IS NOT NULL ORDER BY t") { c -> while (c.next()) w.write("#urma ${c.getLong(0)} ${c.getInt(1)}${if (c.isNull(2)) "" else " ${c.getInt(2)}"}\n") }
             w.write("t," + fields.joinToString(",") { it.col } + "\n")
             db.query("SELECT t,${fields.joinToString(",") { it.col }} FROM obs ORDER BY t") { c ->
                 val line = StringBuilder()
@@ -165,11 +166,11 @@ object Store {
         }
         return plain.bufferedReader().use { r ->
             val settings = ArrayList<Pair<String, String>>()
-            val area = ArrayList<Pair<Long, Int>>()
+            val area = ArrayList<Triple<Long, Int, Int?>>()
             var first = r.readLine()
             while (first != null && first.startsWith("#")) {
                 if (first.startsWith("#set ") && '=' in first) first.substring(5).let { settings.add(it.substringBefore('=') to it.substringAfter('=')) }
-                if (first.startsWith("#urma ")) first.split(' ').let { p -> val t = p.getOrNull(1)?.toLongOrNull(); val v = p.getOrNull(2)?.toIntOrNull(); if (t != null && v != null) area.add(t to v) }
+                if (first.startsWith("#urma ")) first.split(' ').let { p -> val t = p.getOrNull(1)?.toLongOrNull(); val v = p.getOrNull(2)?.toIntOrNull(); if (t != null && v != null) area.add(Triple(t, v, p.getOrNull(3)?.toIntOrNull())) }
                 first = r.readLine()
             }
             val head = first?.split(',') ?: throw IOException("The file is empty")
@@ -179,7 +180,7 @@ object Store {
             Unused.report(db, head.drop(1).filter { n -> Field.entries.none { it.col == n } }.map { Issue(it.take(60), "", "this version of BarnWX does not know that column of the backup", System.currentTimeMillis() / 1000) })
             change(db) { touched ->
                 settings.forEach { (k, v) -> Settings.restore(db, k, v) }
-                area.forEach { (t, v) -> db.put("urma", "IGNORE", "t" to t, "temp" to v) }
+                area.forEach { (t, v, dew) -> db.put("urma", "IGNORE", "t" to t, "temp" to v); if (dew != null) db.exec("UPDATE urma SET dew = ? WHERE t = ? AND dew IS NULL", dew, t) }
                 addColumns(db, cols.map { it.second })
                 db.insert(sql).use { st ->
                     var number = settings.size + 1

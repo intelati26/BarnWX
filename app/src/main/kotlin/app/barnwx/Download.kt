@@ -51,7 +51,7 @@ class Download : Service() {
     private fun note(text: String, running: Boolean): Notification {
         manager().createNotificationChannel(NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW))          // no sound
         val open = PendingIntent.getActivity(this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.icon_note).setContentTitle(if (running) "Downloading from Ambient" else "Download from Ambient ended")
+        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.icon_note).setContentTitle((if (Live.last?.area == true) "area estimates" else "station readings").let { if (running) "Downloading $it" else "Download of $it ended" })
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setOnlyAlertOnce(true).setOngoing(running).setAutoCancel(!running)
             .apply { if (running) { setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 addAction(0, "Stop", PendingIntent.getService(this@Download, 1, Intent(this@Download, Download::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)) } }.build()

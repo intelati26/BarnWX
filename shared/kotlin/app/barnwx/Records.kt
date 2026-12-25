@@ -1,18 +1,40 @@
 package app.barnwx
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 
 private val date = DateTimeFormatter.ofPattern("d MMM yyyy")
@@ -65,8 +87,8 @@ fun Records(h: Home, open: (Int) -> Unit) {
         Page {
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) { Card { Extremes(h, go) } }
-                Column(Modifier.weight(1f)) { Climate.normals?.let { n -> Card { Against(h, n, go) } }; if (Area.on) Card { AreaCard(h, go) }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
-            } else { Card { Extremes(h, go) }; Climate.normals?.let { n -> Card { Against(h, n, go) } }; if (Area.on) Card { AreaCard(h, go) }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
+                Column(Modifier.weight(1f)) { Climate.normals?.let { n -> Card { Against(h, n, go) } }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
+            } else { Card { Extremes(h, go) }; Climate.normals?.let { n -> Card { Against(h, n, go) } }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
         }
     }
 }
@@ -127,14 +149,15 @@ private fun Counted(h: Home, go: (LocalDate) -> Unit) {
     val above = p.getOrNull(1) != "below"; val limit = p.getOrNull(2)?.toIntOrNull()?.coerceIn(-60, 130) ?: 32
     fun pick(m2: Measure = m, above2: Boolean = above, limit2: Int = limit) { saved = "${m2.key} ${if (above2) "above" else "below"} $limit2"; Settings.set(h.db.sql, "count_days", saved) }
 
+    val typing = remember { mutableStateOf<TextFieldValue?>(null) }
     Title("Count days")
     Row(verticalAlignment = Alignment.CenterVertically) {
         measures.forEach { Pick(it.name, it.key == m.key) { pick(m2 = it) } }
         Spacer(Modifier.weight(1f))
         Pick(if (above) "at least" else "at most", true) { pick(above2 = !above) }
-        Pick("\u2212", false) { pick(limit2 = (limit - 1).coerceAtLeast(-60)) }
-        Text("$limit\u00B0", color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium)
-        Pick("+", false) { pick(limit2 = (limit + 1).coerceAtMost(130)) }
+        Hold("\u2212", "One degree lower") { typing.value = null; pick(limit2 = (limit - 1).coerceAtLeast(-60)) }
+        Degrees(limit, typing) { pick(limit2 = it) }
+        Hold("+", "One degree higher") { typing.value = null; pick(limit2 = (limit + 1).coerceAtMost(130)) }
     }
     val found = remember(h, saved) { runs(h.days) { m.test(it, above, limit) } }
     val years = remember(h, saved) { h.days.groupBy { it.date.year }.toSortedMap(reverseOrder()).map { (y, d) -> y to d.count { m.test(it, above, limit) == true } } }
@@ -155,6 +178,30 @@ private fun Spells(h: Home, go: (LocalDate) -> Unit) {
 private fun Pick(text: String, on: Boolean, go: () -> Unit) {
     val c = look()
     Text(text, color = if (on) c.ink else c.soft, fontSize = 14.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.clickable(onClick = go).padding(horizontal = 8.dp, vertical = 10.dp))
+}
+
+/** A step at a tap, and one after another while it is held. */
+@Composable
+private fun Hold(text: String, says: String, step: () -> Unit) {
+    val go by rememberUpdatedState(step); val scope = rememberCoroutineScope()
+    Text(text, color = look().soft, fontSize = 20.sp, modifier = Modifier.semantics { role = Role.Button; contentDescription = says; onClick { go(); true } }.pointerInput(Unit) {
+        var ran = false
+        detectTapGestures(onPress = { ran = false; val run = scope.launch { delay(400); ran = true; while (true) { go(); delay(80) } }; tryAwaitRelease(); run.cancel() }, onTap = { if (!ran) go() })
+    }.padding(horizontal = 12.dp, vertical = 8.dp))
+}
+
+/** The number itself: a tap on it and it can be typed; the counts follow as it is. */
+@Composable
+private fun Degrees(limit: Int, state: MutableState<TextFieldValue?>, set: (Int) -> Unit) {
+    val c = look(); val style = TextStyle(color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+    var typing by state
+    val now = typing
+    if (now == null) { Text("$limit\u00B0", style = style.copy(textDecoration = TextDecoration.Underline), modifier = Modifier.clickable(onClickLabel = "Type a temperature") { "$limit".let { typing = TextFieldValue(it, TextRange(0, it.length)) } }.padding(vertical = 8.dp)); return }
+    val focus = remember { FocusRequester() }; var had by remember { mutableStateOf(false) }
+    BasicTextField(now, { v -> if (Regex("[-\u2212]?[0-9]{0,3}").matches(v.text)) { typing = v; if (v.text != now.text) v.text.replace('\u2212', '-').toIntOrNull()?.takeIf { it in -60..130 }?.let(set) } },
+        Modifier.width(48.dp).focusRequester(focus).onFocusChanged { if (it.isFocused) had = true else if (had) typing = null }.padding(vertical = 8.dp), textStyle = style, singleLine = true, cursorBrush = SolidColor(c.ink),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { typing = null }))
+    LaunchedEffect(Unit) { focus.requestFocus() }
 }
 
 /** The three longest, and the one that reaches today or yesterday (today may not be settled yet). */
