@@ -118,33 +118,42 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     var view by rememberSaveable { mutableStateOf(if (bench) "List" else "Calendar") }   // within the Days tab
     var month by rememberSaveable { mutableStateOf(YearMonth.from(Daily.dayOf(h.last, zone)).toString()) }
     val cursor = remember(group, page) { mutableStateOf<Long?>(null) }
+    var long by rememberSaveable { mutableLongStateOf(Zoom.DAY) }; var start by rememberSaveable { mutableStateOf<Long?>(null) }          // what the graphs show
+    val zoom = Zoom(long, start); val set = { z: Zoom -> long = z.long; start = z.start }
     val i = h.days.indexOfFirst { it.day == open }; val g = group
     LaunchedEffect(h, Climate.normals) { Sun.load(h.db.sql) }
     val show = { at: Int -> open = h.days[at].day }
     if (i >= 0) {
         Back { open = null }
-        DayScreen(h, i, show) { open = null }
+        DayScreen(h, i, show, { set(it); group = null; page = "Graphs"; open = null }) { open = null }
         return
     }
     if (g != null) Back { group = null } else if (page != "Now") Back { page = "Now" }
+    val graphed = g != "drought" && degreeOf(g ?: "") == null && (g != null || page == "Graphs"); val (r, ready) = if (graphed) zoomed(h, zoom) else null to true
+    // which graphs there are is worked out again only when the readings or a setting change, not on each move of the finger
+    val all by remember(h, r) { derivedStateOf { if (r == null || r.size == 0) emptyList() else panels(h.seen + r.seen, Daily.dayOf(r.t.last(), zone)).filter { !(it.hideWhenEmpty && it.empty(r)) } } }
+    val wind = (if (zoom.start == null) "Wind, past " else "Wind, these ") + Zoom.words(zoom.long)
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             if (g != null) { Tab("Back") { group = null }; Text(if (g == "drought") "Drought" else degreeOf(g)?.let { "${it.label} degree days" } ?: tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
             else listOf("Now", "Graphs", "Days", "Settings").forEach { name -> Tab(name, selected = page == name) { page = name } }
             Spacer(Modifier.weight(1f))
-            if (cursor.value != null) CursorTag(cursor, h.now)
+            if (cursor.value?.let { r != null && r.size > 0 && it in r.from..r.to } == true) CursorTag(cursor, r!!)
             else if ((page == "Now" || page == "Graphs") && remember(Live.asked) { Live.ready(h.db.sql) }) Tab(if (Live.fetching) "Updating" else "Refresh", !Live.fetching) { Live.tap() }
         }
+        if (graphed) ZoomBar(h, zoom, cursor.value, ready, set)
         when {
             g == "drought" -> DroughtPage(h)
             degreeOf(g ?: "") != null -> PageGrid(Columns) { degreePage(h, degreeOf(g!!)!!) }
+            graphed && r == null -> Text("Reading stored data", color = look().soft, modifier = Modifier.padding(16.dp))
+            graphed && r!!.size == 0 -> Text("No readings are stored for then.", color = look().ink, modifier = Modifier.padding(16.dp))
             g != null -> PageGrid(Columns) {
-                items(panels(h.seen, Daily.dayOf(h.now.t.last(), zone)).filter { g in it.tiles && !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.id }) { p -> PanelCard(p, h, cursor) }
-                if (g == "wind") rose(h.now, "Wind, past 24 hours")
+                items(all.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
+                if (g == "wind") rose(r!!, wind)
                 if (g == "temp" && h.spans.isNotEmpty()) item { Card { Ranges(h) } }
             }
             page == "Graphs" -> PageGrid(Columns, state = graphs) {
-                allPanels(h.now, h.seen, Daily.dayOf(h.now.t.last(), zone), "Wind, past 24 hours") { p -> PanelCard(p, h, cursor) }
+                allPanels(r!!, h.seen + r.seen, all, wind) { p -> PanelCard(p, h, r, zoom.start == null, cursor) }
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
@@ -162,7 +171,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                 }
             }
             page == "Settings" -> Page { DataScreen(h.db, h.count, h.seen, changed) }
-            else -> Front(h, { page = "Settings" }) { group = it }
+            else -> Front(h, { page = "Settings" }) { set(Zoom()); group = it }
         }
     }
 }
@@ -179,26 +188,26 @@ private fun Tab(text: String, enabled: Boolean = true, selected: Boolean = false
 private fun CursorTag(cursor: MutableState<Long?>, r: Readings) {
     val at = cursor.value ?: return
     val t = r.t[nearest(r.t, at)]
-    Tab("${clockTime(t)}  \u2715") { cursor.value = null }
+    Tab("${stamp(t, r.to - r.from)}  \u2715") { cursor.value = null }
 }
 
 @Composable
-private fun PanelCard(p: Panel, h: Home, cursor: MutableState<Long?>) {
-    Card { PanelView(p, h.now, cursor); if (p.id == "rain" && h.days.any { !it.rain.isNaN() }) Text("${h.rain} in", color = look().soft, fontSize = 12.sp); if (p.id == "d24") h.ctx.rare(h.now)?.let { Text(it, color = look().soft, fontSize = 12.sp) } }
+private fun PanelCard(p: Panel, h: Home, r: Readings, latest: Boolean, cursor: MutableState<Long?>) {
+    Card { PanelView(p, r, cursor); if (p.id == "rain" && latest && h.days.any { !it.rain.isNaN() }) Text("${h.rain} in", color = look().soft, fontSize = 12.sp); if (p.id == "d24") h.ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } }
 }
 
 /** The graphs up to the last of the wind's own, and the ones after: the wind rose goes between. */
 private fun aroundWind(all: List<Panel>) = (all.indexOfLast { it.id == "wind" || it.id == "dir" } + 1).let { all.take(it) to all.drop(it) }
 /** The wind rose of these readings, if the station has a wind vane. */
-private fun LazyGridScope.rose(r: Readings, title: String) { if (Field.DIR in r.seen && Field.WIND in r.seen) item(key = "rose") { Card { DayWind(r, title) } } }
+private fun LazyGridScope.rose(r: Readings, title: String) { if (Field.DIR in r.seen && Field.WIND in r.seen) item(key = "rose") { Card { DayWind(r.raw ?: r, title) } } }
 
 private fun LazyGridScope.panelItems(r: Readings, ctx: DayContext, seen: Set<Field>, cursor: MutableState<Long?>) {
-    allPanels(r, seen, Daily.dayOf(r.from, zone), "Wind through the day") { p -> Card { PanelView(p, r, cursor); if (p.id == "d24") ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } } }
+    allPanels(r, seen, panels(seen, Daily.dayOf(r.from, zone)).filter { !(it.hideWhenEmpty && it.empty(r)) }, "Wind through the day") { p -> Card { PanelView(p, r, cursor); if (p.id == "d24") ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } } }
 }
 
 /** Every graph, the weather first and then, under a heading of their own, the ones from inside the house. */
-private fun LazyGridScope.allPanels(r: Readings, seen: Set<Field>, day: java.time.LocalDate, wind: String, card: @Composable (Panel) -> Unit) {
-    val (inside, outside) = panels(seen, day).filter { !(it.hideWhenEmpty && it.empty(r)) }.partition { it.indoor }; val (first, rest) = aroundWind(outside)
+private fun LazyGridScope.allPanels(r: Readings, seen: Set<Field>, all: List<Panel>, wind: String, card: @Composable (Panel) -> Unit) {
+    val (inside, outside) = all.partition { it.indoor }; val (first, rest) = aroundWind(outside)
     fun put(some: List<Panel>) = items(some, key = { it.id }, contentType = { "panel" }) { p -> card(p) }
     put(first); if (first.isNotEmpty()) rose(r, wind); put(rest)
     item(key = "others") { Card { Others(r, seen) } }
@@ -233,7 +242,7 @@ private fun DayList(h: Home, state: LazyGridState, bench: Boolean, open: (Int) -
 
 /** The release 1 panels for one past day, midnight to midnight. */
 @Composable
-private fun DayScreen(h: Home, i: Int, go: (Int) -> Unit, close: () -> Unit) {
+private fun DayScreen(h: Home, i: Int, go: (Int) -> Unit, zoom: (Zoom) -> Unit, close: () -> Unit) {
     val d = h.days[i]
     val cursor = remember(d.day) { mutableStateOf<Long?>(null) }
     val r by produceState<Readings?>(null, d.day, h) { value = withContext(Dispatchers.IO) { h.db.readings(d.start, d.end, "one day, every sensor").also { it.change = h.db.change24(it) } } }
@@ -249,6 +258,8 @@ private fun DayScreen(h: Home, i: Int, go: (Int) -> Unit, close: () -> Unit) {
         }
         PageGrid(Columns, state = list) {
             item(key = "card", span = { GridItemSpan(maxLineSpan) }) { DayCard(d, i, h.ctx, r?.takeIf { it.from == d.start }, night?.takeIf { it.first == d.day }?.second) {} }
+            item(key = "zoom", span = { GridItemSpan(maxLineSpan) }) { Scroller { Text(cursor.value?.let { "Zoom in at ${clockTime(it)}:" } ?: "Zoom in:", color = look().soft, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp))
+                listOf(2, 4, 8, 12).map { it * Zoom.HOUR }.forEach { n -> Choice(Zoom.name(n), false) { zoom(Zoom(Zoom.DAY, d.start).length(n, cursor.value, h.now.t.last())) } } } }
             r?.takeIf { it.from == d.start && it.size > 0 }?.let { panelItems(it, h.ctx, h.seen + it.seen, cursor) }
         }
     }

@@ -47,9 +47,9 @@ class DayContext(private val days: List<Day>) {
 
     /** The largest 24-hour change in [r], and how many stored days had one at least that big. */
     fun rare(r: Readings): String? {
-        val v = r.change ?: return null; val i = v.indices.filter { !v[it].isNaN() }.maxByOrNull { abs(v[it]) } ?: return null
-        val all = days.filter { it.whole && !it.d24.isNaN() }; if (all.size < 30) return "Largest here ${signed(v[i], 1)}\u00B0 at ${clockTime(r.t[i])}"
-        return "Largest here ${signed(v[i], 1)}\u00B0 at ${clockTime(r.t[i])}. ${all.count { abs(it.d24) >= abs(v[i]) }} of ${all.size} stored days had a rise or fall at least that big."
+        if (r.raw != null) return null; val v = r.change ?: return null; val i = v.indices.filter { !v[it].isNaN() }.maxByOrNull { abs(v[it]) } ?: return null
+        val all = days.filter { it.whole && !it.d24.isNaN() }; if (all.size < 30) return "Largest here ${signed(v[i], 1)}\u00B0 at ${stamp(r.t[i], r.to - r.from)}"
+        return "Largest here ${signed(v[i], 1)}\u00B0 at ${stamp(r.t[i], r.to - r.from)}. ${all.count { abs(it.d24) >= abs(v[i]) }} of ${all.size} stored days had a rise or fall at least that big."
     }
 
     fun lines(i: Int): List<String> {

@@ -47,24 +47,25 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
-/** The Drought Monitor's maps and discussions, fetched a week at a time when looked at. The last weeks looked at are kept as files; nothing about the station is sent. */
+/** The Drought Monitor's maps and discussions, fetched a week at a time when looked at and kept for good, as a week that is over does not change: up to 27 KB a map. Nothing about the station is sent. */
 private object Maps {
-    private const val KEPT = 30
     private val name = DateTimeFormatter.BASIC_ISO_DATE
     private const val HOST = "https://droughtmonitor.unl.edu"
-    private fun file(db: Db, d: LocalDate, end: String) = File(File(db.folder, "nearby").resolve("usdm").also { it.mkdirs() }, "${d.format(name)}.$end")
-    private fun put(f: File, write: (File) -> Unit) { val part = File(f.path + ".part"); write(part); f.delete(); part.renameTo(f)
-        f.parentFile.listFiles { x -> x.extension == f.extension }?.sortedByDescending { it.lastModified() }?.drop(KEPT)?.forEach { it.delete() } }
+    private fun file(db: Db, d: LocalDate, end: String): File { val dir = File(db.folder, "nearby").resolve("usdm")
+        if (!dir.isDirectory) dir.mkdirs() else dir.listFiles { x -> x.extension == "map" || x.extension == "xml" }?.forEach { it.delete() }          // the form of the first test versions
+        return File(dir, "${d.format(name)}$end") }
+    private fun put(f: File, b: ByteArray) { val part = File(f.path + ".part"); part.writeBytes(Usdm.pack(b)); f.delete(); part.renameTo(f) }
+    private fun got(f: File): ByteArray? = if (!f.isFile) null else try { Usdm.unpack(f.readBytes()) } catch (e: IOException) { f.delete(); null }
 
     /** Null when there is no map of that week. */
     suspend fun map(db: Db, d: LocalDate): DroughtMap? = withContext(Dispatchers.IO) {
-        val f = file(db, d, "map"); if (f.isFile) try { return@withContext DroughtMap.read(d, f.inputStream()) } catch (e: Exception) { f.delete() }
-        val m = Drought.ask("$HOST/data/shapefiles_m/USDM_${d.format(name)}_M.zip")?.use { DroughtMap.shapes(d, it) } ?: return@withContext null
-        put(f) { m.write(it.outputStream()) }; m }
+        val f = file(db, d, "_v1.bin.z"); got(f)?.let { b -> try { Usdm.decode(b).takeIf { it.first == d }?.let { return@withContext DroughtMap.of(d, it.second) } } catch (e: IOException) { f.delete() } }
+        val shapes = Drought.ask("$HOST/data/kmz/usdm_${d.format(name)}.kmz")?.use(Usdm::kmz) ?: Drought.ask("$HOST/data/shapefiles_m/USDM_${d.format(name)}_M.zip")?.use(Usdm::shapefile) ?: return@withContext null
+        val b = Usdm.encode(d, shapes); put(f, b); DroughtMap.of(d, Usdm.decode(b).second) }
     suspend fun talk(db: Db, d: LocalDate): Talk? = withContext(Dispatchers.IO) {
-        val f = file(db, d, "xml"); if (f.isFile) Talk.parse(f.readText(), d)?.let { return@withContext it }
+        val f = file(db, d, ".xml.z"); got(f)?.let { b -> Talk.parse(String(b, Charsets.UTF_8), d)?.let { return@withContext it } }
         val s = Drought.ask("$HOST/services/data/summary/xml/usdm_summary_${d.format(name)}.xml")?.use { it.reader().readText() } ?: return@withContext null
-        Talk.parse(s, d)?.also { put(f) { p -> p.writeText(s) } } }
+        Talk.parse(s, d)?.also { put(f, s.toByteArray()) } }
 }
 
 private class Piece(val path: Path, val left: Float, val top: Float, val right: Float, val bottom: Float)

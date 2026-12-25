@@ -2,7 +2,15 @@ package app.barnwx
 
 
 /** Readings over [from, to) as one array per sensor; NaN where a sensor reported nothing. */
-class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Array<FloatArray>, private val whole: Map<Field, Long> = emptyMap()) {
+class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Array<FloatArray>, private val whole: Map<Field, Long> = emptyMap(),
+               /** When these are hourly values (Db.hourly): every reading of a few sensors, for what cannot be worked out from an hour's mean. */
+               val raw: Readings? = null) {
+    /** Readings further apart than this, in seconds, have a gap between them. */
+    val gap get() = if (raw == null) 1200L else 7200L
+    /** One value for each hour from every reading's; NaN for an hour with none. */
+    private fun hours(a: FloatArray, join: (Float, Float) -> Float): FloatArray { val out = FloatArray(size) { Float.NaN }; val at = raw!!.t; var i = 0
+        for (k in a.indices) { if (a[k].isNaN()) continue; while (i < size && t[i] / 3600 < at[k] / 3600) i++; if (i < size && t[i] / 3600 == at[k] / 3600) out[i] = if (out[i].isNaN()) a[k] else join(out[i], a[k]) }
+        return out }
     val size get() = t.size
     /** Temperature against 24 hours before, filled in where it is shown (Db.change24). */
     var change: FloatArray? = null
@@ -13,6 +21,8 @@ class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Ar
     fun plus(at: Long, row: Array<Long?>) = Readings(at - 86400 + 1, at + 1, t + at, Array(v.size) { i -> FloatArray(size + 1) { k -> if (k < size) v[i][k] else row[i]?.let { x -> x / Field.entries[i].scale } ?: Float.NaN } },
         whole + listOf(Field.RLAST, Field.LTIME).mapNotNull { f -> row[f.ordinal]?.let { f to it } }).let { r -> if (r.t[0] >= r.from) r else r.from(r.from) }
     private fun from(start: Long): Readings { val k = t.indexOfFirst { it >= start }; return Readings(start, to, t.copyOfRange(k, size), Array(v.size) { v[it].copyOfRange(k, size) }, whole) }
+    /** Only those from [start] on. */
+    fun since(start: Long): Readings { if (start <= from) return this; val k = t.indexOfFirst { it >= start }.let { if (it < 0) size else it }; return Readings(start, to, t.copyOfRange(k, size), Array(v.size) { v[it].copyOfRange(k, size) }, whole).also { it.change = change?.copyOfRange(k, size) } }
     /** The last value of a time, which a Float is too coarse to hold. */
     fun lastWhole(f: Field): Long = whole[f] ?: 0
     fun last(f: Field): Float = v[f.ordinal].lastOrNull { !it.isNaN() } ?: Float.NaN
@@ -29,6 +39,7 @@ class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Ar
 
     /** Counter increases between readings (the counters fall back to 0 at midnight; see Daily.gain). */
     private fun increments(f: Field): FloatArray {
+        if (raw != null) return hours(raw.increments(f)) { a, b -> a + b }
         val c = get(f); var prev = Float.NaN; var at = 0L
         return FloatArray(size) { i ->
             val x = c[i]
@@ -38,7 +49,7 @@ class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Ar
     /** Water in the air, hPa, from the dew point: the same formula as the day's mean in Daily.kt. Unlike humidity it does not swing with the temperature. */
     val vapor: FloatArray by lazy { val d = get(Field.DEW); FloatArray(size) { val c = (d[it] - 32) / 1.8f; if (d[it].isNaN()) Float.NaN else 6.112f * kotlin.math.exp(17.67f * c / (c + 243.5f)) } }
     val strikes: FloatArray by lazy { increments(Field.LDAY) }
-    val strikeDist: FloatArray by lazy { val d = get(Field.LDIST); FloatArray(size) { if (strikes[it] > 0f) d[it] else Float.NaN } }
+    val strikeDist: FloatArray by lazy { if (raw != null) return@lazy hours(raw.strikeDist) { a, b -> minOf(a, b) }; val d = get(Field.LDIST); FloatArray(size) { if (strikes[it] > 0f) d[it] else Float.NaN } }
     val rainTotal: FloatArray by lazy { var s = 0f; val r = increments(Field.RDAY); FloatArray(size) { if (r[it].isNaN()) Float.NaN else { s += r[it]; s } } }
 }
 
@@ -116,6 +127,20 @@ class Db private constructor(place: Place) {
             }
             Readings(from, to, t, v, whole)
         }
+    }
+
+    /** The same for a long stretch, one value an hour: the mean, or the highest of what is a peak, a count or a state. Rain, strikes and wind direction come from every reading. */
+    fun hourly(from: Long, to: Long): Readings = timed("hourly, every sensor") {
+        val have = Store.columns(sql); val fields = Field.entries.filter { it.col in have }; val raw = readings(from, to, "rain and wind, every reading", listOf(Field.RDAY, Field.LDAY, Field.LDIST, Field.WIND, Field.GUST, Field.GDIR) + Field.TURNS)
+        val t = ArrayList<Long>(); val rows = ArrayList<FloatArray>(); var whole = mapOf<Field, Long>(); val last = listOf(Field.RLAST, Field.LTIME).map { it to fields.indexOf(it) }.filter { it.second >= 0 }
+        sql.query("SELECT (MIN(t) + MAX(t)) / 2, ${fields.joinToString(",") { if (it in Field.PEAKS) "MAX(${it.col})" else "CAST(ROUND(AVG(${it.col})) AS INTEGER)" }} FROM obs WHERE t >= ? AND t < ? GROUP BY t / 3600 ORDER BY t / 3600", from, to) { c ->
+            while (c.next()) { t += c.getLong(0); rows += FloatArray(fields.size) { k -> if (c.isNull(k + 1)) Float.NaN else c.getInt(k + 1) / fields[k].scale }; last.forEach { (f, k) -> if (!c.isNull(k + 1)) whole = whole + (f to c.getLong(k + 1)) } } }
+        val v = Array(Field.entries.size) { FloatArray(0) }; val none = FloatArray(rows.size) { Float.NaN }; v.fill(none); fields.forEachIndexed { k, f -> v[f.ordinal] = FloatArray(rows.size) { rows[it][k] } }
+        Field.TURNS.filter { it in fields }.forEach { f -> val x = DoubleArray(rows.size); val y = DoubleArray(rows.size); val a = raw[f]; var i = 0          // the mean of directions, not of their numbers: 350 and 10 make 0
+            for (k in a.indices) { if (a[k].isNaN()) continue; while (t[i] / 3600 < raw.t[k] / 3600) i++; val r = Math.toRadians(a[k].toDouble()); x[i] += kotlin.math.sin(r); y[i] += kotlin.math.cos(r) }
+            v[f.ordinal] = FloatArray(rows.size) { if (kotlin.math.hypot(x[it], y[it]) < 1e-6) Float.NaN else ((Math.toDegrees(kotlin.math.atan2(x[it], y[it])) + 360) % 360).toFloat() } }
+        val was = HashMap<Long, Float>(); if (Field.TEMP.col in have) sql.query("SELECT t / 3600, AVG(temp) FROM obs WHERE t >= ? AND t < ? AND temp IS NOT NULL GROUP BY 1", from / 3600 * 3600 - 86400, to - 86400) { c -> while (c.next()) was[c.getLong(0)] = c.getFloat(1) / Field.TEMP.scale }
+        Readings(from, to, t.toLongArray(), v, whole, raw).also { r -> r.change = FloatArray(r.size) { r[Field.TEMP][it] - (was[r.t[it] / 3600 - 24] ?: Float.NaN) } }
     }
 
     /** The sensors that reported anything in the month up to [last]: what this station has now. */

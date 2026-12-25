@@ -86,12 +86,12 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
             Text(p.title, color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (p.unit.isNotEmpty()) Text("  ${p.unit}", color = c.soft, fontSize = 12.sp)
             Spacer(Modifier.weight(1f))
-            p.note(r)?.let { Text(it, color = c.soft, fontSize = 12.sp) }
+            remember(p, r) { p.note(r) }?.let { Text(it, color = c.soft, fontSize = 12.sp) }
         }
         if (p.empty(r)) { Text("No readings from this sensor", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)); return@Column }
         val vals = remember(p, r) { p.series.map { it.get(r) } }
         val at = cursor.value
-        val i = if (at == null) -1 else nearest(r.t, at)
+        val i = if (at == null || at < r.from || at > r.to) -1 else nearest(r.t, at)
         FlowRow(Modifier.padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             p.series.forEachIndexed { k, q ->
                 val v = if (i >= 0) vals[k][i] else vals[k].lastOrNull { !it.isNaN() } ?: Float.NaN
@@ -129,11 +129,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         if (hi - lo < p.least) { if (p.from == null) { val m = (hi + lo) / 2; lo = m - p.least / 2; hi = m + p.least / 2 } else hi = lo + p.least }
         ticks(lo, hi)
     }
-    val hours = remember(r.from, r.to) {        // clean local hours, every 6
-        var z = Instant.ofEpochSecond(r.from).atZone(zone).toLocalDate().atStartOfDay()
-        generateSequence { z.also { z = z.plusHours(6) }.atZone(zone).toEpochSecond() }.takeWhile { it <= r.to }.filter { it >= r.from }
-            .map { it to hourName(it) }.toList()
-    }
+    val hours = remember(r.from, r.to) { axis(r.from, r.to) }
     val left = 40.dp; val room = with(LocalDensity.current) { left.toPx() }; var width by remember { mutableIntStateOf(1) }
     Canvas(
         Modifier.fillMaxWidth().height(128.dp).pointed(r) { x -> pick(x?.let { timeAt(r, it, room, width.toFloat()) }) }.onSizeChanged { width = it.width }
@@ -160,10 +156,10 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         p.series.indices.sortedWith(compareBy({ p.series[it].mark != Mark.BAR }, { -it })).forEach { k ->
             val q = p.series[k]; val v = vals[k]; val col = q.color(c)
             when (q.mark) {
-                Mark.BAR -> { val bw = max(1f, w * 300f / span * 0.7f)
-                    for (i in v.indices) if (v[i] > lo) drawRect(col, Offset(x(r.t[i]) - bw / 2, y(v[i])), Size(bw, y(lo) - y(v[i]))) }
-                Mark.DOT -> for (i in v.indices) if (!v[i].isNaN()) drawCircle(col, (if (p.direction) 1.5.dp else 4.dp).toPx(), Offset(x(r.t[i]), y(v[i])))
-                Mark.LINE -> drawPath(linePath(r.t, v, ::x, ::y), col, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+                Mark.BAR -> { val bw = max(1f, w * (if (r.raw == null) 300f else 3600f) / span * 0.7f); val top1 = if (v.size > 2 * w) highest(v, w.toInt()) { ((x(r.t[it]) - l)).toInt() } else null
+                    for (i in v.indices) if (v[i] > lo && (top1 == null || top1[(x(r.t[i]) - l).toInt().coerceIn(0, top1.size - 1)] == i)) drawRect(col, Offset(x(r.t[i]) - bw / 2, y(v[i])), Size(bw, y(lo) - y(v[i]))) }
+                Mark.DOT -> for (i in v.indices step (v.size / 2500 + 1).let { if (p.direction) it else 1 }) if (!v[i].isNaN()) drawCircle(col, (if (p.direction) 1.5.dp else 4.dp).toPx(), Offset(x(r.t[i]), y(v[i])))
+                Mark.LINE -> drawPath(if (v.size > 3 * w) densePath(r.t, v, r.gap, ::x, ::y) else linePath(r.t, v, ::x, ::y, r.gap), col, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
             }
         }
         if (at >= 0) {
@@ -176,12 +172,23 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
 
 private fun timeAt(r: Readings, x: Float, left: Float, width: Float): Long = r.from + ((r.to - r.from) * ((x - left) / (width - left)).coerceIn(0f, 1f)).toLong()
 
-/** A line that breaks where readings are missing for more than 20 minutes. */
-fun linePath(t: LongArray, v: FloatArray, x: (Long) -> Float, y: (Float) -> Float) = Path().also { p ->
+/** Of all values that fall on the same dot across, which is the highest: its number for each of [n] dots, or -1. */
+private fun highest(v: FloatArray, n: Int, at: (Int) -> Int): IntArray { val out = IntArray(n + 1) { -1 }; for (i in v.indices) { if (v[i].isNaN()) continue; val k = at(i).coerceIn(0, n); if (out[k] < 0 || v[i] > v[out[k]]) out[k] = i }; return out }
+/** The same line as [linePath] when there are several readings to each dot across: only the lowest and highest of each are drawn. */
+private fun densePath(t: LongArray, v: FloatArray, gap: Long, x: (Long) -> Float, y: (Float) -> Float) = Path().also { p ->
+    var prev = 0L; var at = -1; var lo = 0f; var hi = 0f; var new = true
+    fun put() { if (at < 0) return; if (new) p.moveTo(at.toFloat(), y(lo)) else p.lineTo(at.toFloat(), y(lo)); p.lineTo(at.toFloat(), y(hi)); new = false }
+    for (i in v.indices) { if (v[i].isNaN()) continue; val k = x(t[i]).toInt(); val broken = prev != 0L && t[i] - prev > gap
+        if (k != at || broken) { put(); if (broken) new = true; at = k; lo = v[i]; hi = v[i] } else { lo = min(lo, v[i]); hi = max(hi, v[i]) }; prev = t[i] }
+    put()
+}
+
+/** A line that breaks where readings are missing for more than [gap] seconds. */
+fun linePath(t: LongArray, v: FloatArray, x: (Long) -> Float, y: (Float) -> Float, gap: Long = 1200) = Path().also { p ->
     var prev = 0L
     for (i in v.indices) {
         if (v[i].isNaN()) continue
-        if (prev == 0L || t[i] - prev > 1200) p.moveTo(x(t[i]), y(v[i])) else p.lineTo(x(t[i]), y(v[i]))
+        if (prev == 0L || t[i] - prev > gap) p.moveTo(x(t[i]), y(v[i])) else p.lineTo(x(t[i]), y(v[i]))
         prev = t[i]
     }
 }

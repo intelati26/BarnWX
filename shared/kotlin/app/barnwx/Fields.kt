@@ -53,6 +53,11 @@ class Field private constructor(val col: String, val ambient: String, val scale:
 
         val entries: List<Field> = all.toList()
 
+        /** Wind directions. */
+        val TURNS = listOf(DIR, GDIR, DIR2, DIR10)
+        /** An hour's value of these is its highest: peaks, counts and states, and the times of the last rain and strike. */
+        val PEAKS = setOf(GUST, GMAX, RRATE, RDAY, REVENT, RWEEK, RMONTH, RYEAR, R24, RTOTAL, RLAST, LHOUR, LDAY, LTIME, GDD, BOUT, BIN, B25, B25IN, BCO2, BLIGHT, BCELL) + B + BSOIL + BLEAK + LEAK + RELAY
+
         /** Particle readings: 999 or more is a sensor error, and spoils the index worked out from it. */
         val PM = setOf(PM25, PM25D, PM25IN, PM10IN, PM25I, PM25ID, PM25IND, PM10IND)
         /** What is measured inside the house; it is shown apart from the weather. A numbered sensor or a CO2 meter can be anywhere: see Places. */

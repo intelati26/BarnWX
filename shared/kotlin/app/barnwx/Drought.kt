@@ -73,6 +73,10 @@ object Drought {
         val rows = lines.drop(1).map { it.split(',') }.filter { it.size == head.size }; if (rows.isEmpty()) throw IOException("the Drought Monitor has nothing for this county")
         return "${rows[0][at[1]]}, ${rows[0][at[2]]}" to rows.map { r -> Week(LocalDate.parse(r[at[0]], DateTimeFormatter.BASIC_ISO_DATE), at.drop(3).count { r[it].toFloat() >= 50f }) }.sortedBy { it.date }
     }
+    /** Both begin with the same line of names, or the newer one is not used with the older. */
+    fun merge(had: List<String>, new: List<String>): List<String> { parse(new); if (had.isEmpty()) return new; if (had[0] != new[0]) throw IOException("the Drought Monitor sent something unexpected")
+        fun rows(l: List<String>) = l.drop(1).filter { it.length > 9 && it[8] == ',' }.associateBy { it.take(8) }
+        return listOf(new[0]) + (rows(had) + rows(new)).toSortedMap(reverseOrder()).values }
     private fun read(lines: List<String>) { val (name, all) = parse(lines); county = name; weeks = all }
 
     private suspend fun job(name: String, block: suspend () -> Unit) { if (busy.isNotEmpty()) return
@@ -86,8 +90,10 @@ object Drought {
             fips(p["county"]!!.jsonPrimitive.content.substringAfterLast('/'))?.also { Settings.set(db.sql, COUNTY, it) } ?: throw IOException("the weather service gave no county")
         }
         val now = LocalDate.now(); val us = DateTimeFormatter.ofPattern("M/d/yyyy")
-        val lines = ask("https://usdmdataservices.unl.edu/api/CountyStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=$fips&startdate=1/1/2000&enddate=${now.format(us)}&statisticsType=1", "text/csv")?.use { it.bufferedReader().readLines() } ?: throw IOException("the Drought Monitor has nothing for this county")
-        read(lines); dir!!.mkdirs(); monitor().writeText(lines.joinToString("\n"))
+        val lines = ask("https://usdmdataservices.unl.edu/api/CountyStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=$fips&startdate=${(weeks.lastOrNull()?.date?.minusDays(21) ?: LocalDate.of(2000, 1, 1)).format(us)}&enddate=${now.format(us)}&statisticsType=1", "text/csv")?.use { it.bufferedReader().readLines() } ?: throw IOException("the Drought Monitor has nothing for this county")
+        // later only the newest weeks are asked for; a newer number for a week replaces the older one
+        val had = if (weeks.isEmpty() || !monitor().isFile) emptyList() else monitor().readLines(); val all = merge(had, lines)
+        read(all); dir!!.mkdirs(); val part = File(dir, "drought.part"); part.writeText(all.joinToString("\n")); monitor().delete(); part.renameTo(monitor())
     }
     /** Blocking; null when there is no such thing there. */
     fun ask(url: String, type: String = "*/*"): java.io.InputStream? = try {
@@ -153,7 +159,7 @@ fun DroughtPage(h: Home) {
             }
         }
         Card {
-            Head("Map and discussion"); Small("The Monitor's map of any week since 2000, to zoom, and what its authors wrote about it. 0.4 to 1.6 MB a week; nothing about you is sent.")
+            Head("Map and discussion"); Small("The Monitor's map of any week since 2000, to zoom, and what its authors wrote about it. A week is 0.1 to 0.5 MB to fetch and is then kept; nothing about you is sent.")
             act("Open the map") { map = -1 }
         }
         Card {

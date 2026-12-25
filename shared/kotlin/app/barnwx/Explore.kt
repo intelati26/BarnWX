@@ -404,7 +404,7 @@ private fun Wind(h: Home, months: Set<Int>, part: Int) {
 @Composable
 fun DayWind(r: Readings, title: String) {
     val gust = remember(r) { val g = r[Field.GUST]; g.indices.filter { !g[it].isNaN() && g[it] > 0 }.maxByOrNull { g[it] }?.let { i -> val d = r[Field.GDIR][i].let { if (it.isNaN()) r[Field.DIR][i] else it }
-        "Strongest gust ${num(g[i], 0)} mph" + (if (d.isNaN()) "" else " from the ${compass(d)}") + " at ${clockTime(r.t[i])}." } }
+        "Strongest gust ${num(g[i], 0)} mph" + (if (d.isNaN()) "" else " from the ${compass(d)}") + " at ${stamp(r.t[i], r.to - r.from)}." } }
     Text(title, color = look().ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     RoseView(remember(r) { Study.rose(r) }, 250, gust)
 }

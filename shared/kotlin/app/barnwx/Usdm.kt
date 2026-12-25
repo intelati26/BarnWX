@@ -4,8 +4,6 @@ import java.io.*
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipInputStream
 import kotlin.math.*
 
@@ -63,41 +61,98 @@ class DroughtMap(val date: LocalDate, val areas: List<List<Ring>>) {
         return out
     }
 
-    fun write(o: OutputStream) = DataOutputStream(BufferedOutputStream(GZIPOutputStream(o))).use { d -> areas.forEach { a -> d.writeInt(a.size); a.forEach { r -> d.writeInt(r.p.size); r.p.forEach(d::writeFloat) } } }
     companion object {
-        const val FINE = 0.6f          // km; the Monitor itself is drawn far more broadly
-        fun read(date: LocalDate, i: InputStream) = DataInputStream(BufferedInputStream(GZIPInputStream(i))).use { d -> DroughtMap(date, List(5) { List(d.readInt()) { Ring(FloatArray(d.readInt()) { d.readFloat() }) } }) }
-
-        /** From the Monitor's zipped shapefile (longitude and latitude, WGS 84). A class can come in several records; the .dbf says which is which. */
-        fun shapes(date: LocalDate, zip: InputStream): DroughtMap {
-            var shp: ByteArray? = null; var dbf: ByteArray? = null
-            ZipInputStream(zip).use { z -> while (shp == null || dbf == null) { val e = z.nextEntry ?: break; if (e.name.endsWith(".shp")) shp = z.readBytes() else if (e.name.endsWith(".dbf")) dbf = z.readBytes() } }
-            val s = java.nio.ByteBuffer.wrap(shp ?: throw odd()); val levels = classes(dbf ?: throw odd()); val out = List(5) { ArrayList<Ring>() }
-            try { var at = 100; var k = 0
-                while (at + 12 <= s.capacity()) {
-                    val size = s.order(java.nio.ByteOrder.BIG_ENDIAN).getInt(at + 4) * 2; s.order(java.nio.ByteOrder.LITTLE_ENDIAN); val type = s.getInt(at + 8); val level = levels[k++]
-                    if (type == 5 && level in 0..4) { val parts = s.getInt(at + 44); val n = s.getInt(at + 48); val points = at + 52 + 4 * parts
-                        for (j in 0 until parts) { val a = s.getInt(at + 52 + 4 * j); val b = if (j + 1 < parts) s.getInt(at + 56 + 4 * j) else n; if (b - a < 4) continue
-                            val p = FloatArray(2 * (b - a)); for (i in a until b) { val lon = s.getDouble(points + 16 * i); val lat = s.getDouble(points + 16 * i + 8); p[2 * (i - a)] = Albers.x(lat, lon); p[2 * (i - a) + 1] = Albers.y(lat, lon) }
-                            Ring(p).thin(FINE)?.let { out[level] += it } } }
-                    else if (type != 0 && type != 5) throw odd()
-                    at += 8 + size
-                }
-            } catch (e: IndexOutOfBoundsException) { throw odd() }
-            return DroughtMap(date, out)
-        }
-        /** The class, field DM, of each record of a dBase table. */
-        private fun classes(b: ByteArray): List<Int> { fun short(i: Int) = (b[i].toInt() and 255) or ((b[i + 1].toInt() and 255) shl 8)
-            val n = short(4); val head = short(8); val row = short(10); var i = 32; var at = 1
-            while (b[i].toInt() != 13) { val name = String(b, i, 11, Charsets.US_ASCII).substringBefore('\u0000'); val w = b[i + 16].toInt() and 255; if (name == "DM") return List(n) { k -> String(b, head + k * row + at, w, Charsets.US_ASCII).trim().toDoubleOrNull()?.toInt() ?: -1 }; at += w; i += 32 }
-            throw odd() }
-        private fun odd() = IOException("the Drought Monitor's map is not as expected")
+        fun of(date: LocalDate, shapes: Shapes) = DroughtMap(date, shapes.map { c -> c.flatten().map { r -> Ring(FloatArray(r.p.size) { i -> val k = i and 1.inv(); val lon = r.p[k].toDouble(); val lat = r.p[k + 1].toDouble(); if (i == k) Albers.x(lat, lon) else Albers.y(lat, lon) }) } })
 
         val first: LocalDate = LocalDate.of(2000, 1, 4)
         /** The newest map there can be on [today]: maps are of a Tuesday and come out that Thursday. */
         fun newest(today: LocalDate): LocalDate = today.minusDays(2).with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.TUESDAY))
         fun near(d: LocalDate, today: LocalDate): LocalDate = d.with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.TUESDAY)).coerceIn(first, newest(today))
     }
+}
+
+/** For D0 to D4 its polygons, each an outer ring and then its holes, in longitude and latitude by turns. */
+typealias Shapes = List<List<List<Ring>>>
+
+/**
+ * The Drought Monitor's files, and the small form a week is kept in. That form is wxqt's (src/drought/DroughtVector.cpp, GPL-3.0, as this app), to the byte, so either program can read the other's:
+ * "DV1", the date as yyyymmdd (4 bytes, lowest first), then for each class its number of polygons, for each its number of rings, for each its number of points and the points in steps of
+ * [SNAP] degrees, the first whole and the rest as differences. Numbers are varints, signed ones zigzag. On disk it is packed as Qt's qCompress does: the length (4 bytes, highest first), then zlib.
+ */
+object Usdm {
+    const val SNAP = 0.01
+    /** wxqt also thins by 0.02 degree. Measured on five weeks of 2000 to 2026: without that a week takes 8 to 27 KB instead of 5 to 15, is nearer the shapefile, and leaves fewer holes between neighboring classes. */
+    const val THIN = 0f
+    private fun odd() = IOException("the Drought Monitor's map is not as expected")
+    private fun entries(zip: InputStream, vararg ends: String): List<ByteArray> { val out = arrayOfNulls<ByteArray>(ends.size)
+        ZipInputStream(zip).use { z -> while (out.any { it == null }) { val e = z.nextEntry ?: break; val k = ends.indexOfFirst { e.name.endsWith(it) }; if (k >= 0) out[k] = z.readBytes() } }
+        return out.map { it ?: throw odd() } }
+
+    /** The weekly KMZ: a placemark named by its class, 0 to 4, can come several times. */
+    fun kmz(zip: InputStream): Shapes {
+        val t = String(entries(zip, ".kml")[0], Charsets.UTF_8); val out = List(5) { ArrayList<List<Ring>>() }; var at = 0
+        while (true) { val a = t.indexOf("<Placemark", at); if (a < 0) break; val b = t.indexOf("</Placemark>", a); if (b < 0) throw odd(); at = b
+            val n = t.indexOf("<name>", a); if (n < 0 || n > b) continue; val level = t.substring(n + 6, t.indexOf("</name>", n)).trim().toIntOrNull(); if (level == null || level !in 0..4) continue
+            var p = t.indexOf("<Polygon", a)
+            while (p in 0 until b) { val q = t.indexOf("</Polygon>", p); if (q < 0) throw odd(); val rings = ArrayList<Ring>(); var c = t.indexOf("<coordinates>", p)
+                while (c in 0 until q) { val e = t.indexOf("</coordinates>", c); if (e < 0) throw odd(); val r = points(t, c + 13, e)
+                    if (r != null) { if (t.lastIndexOf("outerBoundaryIs", c) > t.lastIndexOf("innerBoundaryIs", c)) rings.add(0, r) else rings += r }; c = t.indexOf("<coordinates>", e) }
+                if (rings.isNotEmpty()) out[level] += rings; p = t.indexOf("<Polygon", q) } }
+        if (out.all { it.isEmpty() } && "<Document" !in t) throw odd()
+        return out
+    }
+    /** "-65.4,18.0,0 -65.5,18.1,0": the height is not used. */
+    private fun points(t: String, from: Int, to: Int): Ring? { val p = t.substring(from, to).split(' ', '\n', '\r', '\t').filter { it.isNotEmpty() }; if (p.size < 4) return null
+        return Ring(FloatArray(2 * p.size) { i -> val s = p[i / 2]; val a = s.indexOf(','); if (a < 0) throw odd(); val b = s.indexOf(',', a + 1).let { if (it < 0) s.length else it }; (if (i and 1 == 0) s.substring(0, a) else s.substring(a + 1, b)).toFloatOrNull() ?: throw odd() }) }
+
+    /** The weekly zipped shapefile, three times as large, for the few weeks without a KMZ. A class can come in several records; the .dbf says which is which. Outer rings go clockwise, holes the other way. */
+    fun shapefile(zip: InputStream): Shapes {
+        val (shp, dbf) = entries(zip, ".shp", ".dbf"); val s = java.nio.ByteBuffer.wrap(shp); val out = List(5) { ArrayList<List<Ring>>() }
+        try { val levels = classes(dbf); var at = 100; var k = 0
+            while (at + 12 <= s.capacity()) {
+                val size = s.order(java.nio.ByteOrder.BIG_ENDIAN).getInt(at + 4) * 2; s.order(java.nio.ByteOrder.LITTLE_ENDIAN); val type = s.getInt(at + 8); val level = levels[k++]
+                if (type != 0 && type != 5) throw odd()
+                if (type == 5 && level in 0..4) { val parts = s.getInt(at + 44); val n = s.getInt(at + 48); val points = at + 52 + 4 * parts
+                    for (j in 0 until parts) { val a = s.getInt(at + 52 + 4 * j); val b = if (j + 1 < parts) s.getInt(at + 56 + 4 * j) else n; if (b - a < 4) continue
+                        var turn = 0.0; for (i in a until b - 1) turn += (s.getDouble(points + 16 * i + 16) - s.getDouble(points + 16 * i)) * (s.getDouble(points + 16 * i + 24) + s.getDouble(points + 16 * i + 8))
+                        val r = Ring(FloatArray(2 * (b - a)) { s.getDouble(points + 16 * a + 8 * it).toFloat() })
+                        if (turn < 0 && out[level].isNotEmpty()) out[level][out[level].size - 1] = out[level].last() + r else out[level] += listOf(r) } }
+                at += 8 + size
+            }
+        } catch (e: IndexOutOfBoundsException) { throw odd() }
+        return out
+    }
+    /** The class, field DM, of each record of a dBase table. */
+    private fun classes(b: ByteArray): List<Int> { fun short(i: Int) = (b[i].toInt() and 255) or ((b[i + 1].toInt() and 255) shl 8)
+        val n = short(4); val head = short(8); val row = short(10); var i = 32; var at = 1
+        while (b[i].toInt() != 13) { val name = String(b, i, 11, Charsets.US_ASCII).substringBefore('\u0000'); val w = b[i + 16].toInt() and 255; if (name == "DM") return List(n) { k -> String(b, head + k * row + at, w, Charsets.US_ASCII).trim().toDoubleOrNull()?.toInt() ?: -1 }; at += w; i += 32 }
+        throw odd() }
+
+    fun encode(date: LocalDate, shapes: Shapes, thin: Float = THIN): ByteArray {
+        val out = ByteArrayOutputStream(); out.write("DV1".toByteArray()); val d = date.year * 10000 + date.monthValue * 100 + date.dayOfMonth; for (i in 0..3) out.write(d shr (8 * i))
+        fun put(v: Int, o: ByteArrayOutputStream) { var x = v; while (x ushr 7 != 0) { o.write((x and 127) or 128); x = x ushr 7 }; o.write(x) }
+        for (c in shapes) { val body = ByteArrayOutputStream(); var polygons = 0
+            for (p in c) { val shape = ByteArrayOutputStream(); var rings = 0
+                for ((k, r) in p.withIndex()) { val q = snapped(if (thin > 0) r.thin(thin) else r); if (q == null) { if (k == 0) break else continue }
+                    put(q.size / 2, shape); var x = 0; var y = 0; for (i in q.indices step 2) { val a = q[i] - x; val b = q[i + 1] - y; put((a shl 1) xor (a shr 31), shape); put((b shl 1) xor (b shr 31), shape); x = q[i]; y = q[i + 1] }; rings++ }
+                if (rings > 0) { put(rings, body); shape.writeTo(body); polygons++ } }
+            put(polygons, out); body.writeTo(out) }
+        return out.toByteArray()
+    }
+    private fun snapped(r: Ring?): IntArray? { if (r == null) return null; val q = IntArray(r.p.size); var n = 0
+        for (i in r.p.indices step 2) { val x = Math.round(r.p[i] / SNAP).toInt(); val y = Math.round(r.p[i + 1] / SNAP).toInt(); if (n == 0 || q[n - 2] != x || q[n - 1] != y) { q[n++] = x; q[n++] = y } }
+        return if (n < 8) null else q.copyOf(n) }
+    fun decode(b: ByteArray): Pair<LocalDate, Shapes> {
+        try { if (String(b, 0, 3, Charsets.US_ASCII) != "DV1") throw odd(); var d = 0; for (i in 0..3) d = d or ((b[3 + i].toInt() and 255) shl (8 * i)); var at = 7
+            fun get(): Int { var v = 0; var s = 0; while (true) { val x = b[at++].toInt(); v = v or ((x and 127) shl s); if (x and 128 == 0) return v; s += 7; if (s > 28) throw odd() } }
+            fun count() = get().also { if (it < 0 || it > b.size) throw odd() }
+            fun signed(): Int { val v = get(); return (v ushr 1) xor -(v and 1) }
+            val shapes = List(5) { List(count()) { List(count()) { val n = count(); if (n == 0) throw odd(); val p = FloatArray(2 * n); var x = 0; var y = 0; for (i in 0 until n) { x += signed(); y += signed(); p[2 * i] = (x * SNAP).toFloat(); p[2 * i + 1] = (y * SNAP).toFloat() }; Ring(p) } } }
+            return LocalDate.of(d / 10000, d / 100 % 100, d % 100) to shapes
+        } catch (e: IndexOutOfBoundsException) { throw odd() } catch (e: java.time.DateTimeException) { throw odd() }
+    }
+    fun pack(b: ByteArray): ByteArray { val o = ByteArrayOutputStream(); DataOutputStream(o).writeInt(b.size); java.util.zip.DeflaterOutputStream(o, java.util.zip.Deflater(9)).use { it.write(b) }; return o.toByteArray() }
+    fun unpack(b: ByteArray): ByteArray { if (b.size < 5) throw odd(); return java.util.zip.InflaterInputStream(ByteArrayInputStream(b, 4, b.size - 4)).use { it.readBytes() } }
 }
 
 /** State and county lines, made by tools/outlines.py. */
