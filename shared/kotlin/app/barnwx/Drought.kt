@@ -86,12 +86,15 @@ object Drought {
             fips(p["county"]!!.jsonPrimitive.content.substringAfterLast('/'))?.also { Settings.set(db.sql, COUNTY, it) } ?: throw IOException("the weather service gave no county")
         }
         val now = LocalDate.now(); val us = DateTimeFormatter.ofPattern("M/d/yyyy")
-        val c = URI("https://usdmdataservices.unl.edu/api/CountyStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=$fips&startdate=1/1/2000&enddate=${now.format(us)}&statisticsType=1").toURL().openConnection() as HttpURLConnection
-        c.connectTimeout = 15_000; c.readTimeout = 60_000; c.setRequestProperty("User-Agent", "weather-app"); c.setRequestProperty("Accept", "text/csv")
-        val lines = try { if (c.responseCode != 200) { c.disconnect(); throw IOException("the Drought Monitor answered with ${c.responseCode}") }; c.inputStream.use { it.bufferedReader().readLines() } }
-            catch (e: java.net.UnknownHostException) { throw IOException("no connection") } catch (e: java.net.SocketTimeoutException) { throw IOException("the Drought Monitor took too long") }
+        val lines = ask("https://usdmdataservices.unl.edu/api/CountyStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=$fips&startdate=1/1/2000&enddate=${now.format(us)}&statisticsType=1", "text/csv")?.use { it.bufferedReader().readLines() } ?: throw IOException("the Drought Monitor has nothing for this county")
         read(lines); dir!!.mkdirs(); monitor().writeText(lines.joinToString("\n"))
     }
+    /** Blocking; null when there is no such thing there. */
+    fun ask(url: String, type: String = "*/*"): java.io.InputStream? = try {
+        val c = URI(url).toURL().openConnection() as HttpURLConnection
+        c.connectTimeout = 15_000; c.readTimeout = 60_000; c.setRequestProperty("User-Agent", "weather-app"); c.setRequestProperty("Accept", type)
+        when (val code = c.responseCode) { 200 -> c.inputStream; 404 -> { c.disconnect(); null }; else -> { c.disconnect(); throw IOException("the Drought Monitor answered with $code") } }
+    } catch (e: java.net.UnknownHostException) { throw IOException("no connection") } catch (e: java.net.SocketTimeoutException) { throw IOException("the Drought Monitor took too long") }
     /** A map is dated Tuesday and comes out on Thursday: a newer one is looked for from then on, at most twice a day, when the page is opened. */
     suspend fun freshen(db: Db) { val last = weeks.lastOrNull() ?: return; if (LocalDate.now().toEpochDay() - last.date.toEpochDay() >= 9 && System.currentTimeMillis() - monitor().lastModified() > 12 * 3600_000L) { fetch(db); if (said.isNotEmpty()) monitor().setLastModified(System.currentTimeMillis()) } }
 
@@ -116,8 +119,8 @@ object Drought {
 }
 
 // the Drought Monitor's own colors
-private val shades = listOf(Color(0xFFFFFF00), Color(0xFFFCD37F), Color(0xFFFFAA00), Color(0xFFE60000), Color(0xFF730000))
-private val words = listOf("Not dry", "Abnormally dry (D0)", "Moderate drought (D1)", "Severe drought (D2)", "Extreme drought (D3)", "Exceptional drought (D4)")
+internal val dmShades = listOf(Color(0xFFFFFF00), Color(0xFFFCD37F), Color(0xFFFFAA00), Color(0xFFE60000), Color(0xFF730000))
+internal val dmWords = listOf("Not dry", "Abnormally dry (D0)", "Moderate drought (D1)", "Severe drought (D2)", "Extreme drought (D3)", "Exceptional drought (D4)")
 private val dayYear = DateTimeFormatter.ofPattern("d MMM yyyy"); private val justDay = DateTimeFormatter.ofPattern("d MMM")
 private const val YEAR = 365
 
@@ -129,6 +132,8 @@ fun DroughtPage(h: Home) {
     val near = Nearby.sites.firstNotNullOfOrNull { Nearby.records[it.first] }; val radar = Drought.radar; val weeks = Drought.weeks
     val worked = figured(mine, near, radar) { near?.let { n -> Climate.sites().firstOrNull { it.id == n.id }?.let { Soil.run(mine, n, it.lat, radar) } } to true }; val run = worked?.first
     @Composable fun act(text: String, go: suspend () -> Unit) { val free = Drought.busy.isEmpty() && Nearby.busy == null; Text(text, color = if (free) c.s1 else c.soft, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable(free) { scope.launch { go() } }.padding(vertical = 10.dp)) }
+    var map by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }          // the week whose map is open; -1 for the newest
+    map?.let { m -> DroughtMapPage(h, if (m < 0) null else LocalDate.ofEpochDay(m)) { map = null }; return }
     Page {
         if (!ready) { Text("Reading stored records", color = c.soft, fontSize = 13.sp, modifier = Modifier.padding(8.dp)); return@Page }
         if (Drought.busy.isNotEmpty() || Drought.said.isNotEmpty()) Text(Drought.busy.ifEmpty { Drought.said }, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
@@ -142,6 +147,10 @@ fun DroughtPage(h: Home) {
                 val since = weeks.takeLastWhile { (it.level >= 2) == (weeks.last().level >= 2) }
                 Small((if (weeks.last().level >= 2) "In drought" else "Out of drought") + " for ${since.size} weeks. The class that covers at least half of the county; if you live near its edge, it may be the next one over.")
             }
+        }
+        Card {
+            Head("Map and discussion"); Small("The Monitor's map of any week since 2000, to zoom, and what its authors wrote about it. 0.4 to 1.6 MB a week; nothing about you is sent.")
+            act("Open the map") { map = -1 }
         }
         Card {
             Head("Your soil, by a simple model", run?.let { it.date(it.water.size - 1).format(justDay) } ?: "")
@@ -163,7 +172,7 @@ fun DroughtPage(h: Home) {
             }
         }
         if (run != null) Card { Rains(run, near!!) }
-        if (weeks.isNotEmpty()) Card { History(weeks, run) }
+        if (weeks.isNotEmpty()) Card { History(weeks, run) { map = it.toEpochDay() } }
     }
 }
 
@@ -171,8 +180,8 @@ fun DroughtPage(h: Home) {
 private fun Status(what: String, level: Int) {
     val c = look()
     Row(Modifier.padding(top = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Canvas(Modifier.size(14.dp)) { if (level > 0) drawRect(shades[level - 1]); drawRect(c.soft, style = Stroke(1.dp.toPx())) }
-        Text("  ${words[level]}", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        Canvas(Modifier.size(14.dp)) { if (level > 0) drawRect(dmShades[level - 1]); drawRect(c.soft, style = Stroke(1.dp.toPx())) }
+        Text("  ${dmWords[level]}", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     }
     Text(what, color = c.ink, fontSize = 14.sp)
 }
@@ -181,7 +190,7 @@ private fun Status(what: String, level: Int) {
 @Composable
 private fun Water(run: Soil.Run) {
     val c = look(); val at = remember(run) { mutableStateOf<Int?>(null) }; val n = minOf(YEAR, run.water.size); val a = run.water.size - n; val i = a + (at.value ?: (n - 1))
-    Marks { Tag(c.s1, run.date(i).format(dayYear), "${num(run.mean[i], 1)} in"); Tag(c.mute, "usual", "${num(run.low[i], 1)} to ${num(run.high[i], 1)}"); Text(words[Soil.level(run.share[i])], color = c.soft, fontSize = 12.sp) }
+    Marks { Tag(c.s1, run.date(i).format(dayYear), "${num(run.mean[i], 1)} in"); Tag(c.mute, "usual", "${num(run.low[i], 1)} to ${num(run.high[i], 1)}"); Text(dmWords[Soil.level(run.share[i])], color = c.soft, fontSize = 12.sp) }
     Frame(n, listOf(0f, Soil.FULL), (0 until n).filter { run.date(a + it).dayOfMonth == 1 }.map { it to run.date(a + it).format(DateTimeFormatter.ofPattern("MMM")) }, at, "", true, 190) { x, y, w ->
         for (k in 0 until n) drawRect(c.mute.copy(alpha = 0.35f), Offset(x(k) - w / 2, y(run.high[a + k])), Size(w + 0.5f, y(run.low[a + k]) - y(run.high[a + k])))
         curve(run.mid.copyOfRange(a, a + n), c.soft, 1f, x, y); curve(run.mean.copyOfRange(a, a + n), c.s1, 2f, x, y)
@@ -199,20 +208,21 @@ private fun Rains(run: Soil.Run, near: Past) {
 
 /** Every week since 2000 as a square: a row a year. */
 @Composable
-private fun History(weeks: List<Week>, run: Soil.Run?) {
+private fun History(weeks: List<Week>, run: Soil.Run?, open: (LocalDate) -> Unit) {
     val c = look(); val m = rememberTextMeasurer(); var soil by remember { mutableStateOf(false) }; var picked by remember { mutableStateOf<LocalDate?>(null) }
     val model = remember(weeks, run) { if (run == null) emptyMap() else weeks.mapNotNull { w -> run.index(w.date)?.let { w.date to Soil.level(run.share[it]) } }.toMap() }; val own = soil && run != null
     Head("Week by week since ${weeks.first().date.year}")
     if (run != null) Scroller { Choice("Drought Monitor", !own) { soil = false }; Choice("Soil model", own) { soil = true } }
     val by = remember(weeks) { weeks.associateBy { it.date.year to (it.date.dayOfYear - 1) / 7 } }; val years = weeks.last().date.year - weeks.first().date.year + 1; val top = weeks.last().date.year
     val p = picked?.let { d -> weeks.firstOrNull { it.date == d } } ?: weeks.last()
-    Small("${p.date.format(dayYear)}: ${words[p.level]}" + (model[p.date]?.let { ". Soil model: ${words[it]}" } ?: "")); val style = TextStyle(fontSize = 9.sp, color = c.soft)
+    Small("${p.date.format(dayYear)}: ${dmWords[p.level]}" + (model[p.date]?.let { ". Soil model: ${dmWords[it]}" } ?: "")); val style = TextStyle(fontSize = 9.sp, color = c.soft)
     Canvas(Modifier.fillMaxWidth().padding(vertical = 6.dp).height((years * 13).dp).pointerInput(weeks) { val left = 30.dp.toPx(); detectTapGestures { o -> by[(top - (o.y / 13.dp.toPx()).toInt()) to ((o.x - left) / ((size.width - left) / 53)).toInt()]?.let { picked = it.date } } }) {
         val left = 30.dp.toPx(); val w = (size.width - left) / 53; val t = 13.dp.toPx()
         for (k in 0 until years) { val s = m.measure("${top - k}", style); drawText(s, topLeft = Offset(0f, k * t + (t - s.size.height) / 2)); drawLine(c.grid, Offset(left, (k + 1) * t), Offset(size.width, (k + 1) * t), 0.5.dp.toPx()) }
-        by.forEach { (at, x) -> val l = if (own) model[x.date] ?: 0 else x.level; val o = Offset(left + at.second * w, (top - at.first) * t + 1); if (l > 0) drawRect(shades[l - 1], o, Size(w + 0.3f, t - 2)); if (x.date == p.date) drawRect(c.ink, o, Size(w, t - 2), style = Stroke(1.5.dp.toPx())) }
+        by.forEach { (at, x) -> val l = if (own) model[x.date] ?: 0 else x.level; val o = Offset(left + at.second * w, (top - at.first) * t + 1); if (l > 0) drawRect(dmShades[l - 1], o, Size(w + 0.3f, t - 2)); if (x.date == p.date) drawRect(c.ink, o, Size(w, t - 2), style = Stroke(1.5.dp.toPx())) }
     }
-    Marks { shades.forEachIndexed { k, col -> Tag(col, "D$k", "", true) } }; Small("January on the left, December on the right. Tap a week to read it.")
+    Marks { dmShades.forEachIndexed { k, col -> Tag(col, "D$k", "", true) } }; Small("January on the left, December on the right. Tap a week to read it.")
+    Text("Map and discussion of ${p.date.format(dayYear)}", color = c.s1, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { open(p.date) }.padding(vertical = 10.dp))
     val levels = weeks.map { if (own) model[it.date] ?: 0 else it.level }
     Cells("", "Weeks", "Share", "Longest", head = true)
     for (l in 1..5) { val n = levels.count { it >= l }; var most = 0; var now = 0; levels.forEach { if (it >= l) { now++; most = maxOf(most, now) } else now = 0 }; Cells("D${l - 1}" + if (l < 5) " or worse" else "", "$n", "${num(100f * n / levels.size, 0)}%", if (most == 0) "-" else "$most weeks") }
