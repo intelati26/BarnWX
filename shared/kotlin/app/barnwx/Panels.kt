@@ -35,7 +35,7 @@ private val hour = DateTimeFormatter.ofPattern("h a")
 fun hourName(t: Long) = Instant.ofEpochSecond(t).atZone(zone).format(hour)
 private val clock = DateTimeFormatter.ofPattern("h:mm a")
 fun clockTime(t: Long): String = Instant.ofEpochSecond(t).atZone(zone).format(clock)
-fun num(v: Float, dec: Int): String = if (v.isNaN()) "-" else "%.${dec}f".format(v).let { if (it.toFloat() == 0f) it.removePrefix("-") else it }
+fun num(v: Float, dec: Int): String = if (v.isNaN()) "-" else "%.${dec}f".format(java.util.Locale.US, v).let { if (it.toFloat() == 0f) it.removePrefix("-") else it }
 fun compass(d: Float): String = if (d.isNaN()) "-" else listOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")[(d / 22.5f).roundToInt() % 16]
 
 class Look(val page: Color, val card: Color, val ink: Color, val soft: Color, val grid: Color, val s1: Color, val s2: Color, val s3: Color, val mute: Color)

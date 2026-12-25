@@ -80,12 +80,13 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
         // anything the station sent within the last day that could not be used
         val lost = Unused.list.filter { it.t > h.last - 86400 }
         if (lost.isNotEmpty()) Card {
-            Text(if (lost.size == 1) "Error: a value was not used" else "Error: ${lost.size} values were not used", color = c.s2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            lost.take(4).forEach { Text(it.text, color = c.ink, fontSize = 12.sp) }
+            Text(if (lost.any { it.why != Unused.UNKNOWN }) "Error: some values could not be read" else if (lost.size == 1) "New sensor: BarnWX does not know this one yet" else "New sensors: BarnWX does not know these yet", color = c.s2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            lost.take(4).forEach { Text(if (it.why == Unused.UNKNOWN) it.name + " = " + it.value.ifEmpty { "(not a number)" } else it.text, color = c.ink, fontSize = 12.sp) }
             if (lost.size > 4) Text("All of them are listed in Settings", color = c.soft, fontSize = 12.sp)
         }
         val tiles = tiles(r, h.seen)
-        tiles.chunked(3).forEach { row ->
+        val degree = remember(h) { degreeTiles(h) }
+        (tiles.chunked(3) + degree.chunked(3)).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { s ->
                     val now = remember(h.now, age) { condition(s.key, r, System.currentTimeMillis() / 1000) }
@@ -94,7 +95,8 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
                         Text(s.value, color = c.ink, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                         Text(if (s.key == "rh") usual?.let { (n, day) -> n.word(r.last(Field.DEW), day) } ?: s.note else s.note, color = c.soft, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(s.graph, color = c.soft, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                        Spark(r, listOf(s.data to c.s1), s.least, s.say, Modifier.fillMaxWidth().height(if (wide) 56.dp else 42.dp))
+                        val small = Modifier.fillMaxWidth().height(if (wide) 56.dp else 42.dp)
+                        if (s.bars) DayBars(s.data, s.least, small) else Spark(r, listOf(s.data to c.s1), s.least, s.say, small)
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }

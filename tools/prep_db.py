@@ -82,7 +82,7 @@ def vapor(dew_f):
 DAILY = '''day INTEGER PRIMARY KEY, start_t INTEGER, end_t INTEGER, n INTEGER, tmin REAL, tmin_t INTEGER, tmax REAL, tmax_t INTEGER, tmean REAL,
  dmin REAL, dmax REAL, rhmin REAL, rhmax REAL, vp REAL, gust REAL, gust_t INTEGER, wmean REAL, wdir REAL, pmin REAL, pmax REAL, dp3 REAL, dp3_t INTEGER,
  rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER, low_open INTEGER, high_open INTEGER'''
-DAILY_VERSION = '2'      # raise with DAILY in Store.kt when the daily table changes
+DAILY_VERSION = '3'      # raise with DAILY in Store.kt when the daily table changes
 # minutes missing -> how far (F) the temperature can stray beyond the readings beside a gap; the same table as Daily.kt
 STRAY = [(60, 2.0), (120, 3.0), (240, 5.9), (480, 11.5)]
 
@@ -103,6 +103,11 @@ def missed(before, day, after, start, end):
         s = stray((t1 - t0 - 300) / 60)
         low |= min(a, b) - s < lo; high |= max(a, b) + s > hi
     return int(low), int(high)
+
+
+def restarted(before, now):
+    """After an outage past midnight the new day's count can be higher than the old one's (see restarted() in Daily.kt)."""
+    return now - before > 900 and D.datetime.fromtimestamp(now - 600).date() > D.datetime.fromtimestamp(before).date()
 
 
 def main():
@@ -142,7 +147,7 @@ def main():
         for col, out in (('rday', 'rain'), ('lday', 'strikes')):
             v = val(r, col)
             if v is None: continue
-            p = prev[col]; inc = 0 if p is None else (v if v < p else v - p); prev[col] = v
+            p = prev[col]; inc = 0 if p is None else (v if v < p[0] or restarted(p[1], t) else v - p[0]); prev[col] = (v, t)
             a[out] += inc
             if col == 'lday' and inc > 0 and val(r, 'ldist') is not None: a['near'] = min(a['near'] or 99, val(r, 'ldist'))
             if col == 'rday' and inc > 0:      # a wet spell: rain tips no more than 30 minutes apart

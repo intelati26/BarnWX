@@ -42,10 +42,15 @@ import kotlinx.coroutines.withContext
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
 private val fullDate = DateTimeFormatter.ofPattern("d MMM yyyy")
 
+/** The four sets the graphs are sorted into, so the page opens with two short rows. */
+private enum class Kind(val label: String) { YEARS("Years"), USUAL("Usual"), LIMITS("Limits"), YOURS("Yours") }
 private enum class View(val label: String, val about: String) {
-    YEARS("By year", "Every year as one number"), PACE("So far", "This year against every other, day by day"), USUAL("Usual range", "What is normal for each day, and the records"),
+    YEARS("By year", "Every year as one number"), PACE("So far", "This year against every other, day by day"), DATE("This date", "One date in every year: how unusual this one is"), USUAL("Usual range", "What is normal for each day, and the records"),
     CHANCE("Chance", "How many years each day passed the limit"), ENDS("First and last", "When the first and last day past the limit came"), SPELLS("Streaks", "The longest runs of days past the limit"),
-    OFTEN("How often", "How often each temperature comes up"), GAPS("You and nearby", "Your station against the ones around it"), WIND("Wind", "Where your wind comes from");
+    MONTHS("By month", "The usual temperatures, rain and snow of each month"), OFTEN("How often", "How often each temperature comes up"), GAPS("You and nearby", "Your station against the ones around it"), WIND("Wind", "Where your wind comes from"), DAMP("Heat and damp", "How often each temperature and humidity come together at your station");
+    val kind get() = when (this) { YEARS, PACE, DATE -> Kind.YEARS; USUAL, MONTHS, OFTEN -> Kind.USUAL; CHANCE, ENDS, SPELLS -> Kind.LIMITS; GAPS, WIND, DAMP -> Kind.YOURS }
+    /** From the user's own readings, by months and hours. */
+    val readings get() = this == WIND || this == DAMP
     /** Needs a limit of days, whatever way was picked. */
     val limit get() = this == CHANCE || this == ENDS || this == SPELLS
     fun values(snow: Boolean) = when (this) { USUAL, OFTEN -> listOf(Value.HIGH, Value.LOW, Value.MEAN); CHANCE, SPELLS, ENDS -> listOf(Value.HIGH, Value.LOW, Value.MEAN, Value.RAIN) + if (snow) listOf(Value.SNOW) else emptyList(); else -> Value.entries.filter { it != Value.SNOW || snow } }
@@ -79,7 +84,7 @@ fun Explore(h: Home, open: (Int) -> Unit) {
     val past = if (own) mine else Nearby.records[k.site]
     val values = k.view.values(past?.snows == true); val value = if (k.value in values) k.value else values[0]
     val way = if (k.view.limit) Way.DAYS else if (k.way in value.ways) k.way else value.ways[0]
-    val span = if (k.view == View.YEARS || k.view == View.OFTEN || k.view == View.WIND) spans[k.span].second else emptySet()
+    val span = if (k.view == View.YEARS || k.view == View.OFTEN || k.view.readings) spans[k.span].second else emptySet()
     val ask = Ask(value, way, k.above || !value.temp, k.limit, span)
     val typing = remember { mutableStateOf<TextFieldValue?>(null) }
     val index = remember(h) { h.days.withIndex().associate { it.value.date to it.index } }
@@ -89,25 +94,30 @@ fun Explore(h: Home, open: (Int) -> Unit) {
         pick(if (v.temp == value.temp && v.temp && v != Value.LOW && value != Value.LOW) k.copy(value = v, way = w) else k.copy(value = v, way = w, above = v != Value.LOW, limit = when (v) { Value.LOW -> 32f; Value.RAIN, Value.SNOW -> 1f; else -> 90f })) }
 
     Page {
-        FlowRow { View.entries.filter { it != View.WIND || Field.DIR in h.seen }.forEach { v -> Choice(v.label, v == k.view) { pick(k.copy(view = v)) } } }
-        if (k.view != View.GAPS && k.view != View.WIND) Scroller { Choice("Your station", own) { pick(k.copy(site = "")) }; Nearby.sites.forEach { (id, name) -> Choice(plain(name), id == site?.first) { pick(k.copy(site = id)) } } }
+        val views = View.entries.filter { (it != View.WIND || Field.DIR in h.seen) && (it != View.DAMP || Field.RH in h.seen) }
+        Scroller { Kind.entries.forEach { d -> Choice(d.label, d == k.view.kind) { if (d != k.view.kind) pick(k.copy(view = views.first { it.kind == d })) } } }
+        Scroller { views.filter { it.kind == k.view.kind }.forEach { v -> Choice(v.label, v == k.view) { pick(k.copy(view = v)) } } }
+        if (k.view != View.GAPS && !k.view.readings) Scroller { Choice("Your station", own) { pick(k.copy(site = "")) }; Nearby.sites.forEach { (id, name) -> Choice(plain(name), id == site?.first) { pick(k.copy(site = id)) } } }
         Card {
             Text(k.view.about, color = c.soft, fontSize = 12.sp)
-            if (k.view != View.GAPS && k.view != View.WIND) {
+            if (k.view != View.GAPS && k.view != View.MONTHS && !k.view.readings) {
                 Scroller { values.forEach { Choice(it.label, it == value) { value(it) } } }
-                if (!k.view.limit && k.view != View.USUAL && k.view != View.OFTEN && value.ways.size > 1) Scroller { value.ways.forEach { Choice(if (it == Way.TOP && !value.temp) "Most in a day" else it.label, it == way) { pick(k.copy(way = it)) } } }
-                if (way == Way.DAYS && k.view != View.USUAL && k.view != View.OFTEN) Limit(value, ask.above, k.limit, typing) { a, l -> pick(k.copy(above = a, limit = l)) }
+                if (!k.view.limit && k.view != View.DATE && k.view != View.USUAL && k.view != View.OFTEN && value.ways.size > 1) Scroller { value.ways.forEach { Choice(if (it == Way.TOP && !value.temp) "Most in a day" else it.label, it == way) { pick(k.copy(way = it)) } } }
+                if (way == Way.DAYS && k.view != View.DATE && k.view != View.USUAL && k.view != View.OFTEN) Limit(value, ask.above, k.limit, typing) { a, l -> pick(k.copy(above = a, limit = l)) }
             }
-            if (k.view == View.YEARS || k.view == View.OFTEN || k.view == View.WIND) Scroller { spans.forEachIndexed { i, s -> Choice(s.first, i == k.span) { pick(k.copy(span = i)) } } }
-            if (k.view == View.WIND) Scroller { dayParts.forEachIndexed { i, s -> Choice(s.first, i == k.part) { pick(k.copy(part = i)) } } }
+            if (k.view == View.YEARS || k.view == View.OFTEN || k.view.readings) Scroller { spans.forEachIndexed { i, s -> Choice(s.first, i == k.span) { pick(k.copy(span = i)) } } }
+            if (k.view.readings) Scroller { dayParts.forEachIndexed { i, s -> Choice(s.first, i == k.part) { pick(k.copy(part = i)) } } }
         }
         when {
             k.view == View.WIND -> Card { Wind(h, span, k.part) }
+            k.view == View.DAMP -> Card { Damp(h, span, dayParts[k.part].second) }
             k.view == View.GAPS -> Gaps(mine) { id -> scope.launch { Nearby.fetch(id) } }
             past == null && !ready -> Text("Reading stored records", color = c.soft, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
             past == null -> Card { Get(site!!) { scope.launch { Nearby.fetch(site.first) } } }
             else -> {
                 key(k.view, ask, past.id) { when (k.view) {
+                    View.DATE -> ThisDate(past, mine, value, own, site?.let { plain(it.second) } ?: "Your station")
+                    View.MONTHS -> ByMonth(past, mine, own)
                     View.YEARS -> Years(past, mine, ask, own)
                     View.PACE -> Pacing(past, mine, ask, own)
                     View.USUAL -> Range(past, mine, ask, own)
@@ -124,16 +134,16 @@ fun Explore(h: Home, open: (Int) -> Unit) {
 
 private fun plain(name: String) = name.removeSuffix(" Airport").replace(" Airport,", ",").replace(" Regional,", ",")
 
-@Composable private fun Scroller(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), content = content)
+@Composable internal fun Scroller(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), content = content)
 /** One of a row of choices; the chosen one scrolls into view when the page opens. */
-@Composable private fun Choice(text: String, on: Boolean, go: () -> Unit) { val seen = remember { BringIntoViewRequester() }; LaunchedEffect(Unit) { if (on) { withFrameNanos {}; seen.bringIntoView() } }
+@Composable internal fun Choice(text: String, on: Boolean, go: () -> Unit) { val seen = remember { BringIntoViewRequester() }; LaunchedEffect(Unit) { if (on) { withFrameNanos {}; seen.bringIntoView() } }
     Text(text, color = if (on) look().ink else look().soft, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1, modifier = Modifier.bringIntoViewRequester(seen).clickable(onClick = go).padding(horizontal = 8.dp, vertical = 10.dp)) }
-@Composable private fun Head(text: String, note: String = "") = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Text(text, color = look().ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); if (note.isNotEmpty()) Text(note, color = look().soft, fontSize = 12.sp) }
-@Composable private fun Small(text: String) = Text(text, color = look().soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-@Composable private fun Tag(col: Color, text: String, value: String = "", dot: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) {
+@Composable internal fun Head(text: String, note: String = "") = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Text(text, color = look().ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); if (note.isNotEmpty()) Text(note, color = look().soft, fontSize = 12.sp) }
+@Composable internal fun Small(text: String) = Text(text, color = look().soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+@Composable internal fun Tag(col: Color, text: String, value: String = "", dot: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) {
     Canvas(Modifier.size(12.dp, 8.dp)) { if (dot) drawCircle(col) else drawRect(col, Offset(0f, size.height / 2 - 1.5.dp.toPx()), Size(size.width, 3.dp.toPx())) }; Text(" $text ", color = look().soft, fontSize = 12.sp); if (value.isNotEmpty()) Text(value, color = look().ink, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
-@Composable private fun Marks(content: @Composable FlowRowScope.() -> Unit) = FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = content)
-@Composable private fun Cells(vararg cells: String, head: Boolean = false, go: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().then(if (go != null) Modifier.clickable(onClick = go) else Modifier).padding(vertical = 4.dp)) {
+@Composable internal fun Marks(content: @Composable FlowRowScope.() -> Unit) = FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = content)
+@Composable internal fun Cells(vararg cells: String, head: Boolean = false, go: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().then(if (go != null) Modifier.clickable(onClick = go) else Modifier).padding(vertical = 4.dp)) {
     cells.forEachIndexed { i, t -> Text(t, color = if (i == 0 || head) look().soft else look().ink, fontSize = if (head) 11.sp else 13.sp, textAlign = if (i == 0) TextAlign.Start else TextAlign.End, modifier = Modifier.weight(if (i == 0) 1.3f else 1f)) } }
 
 @Composable
@@ -168,7 +178,7 @@ private fun Source(p: Past, name: String?) = Text(if (name == null) "From your s
 
 /** The frame every graph here shares: [n] places across, a scale over [values], [names] under their places, and the place picked by finger or mouse. */
 @Composable
-private fun Frame(n: Int, values: List<Float>, names: List<Pair<Int, String>>, at: MutableState<Int?>, unit: String, zero: Boolean = false, tall: Int = 220, draw: DrawScope.(x: (Int) -> Float, y: (Float) -> Float, w: Float) -> Unit) {
+internal fun Frame(n: Int, values: List<Float>, names: List<Pair<Int, String>>, at: MutableState<Int?>, unit: String, zero: Boolean = false, tall: Int = 220, draw: DrawScope.(x: (Int) -> Float, y: (Float) -> Float, w: Float) -> Unit) {
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
     val yt = remember(values) { val v = values.filter { !it.isNaN() }; var lo = v.minOrNull() ?: 0f; var hi = v.maxOrNull() ?: 1f; if (zero) lo = min(0f, lo); if (hi - lo < 1e-3f) hi = lo + 1; steps(lo, hi) }
     val left = with(LocalDensity.current) { 40.dp.toPx() }; var width by remember { mutableIntStateOf(1) }
@@ -187,17 +197,17 @@ private fun Frame(n: Int, values: List<Float>, names: List<Pair<Int, String>>, a
 }
 /** Round numbers over [lo, hi], four to seven of them: closer than on the small graphs, as these are read by value. */
 private fun steps(lo: Float, hi: Float): List<Float> { val raw = (hi - lo) / 5; val mag = 10f.pow(floor(log10(raw))); val s = listOf(1f, 2f, 5f, 10f).first { it * mag >= raw * 0.8f } * mag; return (floor(lo / s + 1e-3f).toInt()..ceil(hi / s - 1e-3f).toInt()).map { it * s } }
-private fun DrawScope.curve(v: FloatArray, col: Color, w: Float, x: (Int) -> Float, y: (Float) -> Float) { val p = Path(); var on = false; v.forEachIndexed { i, f -> if (f.isNaN()) on = false else { if (on) p.lineTo(x(i), y(f)) else p.moveTo(x(i), y(f)); on = true } }; drawPath(p, col, style = Stroke(w.dp.toPx(), join = StrokeJoin.Round)) }
-private fun DrawScope.band(lo: FloatArray, hi: FloatArray, col: Color, x: (Int) -> Float, y: (Float) -> Float) { val on = lo.indices.filter { !lo[it].isNaN() && !hi[it].isNaN() }; if (on.size < 2) return; val p = Path(); on.forEachIndexed { j, i -> if (j == 0) p.moveTo(x(i), y(hi[i])) else p.lineTo(x(i), y(hi[i])) }; on.reversed().forEach { p.lineTo(x(it), y(lo[it])) }; p.close(); drawPath(p, col) }
+internal fun DrawScope.curve(v: FloatArray, col: Color, w: Float, x: (Int) -> Float, y: (Float) -> Float) { val p = Path(); var on = false; v.forEachIndexed { i, f -> if (f.isNaN()) on = false else { if (on) p.lineTo(x(i), y(f)) else p.moveTo(x(i), y(f)); on = true } }; drawPath(p, col, style = Stroke(w.dp.toPx(), join = StrokeJoin.Round)) }
+internal fun DrawScope.band(lo: FloatArray, hi: FloatArray, col: Color, x: (Int) -> Float, y: (Float) -> Float) { val on = lo.indices.filter { !lo[it].isNaN() && !hi[it].isNaN() }; if (on.size < 2) return; val p = Path(); on.forEachIndexed { j, i -> if (j == 0) p.moveTo(x(i), y(hi[i])) else p.lineTo(x(i), y(hi[i])) }; on.reversed().forEach { p.lineTo(x(it), y(lo[it])) }; p.close(); drawPath(p, col) }
 /** The middle of each month, for the graphs over a year. */
 private fun monthNames(july: Boolean) = (0 until 366).mapNotNull { k -> slotDate(k, july).let { if (it.dayOfMonth == 15) k to it.format(DateTimeFormatter.ofPattern("MMM")) else null } }
 private fun days(k: Int, july: Boolean) = slotDate(k, july).format(dayMonth)
 private fun words(a: Ask) = if (a.value.temp) "${if (a.above) "at least" else "at most"} ${num(a.limit, 0)}\u00B0" else if (a.limit < 0.1f || a.value == Value.SNOW && a.limit == 0.1f) "with any ${a.value.label.lowercase()}" else "with ${num(a.limit, 2).trimEnd('0').trimEnd('.')} in or more"
 
 /** Works out [make] away from the screen; null until it is there. */
-@Composable private fun <T> figured(vararg on: Any?, make: () -> T): T? { val r by produceState<Pair<List<Any?>, T>?>(null, *on) { value = on.toList() to withContext(Dispatchers.Default) { make() } }; return r?.takeIf { it.first == on.toList() }?.second }
-@Composable private fun Wait() = Text("Working it out", color = look().soft, fontSize = 13.sp, modifier = Modifier.height(300.dp))
-@Composable private fun None(text: String) = Card { Text(text, color = look().soft, fontSize = 13.sp) }
+@Composable internal fun <T> figured(vararg on: Any?, make: () -> T): T? { val r by produceState<Pair<List<Any?>, T>?>(null, *on) { value = on.toList() to withContext(Dispatchers.Default) { make() } }; return r?.takeIf { it.first == on.toList() }?.second }
+@Composable internal fun Wait() = Text("Working it out", color = look().soft, fontSize = 13.sp, modifier = Modifier.height(300.dp))
+@Composable internal fun None(text: String) = Card { Text(text, color = look().soft, fontSize = 13.sp) }
 
 @Composable
 private fun Years(p: Past, mine: Past, a: Ask, own: Boolean) {
@@ -234,7 +244,7 @@ private fun title(a: Ask): String = when {
 }
 
 @Composable
-private fun Pacing(p: Past, mine: Past, a: Ask, own: Boolean) {
+internal fun Pacing(p: Past, mine: Past, a: Ask, own: Boolean, note: String? = null) {
     val c = look(); val at = remember { mutableStateOf<Int?>(null) }
     val r = figured(p, mine, a) { Study.pace(p, a).let { it to if (own || it == null) null else Study.running(mine, a, it.year) } }; if (r == null) { Wait(); return }; val (s, me) = r; if (s == null) return None("No year has enough days of this")
     if (s.years == 0) return None("No whole year of this yet")
@@ -247,6 +257,7 @@ private fun Pacing(p: Past, mine: Past, a: Ask, own: Boolean) {
             if (s.years > 2) { band(s.low, s.high, c.mute.copy(alpha = 0.3f), x, y); band(s.p10, s.p90, c.mute.copy(alpha = 0.7f), x, y) }
             curve(s.avg, c.ink, 1.5f, x, y); me?.let { curve(it, c.s3, 2f, x, y) }; curve(s.now, c.s2, 2.5f, x, y)
         }
+        note?.let { Small(it) }
         if (s.years == 1) Small("Only one whole year to compare with so far.") else Small((if (s.years > 2) "Pale gray reaches the lowest and highest of ${s.years} years" else "The average is of 2 years") + (if (s.july) ", each from 1 July." else ".") + " On ${days(i, s.july)} they run from ${short(s.low[i], a)} to ${short(s.high[i], a)}.")
         if (me != null && me[0].isNaN() && me.any { !it.isNaN() }) Small("Your station's line starts with its first whole day of that year.")
     }
@@ -403,7 +414,7 @@ fun DayWind(r: Readings, title: String) {
 private fun RoseView(r: Study.Rose, tall: Int = 300, more: String? = null) {
     val c = look(); val m = rememberTextMeasurer(); var at by remember(r) { mutableStateOf<Int?>(null) }
     if (r.n == 0) { Text("No wind readings then", color = c.soft, fontSize = 13.sp); return }
-    val sum = FloatArray(16) { r.share[it].sum() }; if (sum.max() == 0f) { Head("Calm"); Small("No wind in any of ${"%,d".format(r.n)} readings."); return }
+    val sum = FloatArray(16) { r.share[it].sum() }; if (sum.max() == 0f) { Head("Calm"); Small("No wind in any of ${"%,d".format(java.util.Locale.US, r.n)} readings."); return }
     val best = sum.indices.maxBy { sum[it] }; val i = at ?: best; val names = (0 until 16).map { compass(it * 22.5f) }
     val shades = listOf(0.3f, 0.55f, 0.8f, 1f).map { c.s1.copy(alpha = it) }; val classes = listOf("under 5", "5 to 10", "10 to 15", "15 or more")
     Head(if (at == null) "Mostly from the ${names[best]}" else "From the ${names[i]}", "${num(sum[i], 1)}% of readings")
@@ -418,6 +429,6 @@ private fun RoseView(r: Study.Rose, tall: Int = 300, more: String? = null) {
         for (t in ticks(0f, sum.max()).drop(1)) { val s = m.measure(num(t, 0) + "%", style); val a = Math.toRadians(11.25); val q = hole + t * px; drawText(s, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - s.size.width / 2, mid.y - (cos(a) * q).toFloat() - s.size.height / 2)) }
         listOf("calm", num(r.calm, 0) + "%").forEachIndexed { k, s -> val t = m.measure(s, style.copy(color = c.ink)); drawText(t, topLeft = Offset(mid.x - t.size.width / 2, mid.y + (k - 1) * t.size.height)) }
     }
-    Small("${"%,d".format(r.n)} readings, average ${num(r.mean, 1)} mph. Each wedge points to where the wind comes from; its length is how often. Tap one to read it.")
+    Small("${"%,d".format(java.util.Locale.US, r.n)} readings, average ${num(r.mean, 1)} mph. Each wedge points to where the wind comes from; its length is how often. Tap one to read it.")
     more?.let { Small(it) }
 }

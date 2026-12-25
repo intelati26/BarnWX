@@ -73,11 +73,23 @@ object Climate {
         return ShortArray(366) { i -> if (i > 0) { step += f.data[at + 1 + i]; v += step }; v.toShort() }
     }
 
+    /** Where the climate station is: latitude and longitude. */
+    var place: Pair<Double, Double>? = null
+        private set
+
+    private const val CLOSE = "near_average"
+    /** A day no further than this from the average, °F, counts as near it: the user's choice of 1 to 5. */
+    var close by mutableStateOf(3)
+        private set
+    fun close(db: Sql, v: Int) { Settings.set(db, CLOSE, "$v"); close = v }
+
     fun load(db: Sql) {
+        close = Settings.get(db, CLOSE)?.toIntOrNull()?.takeIf { it in 1..5 } ?: 3
         val id = Settings.get(db, CHOSEN)
         if (id == normals?.id) return
-        if (id == null) { normals = null; dew = null; return }
+        if (id == null) { normals = null; dew = null; place = null; return }
         val f = read(); val home = f.sites.firstOrNull { it.id == id }
+        place = home?.let { it.lat to it.lon }
         normals = home?.let { Normals(it.id, it.name, it.years, year(f, it.index), year(f, f.sites.size + it.index)) }
         // fewer stations have dew point normals, so it is the one nearest the climate station; the user's own position is not needed
         dew = home?.let { h -> val w = read("dew"); val n = w.sites.size
@@ -104,9 +116,9 @@ object Climate {
 /** "+6" or "\u22123": whole degrees from the average. */
 fun off(v: Float, dec: Int = 0): String = num(abs(v), dec).let { if (it.toFloat() == 0f) it else (if (v > 0) "+" else "\u2212") + it }
 
-/** Above and below are half a degree or more from the average; anything closer is near it. */
-class Balance(offs: List<Float>) {
-    val above = offs.count { it >= 0.5f }; val below = offs.count { it <= -0.5f }; val near = offs.size - above - below
+/** Days further from the average than the user calls near, and the rest. */
+class Balance(offs: List<Float>, close: Int = Climate.close) {
+    val above = offs.count { it > close }; val below = offs.count { it < -close }; val near = offs.size - above - below
     val mean = if (offs.isEmpty()) Float.NaN else offs.average().toFloat()
     val text get() = "$above above, $below below" + if (near > 0) ", $near near" else ""
 }
@@ -120,7 +132,7 @@ fun Against(h: Home, n: Normals, go: (LocalDate) -> Unit) {
     val c = look()
     Text("Above and below average", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     Text("Middle of each day's high and low against the 1991\u20132020 average at ${n.name}", color = c.soft, fontSize = 12.sp)
-    val years = remember(h, n) { h.days.groupBy { it.date.year }.toSortedMap(reverseOrder()).map { (y, d) -> y to n.balance(d) } }
+    val years = remember(h, n, Climate.close) { h.days.groupBy { it.date.year }.toSortedMap(reverseOrder()).map { (y, d) -> y to n.balance(d) } }
     years.forEach { (y, b) -> if (!b.mean.isNaN()) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text("$y", color = c.soft, fontSize = 13.sp, modifier = Modifier.width(48.dp))
         Text(b.text, color = c.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -130,9 +142,16 @@ fun Against(h: Home, n: Normals, go: (LocalDate) -> Unit) {
     offs.maxByOrNull { it.second }?.takeIf { it.second > 0 }?.let { (d, v) -> Line("Furthest above", "${off(v, 1)}\u00B0", d.date, go) }
     offs.minByOrNull { it.second }?.takeIf { it.second < 0 }?.let { (d, v) -> Line("Furthest below", "${off(v, 1)}\u00B0", d.date, go) }
     for ((name, sign) in listOf("above" to 1, "below" to -1)) {
-        val all = remember(h, n) { runs(h.days) { d -> n.off(d)?.let { it * sign >= 0.5f } } }
+        val all = remember(h, n, Climate.close) { runs(h.days) { d -> n.off(d)?.let { it * sign > Climate.close } } }
         all.maxByOrNull { it.days }?.let { Line("Longest run $name", if (it.days == 1) "1 day" else "${it.days} days", it.from, go) }
     }
+}
+
+/** How far from the average still counts as near it. */
+@Composable
+fun CloseChoice(db: Db) = Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    Text("Near average, within", color = look().soft, fontSize = 13.sp)
+    (1..5).forEach { v -> Choice("$v\u00B0", v == Climate.close) { Climate.close(db.sql, v) } }
 }
 
 /** Which station the average comes from: the nearest ones, or any by name. */
@@ -144,6 +163,7 @@ fun ClimateChoice(db: Db) {
     val near = remember(n, Live.busy) { Climate.near(db.sql) }
     Text("Climate average", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     Text(if (n == null) "Choose a long-term station to see which days are above or below average." else "${n.name}, ${n.years} years of 1991\u20132020", color = c.ink, fontSize = 14.sp)
+    if (n != null) CloseChoice(db)
     if (n != null) Text(Climate.dew?.let { "Dew point normals: ${it.name}" + if (it.miles > 0) ", ${it.miles} miles from there" else "" } ?: "No dew point normals within 100 miles of there", color = c.soft, fontSize = 13.sp)
     Text("NOAA averages for 2,272 U.S. stations are part of the app. With Ambient keys the nearest is found on this $deviceName; your location is not sent anywhere, and only the names of the nearby stations are kept.", color = c.soft, fontSize = 13.sp)
     val shown = if (find.length >= 3) sites.filter { it.name.contains(find.trim(), ignoreCase = true) }.take(8) else near.mapNotNull { id -> sites.firstOrNull { it.id == id } }

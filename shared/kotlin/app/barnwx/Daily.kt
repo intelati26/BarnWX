@@ -83,9 +83,15 @@ object Daily {
             Raw(t, v)
         }
 
-    /** The counter's last value before [t], for the first increase of the window. */
-    private fun before(db: Sql, f: Field, t: Long): Double? =
-        db.query("SELECT ${f.col} FROM obs WHERE t < ? AND ${f.col} IS NOT NULL ORDER BY t DESC LIMIT 1", t) { if (it.next()) it.getInt(0) / f.scale.toDouble() else null }
+    /**
+     * Rain and strikes are counters that fall back to 0 at midnight, which shows as a lower value. After an outage past midnight the new day's count can already be
+     * higher than the old one's, and then nothing shows it. A few minutes past midnight a station may still send the old count.
+     */
+    fun restarted(before: Long, now: Long, zone: ZoneId): Boolean = now - before > 900 && dayOf(now - 600, zone) > dayOf(before, zone)
+
+    /** The counter's last value before [t] and its time, for the first increase of the window. */
+    private fun before(db: Sql, f: Field, t: Long): Pair<Double, Long>? =
+        db.query("SELECT ${f.col}, t FROM obs WHERE t < ? AND ${f.col} IS NOT NULL ORDER BY t DESC LIMIT 1", t) { if (it.next()) it.getInt(0) / f.scale.toDouble() to it.getLong(1) else null }
 
     private fun run(db: Sql, days: List<LocalDate>, zone: ZoneId) {
         val from = midnight(days.first(), zone); val to = midnight(days.last().plusDays(1), zone)
@@ -108,8 +114,8 @@ object Daily {
                 if (r.has(Field.RDAY, i)) {
                     gauge = true
                     val v = r[Field.RDAY, i]; val p = prevRain
-                    val inc = if (p == null) 0.0 else if (v < p) v else v - p
-                    prevRain = v; rain += inc
+                    val inc = if (p == null) 0.0 else if (v < p.first || restarted(p.second, r.t[i], zone)) v else v - p.first
+                    prevRain = v to r.t[i]; rain += inc
                     if (inc > 0) {                      // a wet spell: rain tips no more than 30 minutes apart
                         val last = lastWet
                         if (last == null || r.t[i] - last > 1800) spell = r.t[i]
@@ -119,8 +125,8 @@ object Daily {
                 if (r.has(Field.LDAY, i)) {
                     lightning = true
                     val v = r[Field.LDAY, i]; val p = prevStrike
-                    val inc = if (p == null) 0.0 else if (v < p) v else v - p
-                    prevStrike = v; strikes += inc
+                    val inc = if (p == null) 0.0 else if (v < p.first || restarted(p.second, r.t[i], zone)) v else v - p.first
+                    prevStrike = v to r.t[i]; strikes += inc
                     if (inc > 0 && r.has(Field.LDIST, i)) near = min(near ?: 99.0, r[Field.LDIST, i])
                 }
             }

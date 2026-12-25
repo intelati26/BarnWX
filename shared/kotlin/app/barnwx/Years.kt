@@ -49,6 +49,7 @@ fun Years(h: Home, open: (Int) -> Unit) {
     val range = remember(h) { floor(h.days.minOf { it.tmin } / 10) * 10 to ceil(h.days.maxOf { it.tmax } / 10) * 10 }
     val seasons = remember(h) { h.days.groupBy { season(it.date) }.toList().sortedByDescending { it.first } }
     PageList {
+        if (n != null) item { CloseChoice(h.db) }
         items(years, key = { it.first }) { (year, days) ->
             Card {
                 Totals("$year", days, if (LocalDate.of(year, 1, 1).isLeapYear) 366 else 365, h.days[0].date)
@@ -56,7 +57,7 @@ fun Years(h: Home, open: (Int) -> Unit) {
                 Text(at?.let { d -> "${d.date.format(short)}: ${d.low()} to ${d.high()}" + (n?.off(d)?.let { ", ${off(it)}\u00B0 against the average" } ?: "") } ?: "Each day's low to high, \u00B0F", color = if (at == null) c.soft else c.ink, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                 YearGraph(days, n, range, { at = it }) { d -> index[d]?.let(open) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (n != null) { Key(c.s2, "above average"); Key(c.s1, "below"); Key(c.soft, "near"); Key(c.grid, "average range") } else Key(c.s1, "one day")
+                    if (n != null) { Key(c.s2, "above average"); Key(c.s1, "below"); Key(c.soft, "within ${Climate.close}\u00B0"); Key(c.grid, "average range") } else Key(c.s1, "one day")
                 }
             }
         }
@@ -71,7 +72,7 @@ fun Years(h: Home, open: (Int) -> Unit) {
 
 /** Seasons are whole months, December to February and so on. December belongs to the winter of the next year. */
 fun season(d: LocalDate): Int = d.plusMonths(1).let { it.year * 4 + (it.monthValue - 1) / 3 }
-private fun seasonName(s: Int): String = (s / 4).let { y -> when (s % 4) { 0 -> "Winter ${y - 1}\u2013${"%02d".format(y % 100)}, Dec to Feb"; 1 -> "Spring $y, Mar to May"; 2 -> "Summer $y, Jun to Aug"; else -> "Fall $y, Sep to Nov" } }
+private fun seasonName(s: Int): String = (s / 4).let { y -> when (s % 4) { 0 -> "Winter ${y - 1}\u2013${"%02d".format(java.util.Locale.US, y % 100)}, Dec to Feb"; 1 -> "Spring $y, Mar to May"; 2 -> "Summer $y, Jun to Aug"; else -> "Fall $y, Sep to Nov" } }
 
 @Composable
 private fun Key(color: Color, text: String) {
@@ -83,7 +84,7 @@ private fun Key(color: Color, text: String) {
 @Composable
 private fun Totals(name: String, days: List<Day>, of: Int, last: LocalDate) {
     val c = look(); val n = Climate.normals
-    val lines = remember(days, n) { buildList {
+    val lines = remember(days, n, Climate.close) { buildList {
         val mean = (days.sumOf { it.tmean.toDouble() * it.n } / days.sumOf { it.n }).toFloat()
         val b = n?.balance(days)?.takeIf { !it.mean.isNaN() }
         add("Average ${num(mean, 1)}\u00B0" + (b?.let { ", ${off(it.mean, 1)}\u00B0 against the 1991\u20132020 average" } ?: ""))
@@ -134,7 +135,7 @@ private fun YearGraph(days: List<Day>, n: Normals?, range: Pair<Float, Float>, p
             drawPath(band, c.grid)
         }
         for (d in days) {
-            val v = n?.off(d); val color = if (n == null) c.s1 else if (v == null || abs(v) < 0.5f) c.soft else if (v > 0) c.s2 else c.s1
+            val v = n?.off(d); val color = if (n == null) c.s1 else if (v == null || abs(v) <= Climate.close) c.soft else if (v > 0) c.s2 else c.s1
             val a = y(d.tmax, h); val b = y(d.tmin, h)
             drawLine(color, Offset(x(slot(d.date)), a), Offset(x(slot(d.date)), maxOf(b, a + 1f)), (step * 0.75f).coerceAtLeast(1f))
         }

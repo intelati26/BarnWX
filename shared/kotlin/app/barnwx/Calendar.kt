@@ -41,7 +41,7 @@ private class Cell(val day: Day, val from: Int, val to: Int, val rainByHour: Flo
 
 /**
  * A month at a glance, after StationComparisonScripts' bymonth.py and bymonth_viz.py: tinted by mean temperature, high and low,
- * the temperature line, hourly rain, strikes; then the month's summary. Clearness is left out: it needs the station's location.
+ * the temperature line, hourly rain, strikes; then the month's summary.
  */
 @Composable
 fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int) -> Unit) {
@@ -52,7 +52,7 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
     val days = remember(h, month) { (1..month.lengthOfMonth()).mapNotNull { byDate[month.atDay(it)]?.let { i -> h.days[i] } } }
     val r by produceState<Readings?>(null, h, month) {
         if (value?.from != days.minOfOrNull { it.start }) value = null          // another month; an update of this one keeps it on screen
-        if (days.isNotEmpty()) value = withContext(Dispatchers.IO) { h.db.readings(days.minOf { it.start }, days.maxOf { it.end }, "month", listOf(Field.TEMP, Field.DEW, Field.SOLAR, Field.RDAY)) }
+        if (days.isNotEmpty()) value = withContext(Dispatchers.IO) { h.db.readings(days.minOf { it.start }, days.maxOf { it.end }, "month", listOf(Field.TEMP, Field.DEW, Field.SOLAR, Field.RDAY, Field.RH, Field.WIND, Field.CO2, Field.CO2X, Field.PM25, Field.PM25IN, Field.TIN)) }
     }
     val cells = remember(r, days) {
         val q = r ?: return@remember emptyMap<LocalDate, Cell>()
@@ -131,7 +131,7 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Floa
         Text(d.high(), color = c.s2, maxLines = 1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
         Text(d.low(), color = c.s1, maxLines = 1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth()) {
-            Climate.normals?.off(d)?.let { Text(off(it), color = if (it >= 0.5f) c.s2 else if (it <= -0.5f) c.s1 else c.soft, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+            Climate.normals?.off(d)?.let { Text(off(it), color = if (it > Climate.close) c.s2 else if (it < -Climate.close) c.s1 else c.soft, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
             Spacer(Modifier.weight(1f))
             Text(if (d.rain > 0.01f) "${num(d.rain, 2)}\"" else "", color = c.s3, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
         }
@@ -148,6 +148,14 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Floa
             }
         }
     }
+}
+
+private fun mean(v: FloatArray): Float? { var s = 0.0; var n = 0; for (x in v) if (!x.isNaN()) { s += x; n++ }; return if (n == 0) null else (s / n).toFloat() }
+/** The most rain in any stretch of [seconds], and when that stretch ended; null when it stayed dry. */
+internal fun wettest(r: Readings, seconds: Long): Pair<Float, Long>? {
+    val v = r.rainTotal; var a = 0; var before = 0f; var best = 0f; var at = 0L; var last = 0f
+    for (i in v.indices) { if (v[i].isNaN()) continue; while (r.t[a] <= r.t[i] - seconds) { if (!v[a].isNaN()) before = v[a]; a++ }; if (v[i] > last && v[i] - before > best + 0.001f) { best = v[i] - before; at = r.t[i] }; last = v[i] }
+    return if (best < 0.005f) null else best to at
 }
 
 @Composable
@@ -167,15 +175,25 @@ private fun Summary(days: List<Day>, r: Readings?) {
         days.filter { !it.dmin.isNaN() }.minByOrNull { it.dmin }?.let { add("Lowest dew point" to on(it.dmin, it)) }
         r?.let { q -> val dew = q[Field.DEW].filter { !it.isNaN() }; if (dew.isNotEmpty()) add("Average dew point" to "${num(dew.average().toFloat(), 1)}\u00B0") }
         if (days.any { !it.rain.isNaN() }) add("Rain" to "${num(rained(days), 2)} in on ${days.count { it.rain > 0.01f }} days")
+        r?.let { q -> for ((name, seconds) in listOf("Wettest hour" to 3600L, "Wettest 24 hours" to 86400L)) wettest(q, seconds)?.let { (v, t) -> add(name to "${num(v, 2)} in (${Daily.dayOf(t, zone).format(short)})") } }
+        r?.let { q -> mean(q[Field.RH])?.let { add("Average humidity" to "${num(it, 0)}%") }; mean(q[Field.WIND])?.let { add("Average wind" to "${num(it, 1)} mph") } }
         days.filter { !it.gust.isNaN() }.maxByOrNull { it.gust }?.let { add("Peak gust" to on(it.gust, it, " mph")) }
         if (days.any { !it.strikes.isNaN() }) add("Lightning strikes" to "${days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }}")
         days.filter { !it.near.isNaN() }.minByOrNull { it.near }?.let { add("Closest strike" to on(it.near, it, " mi", 1)) }
+        days.filter { !it.pmin.isNaN() }.let { p -> if (p.isNotEmpty()) { val lo = p.minBy { it.pmin }; val hi = p.maxBy { it.pmax }; add("Lowest pressure" to on(lo.pmin, lo, " hPa", 1)); add("Highest pressure" to on(hi.pmax, hi, " hPa", 1)) } }
+        degreeKinds.forEach { v -> val x = days.map { it.degrees(v) }.filter { !it.isNaN() }; if (x.any { it > 0 }) add("${v.label} degree days" to num(x.sum(), 0) + if (x.size < days.size) ", ${x.size} days" else "") }
         r?.let { q ->
             val s = q[Field.SOLAR]; var mj = 0.0
             if (s.all { it.isNaN() }) return@let
             for (i in 0 until q.size - 1) if (!s[i].isNaN()) mj += s[i] * minOf(q.t[i + 1] - q.t[i], 600L) / 1e6
             add("Solar energy" to "${num(mj.toFloat(), 0)} MJ/m\u00B2")
+            Sun.sky?.let { k -> val part = whole.map { k.share(q, it.start, it.end) }.filter { !it.isNaN() }; if (part.isNotEmpty()) add("Sunshine" to "${num(part.average().toFloat(), 0)}% of a clear sky" + if (part.size < days.size) ", ${part.size} days" else "") }
         }
+        days.filter { !it.solar.isNaN() }.maxByOrNull { it.solar }?.let { add("Strongest sun" to on(it.solar, it, " W/m\u00B2")) }
+        days.filter { !it.uv.isNaN() }.maxByOrNull { it.uv }?.let { add("Highest UV index" to on(it.uv, it, "")) }
+        r?.let { q -> for ((name, f, unit) in listOf(Triple("Average PM2.5", Field.PM25, 1), Triple("Average indoor PM2.5", Field.PM25IN, 1))) mean(q[f])?.let { add(name to "${num(it, unit)} \u00B5g/m\u00B3") }
+            for (f in listOf(Field.CO2, Field.CO2X)) { val v = q[f]; v.indices.filter { !v[it].isNaN() }.maxByOrNull { v[it] }?.let { add((if (f == Field.CO2) "Highest indoor CO\u2082" else "Highest CO\u2082") to "${num(v[it], 0)} ppm (${Daily.dayOf(q.t[it], zone).format(short)})") } }
+            mean(q[Field.TIN])?.let { add("Average indoor temperature" to "${num(it, 1)}\u00B0") } }
     }
     Text("Month summary", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     if (days.any { it.lowOpen || it.highOpen }) Text("\u2264 or \u2265: readings are missing where the real low or high may have been.", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))

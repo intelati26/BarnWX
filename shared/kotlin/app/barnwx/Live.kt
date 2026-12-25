@@ -284,10 +284,10 @@ object Live {
             var x = (if (f == Field.RLAST) time((raw as? JsonPrimitive)?.contentOrNull) else v(f.ambient)) ?: drop("it is not " + if (f == Field.RLAST) "a time" else "a number")
             if (x != null) when (f) {
                 Field.PRES, Field.PABS -> x *= 33.8639          // inches of mercury to hPa
-                Field.REVENT -> if (x > 30) x = drop("no rain event brings that much")
-                Field.LTIME -> x = if (x > 1.7e12) Math.floor(x / 1000) else if (x == 0.0) null else drop("it is not a recent time")          // 0: no strike yet
-                in Field.PM -> if (x >= 999) x = drop("the sensor reports an error")
-                in Field.INDEX -> if ((v(Field.INDEX.getValue(f).ambient) ?: 0.0) >= 999) x = drop("it comes from a sensor that reports an error")
+                Field.REVENT -> if (x > 30) x = drop(Unused.EVENT)
+                Field.LTIME -> x = if (x > 1.7e12) Math.floor(x / 1000) else if (x == 0.0) null else drop(Unused.STRIKE)          // 0: no strike yet
+                in Field.PM -> if (x >= 999) x = drop(Unused.SENSOR)
+                in Field.INDEX -> if ((v(Field.INDEX.getValue(f).ambient) ?: 0.0) >= 999) x = drop(Unused.FROM)
                 else -> {}
             }
             x?.let { Math.rint(it * f.scale).toLong() }

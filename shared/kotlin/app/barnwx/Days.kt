@@ -67,21 +67,23 @@ class DayContext(private val days: List<Day>) {
     private fun ordinal(n: Int) = "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
 }
 
-private fun facts(d: Day, n: Normals?): List<Pair<String, String>> = buildList {
+private fun facts(d: Day, n: Normals?, sun: Float): List<Pair<String, String>> = buildList {
     if (n != null) add("Average" to "${num(n.high(d.date), 0)}\u00B0 / ${num(n.low(d.date), 0)}\u00B0" + (n.off(d)?.let { ", this day " + if (abs(it) < 0.5f) "near it" else "${num(abs(it), 1)}\u00B0 ${if (it > 0) "above" else "below"}" } ?: ""))
+    d.degreeText()?.let { add("Deg. days" to it) }
     areaFact(d, Area.gaps)?.let { add("Area" to it) }
     if (!d.dmin.isNaN()) add("Moisture" to "dew point ${num(d.dmin, 0)} to ${num(d.dmax, 0)}\u00B0, RH ${num(d.rhmin, 0)} to ${num(d.rhmax, 0)}%, vapor ${num(d.vapor, 1)} hPa" + (Climate.dew?.off(d)?.let { ", " + if (abs(it) < 0.5f) "near normal" else "${num(abs(it), 0)}\u00B0 ${if (it > 0) "more humid" else "drier"} than normal" } ?: ""))
     if (!d.gust.isNaN()) add("Wind" to "gust ${num(d.gust, 0)} mph${if (d.gust > 0) " at ${clockTime(d.gustT)}" else ""}, mean ${num(d.wmean, 1)}, from ${compass(d.wdir)}")
     if (!d.pmin.isNaN()) add("Pressure" to "${num(d.pmin, 1)} to ${num(d.pmax, 1)} hPa" + if (d.dp3.isNaN()) "" else ", most in 3 h ${signed(d.dp3, 1)}")
     if (!d.rain.isNaN()) add("Rain" to if (d.rain > 0) "${num(d.rain, 2)} in" + (if (d.wet > 5) ", longest spell ${if (d.wet >= 60) "${d.wet / 60} h ${d.wet % 60} min" else "${d.wet} min"}" else "") else "none")
-    listOfNotNull(if (d.solar.isNaN()) null else "peak ${num(d.solar, 0)} W/m\u00B2", if (d.uv.isNaN()) null else "UV ${num(d.uv, 0)}").let { if (it.isNotEmpty()) add("Sun" to it.joinToString()) }
+    listOfNotNull(if (d.solar.isNaN()) null else "peak ${num(d.solar, 0)} W/m\u00B2", if (d.uv.isNaN()) null else "UV ${num(d.uv, 0)}", if (sun.isNaN()) null else "${num(sun, 0)}% of a clear sky").let { if (it.isNotEmpty()) add("Sun" to it.joinToString()) }
     if (!d.strikes.isNaN()) add("Lightning" to if (d.strikes > 0) "${d.strikes.toInt()} strikes" + (if (d.near.isNaN()) "" else ", nearest ${num(d.near, 0)} mi") else "none")
 }
 
 @Composable
 fun DayCard(d: Day, index: Int, ctx: DayContext, pts: Readings?, night: Night?, open: () -> Unit) {
     val c = look()
-    val facts = remember(d, Climate.normals, Climate.dew, Area.gaps) { facts(d, Climate.normals) }; val dark = remember(night) { night?.facts().orEmpty() }
+    val sun = remember(pts, d, Sun.sky) { if (pts == null || !d.whole) Float.NaN else Sun.sky?.share(pts, d.start, d.end) ?: Float.NaN }
+    val facts = remember(d, Climate.normals, Climate.dew, Area.gaps, sun) { facts(d, Climate.normals, sun) }; val dark = remember(night) { night?.facts().orEmpty() }
     val lines = remember(d, ctx) { ctx.lines(index) }
     val before = remember(d, ctx) { ctx.dayBefore(d) }
     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(12.dp)).background(c.card).then(if (c.card == c.page) Modifier.border(1.dp, c.grid, RoundedCornerShape(12.dp)) else Modifier).clickable(onClick = open).padding(12.dp)) {

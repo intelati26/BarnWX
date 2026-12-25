@@ -27,12 +27,12 @@ class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Ar
         }
     }
 
-    /** Counter increases between readings (the counters fall back to 0 at midnight). */
+    /** Counter increases between readings (the counters fall back to 0 at midnight; see Daily.gain). */
     private fun increments(f: Field): FloatArray {
-        val c = get(f); var prev = Float.NaN
+        val c = get(f); var prev = Float.NaN; var at = 0L
         return FloatArray(size) { i ->
             val x = c[i]
-            if (x.isNaN()) Float.NaN else { val d = if (prev.isNaN()) 0f else if (x < prev) x else x - prev; prev = x; d }
+            if (x.isNaN()) Float.NaN else { val d = if (prev.isNaN()) 0f else if (x < prev || Daily.restarted(at, t[i], zone)) x else x - prev; prev = x; at = t[i]; d }
         }
     }
     val strikes: FloatArray by lazy { increments(Field.LDAY) }
@@ -147,7 +147,8 @@ fun feelsLike(t: Float, rh: Float, wind: Float): Float {
     if (t <= 50f && wind >= 3f) { val v = Math.pow(wind.toDouble(), 0.16); return (35.74 + 0.6215 * t - 35.75 * v + 0.4275 * t * v).toFloat() }
     if (t >= 80f && !rh.isNaN()) {
         val r = rh.toDouble(); val x = t.toDouble()
-        return (-42.379 + 2.04901523 * x + 10.14333127 * r - 0.22475541 * x * r - 0.00683783 * x * x - 0.05481717 * r * r + 0.00122874 * x * x * r + 0.00085282 * x * r * r - 0.00000199 * x * x * r * r).toFloat()
+        val fix = if (r < 13 && x <= 112) -(13 - r) / 4 * Math.sqrt((17 - Math.abs(x - 95)) / 17) else if (r > 85 && x <= 87) (r - 85) / 10 * (87 - x) / 5 else 0.0          // NWS's corrections for very dry and very humid air
+        return (fix - 42.379 + 2.04901523 * x + 10.14333127 * r - 0.22475541 * x * r - 0.00683783 * x * x - 0.05481717 * r * r + 0.00122874 * x * x * r + 0.00085282 * x * r * r - 0.00000199 * x * x * r * r).toFloat()
     }
     return t
 }

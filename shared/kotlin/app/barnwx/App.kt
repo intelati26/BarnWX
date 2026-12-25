@@ -62,7 +62,7 @@ fun rained(days: List<Day>): Float = days.filter { !it.rain.isNaN() }.let { d ->
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(themeChoice, Names, Unused, Climate, Nearby, Area, Live, Today, Alerts) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Unused, Climate, Nearby, Area, Live, Today, Alerts) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -106,6 +106,9 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
     }
 }
 
+/** The three sizes of calendar: the page, and what it is called there. */
+private val calendars = mapOf("Calendar" to "One month", "Months" to "All months", "Years" to "Years")
+
 @Composable
 private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(if (bench) "Days" else "Now") }
@@ -116,6 +119,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     var month by rememberSaveable { mutableStateOf(YearMonth.from(Daily.dayOf(h.last, zone)).toString()) }
     val cursor = remember(group, page) { mutableStateOf<Long?>(null) }
     val i = h.days.indexOfFirst { it.day == open }; val g = group
+    LaunchedEffect(h, Climate.normals) { Sun.load(h.db.sql) }
     val show = { at: Int -> open = h.days[at].day }
     if (i >= 0) {
         Back { open = null }
@@ -125,13 +129,14 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     if (g != null) Back { group = null } else if (page != "Now") Back { page = "Now" }
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (g != null) { Tab("Back") { group = null }; Text(tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+            if (g != null) { Tab("Back") { group = null }; Text(degreeOf(g)?.let { "${it.label} degree days" } ?: tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
             else listOf("Now", "Graphs", "Days", "Settings").forEach { name -> Tab(name, selected = page == name) { page = name } }
             Spacer(Modifier.weight(1f))
             if (cursor.value != null) CursorTag(cursor, h.now)
             else if ((page == "Now" || page == "Graphs") && remember(Live.asked) { Live.ready(h.db.sql) }) Tab(if (Live.fetching) "Updating" else "Refresh", !Live.fetching) { Live.tap() }
         }
         when {
+            degreeOf(g ?: "") != null -> PageGrid(Columns) { degreePage(h, degreeOf(g!!)!!) }
             g != null -> PageGrid(Columns) {
                 items(panels(h.seen, Daily.dayOf(h.now.t.last(), zone)).filter { g in it.tiles && !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.id }) { p -> PanelCard(p, h, cursor) }
                 if (g == "wind") rose(h.now, "Wind, past 24 hours")
@@ -147,7 +152,8 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
-                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "Months", "Years", "List", "Records", "Explore") + if (Area.on) listOf("Area") else emptyList()).forEach { name -> Tab(name, selected = view == name) { view = name } } }
+                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "List", "Records", "Explore") + if (Area.on) listOf("Area") else emptyList()).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
+                if (view in calendars) Scroller { calendars.forEach { (name, label) -> Choice(label, view == name) { view = name } } }
                 when (view) {
                     "List" -> DayList(h, days, bench, show)
                     "Records" -> Records(h, show)
@@ -210,7 +216,7 @@ private fun DayList(h: Home, state: LazyGridState, bench: Boolean, open: (Int) -
     PageGrid(Columns, state = state) {
         itemsIndexed(h.days, key = { _, d -> d.day }, contentType = { _, _ -> "day" }) { i, d ->
             val pts by produceState(cache[d.day], d.day, h) {
-                if (value == null || cache[d.day] == null) value = withContext(Dispatchers.IO) { h.db.readings(d.start, d.end, "day line", listOf(Field.TEMP, Field.DEW)) }.also { cache[d.day] = it }
+                if (value == null || cache[d.day] == null) value = withContext(Dispatchers.IO) { h.db.readings(d.start, d.end, "day line", listOf(Field.TEMP, Field.DEW, Field.SOLAR)) }.also { cache[d.day] = it }
             }
             val night by produceState(nights[d.day], d.day, h) { if (d.day !in nights) value = withContext(Dispatchers.IO) { h.db.night(d) }.also { nights[d.day] = it } }
             DayCard(d, i, h.ctx, pts, night) { open(i) }

@@ -41,7 +41,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 
 /** One hour at the station and in URMA: [gap] is how much warmer the station was, F. [wind] is the station's, NaN without an anemometer; [dew] is how much higher its dew point was, NaN where one is missing. */
-class AreaHour(val t: Long, val gap: Float, val wind: Float, val dew: Float = Float.NaN) {
+class AreaHour(val t: Long, val gap: Float, val wind: Float, val dew: Float = Float.NaN, /** The area's temperature. */ val area: Float = Float.NaN) {
     val at = Instant.ofEpochSecond(t).atZone(zone)
     val date: LocalDate = at.toLocalDate()
     val night = at.hour >= 21 || at.hour <= 6
@@ -94,7 +94,7 @@ object Area {
                 val t = c.getLong(0); val far = abs(c.getLong(4) - t); val same = out.lastOrNull()?.t == t
                 if (same && far >= best) continue
                 if (same) out.removeAt(out.size - 1)
-                out += AreaHour(t, (c.getInt(2) - c.getInt(1)) / 10f, if (c.isNull(3)) Float.NaN else c.getInt(3) / Field.WIND.scale, if (c.isNull(5)) Float.NaN else c.getInt(5) / 10f); best = far
+                out += AreaHour(t, (c.getInt(2) - c.getInt(1)) / 10f, if (c.isNull(3)) Float.NaN else c.getInt(3) / Field.WIND.scale, if (c.isNull(5)) Float.NaN else c.getInt(5) / 10f, c.getInt(1) / 10f); best = far
             }
             out
         }
@@ -365,6 +365,52 @@ private fun MonthGraph(m: List<AreaMonth>) {
     }
 }
 
+/** The gap in one hour of the day: the average, and the middle 8 of 10. */
+class HourGap(val n: Int, val mean: Float, val lo: Float, val hi: Float)
+fun byHour(gaps: List<AreaHour>): List<HourGap> { val on = gaps.groupBy { it.at.hour }; return (0..23).map { h -> val v = on[h].orEmpty().map { it.gap }.toFloatArray().also { it.sort() }; HourGap(v.size, if (v.isEmpty()) Float.NaN else v.average().toFloat(), quantile(v, 0.1f), quantile(v, 0.9f)) } }
+
+/** How well the two agree: average and typical difference, and the line through the points that allows for error in both (Deming, equal errors), as in station_compare.py. */
+class Fit(val n: Int, val bias: Float, val typical: Float, val rmse: Float, val lo: Float, val hi: Float, val r: Float, val slope: Float, val base: Float)
+fun fit(gaps: List<AreaHour>): Fit {
+    val n = gaps.size.toDouble(); val x = gaps.map { it.area.toDouble() }; val y = gaps.map { (it.area + it.gap).toDouble() }; val d = gaps.map { it.gap.toDouble() }
+    val mx = x.average(); val my = y.average(); val md = d.average(); var xx = 0.0; var yy = 0.0; var xy = 0.0; for (i in x.indices) { xx += (x[i] - mx) * (x[i] - mx); yy += (y[i] - my) * (y[i] - my); xy += (x[i] - mx) * (y[i] - my) }
+    val sd = kotlin.math.sqrt(d.sumOf { (it - md) * (it - md) } / (n - 1)); val k = (yy - xx + kotlin.math.sqrt((yy - xx) * (yy - xx) + 4 * xy * xy)) / (2 * xy)
+    return Fit(gaps.size, md.toFloat(), d.sumOf { abs(it) }.div(n).toFloat(), kotlin.math.sqrt(d.sumOf { it * it } / n).toFloat(), (md - 1.96 * sd).toFloat(), (md + 1.96 * sd).toFloat(), (xy / kotlin.math.sqrt(xx * yy)).toFloat(), k.toFloat(), (my - k * mx).toFloat())
+}
+
+@Composable
+private fun ByHour(gaps: List<AreaHour>) {
+    val c = look(); val r = remember(gaps) { byHour(gaps) }; val at = remember { mutableStateOf<Int?>(null) }; val i = at.value ?: r.indices.filter { !r[it].mean.isNaN() }.maxBy { abs(r[it].mean) }
+    fun hour(k: Int) = java.time.LocalTime.of(k, 0).format(java.time.format.DateTimeFormatter.ofPattern("h a"))
+    Text("Through the day, \u00B0F against the area", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+    Marks { Tag(c.s1, hour(i), off(r[i].mean, 1) + "\u00B0"); Tag(c.mute, "8 of 10", "${off(r[i].lo, 1)} to ${off(r[i].hi, 1)}\u00B0") }
+    Frame(24, listOf(0f) + r.flatMap { listOf(it.lo, it.hi) }, (0 until 24 step 6).map { it to hour(it) }, at, "\u00B0", true, 150) { x, y, _ ->
+        band(FloatArray(24) { r[it].lo }, FloatArray(24) { r[it].hi }, c.mute.copy(alpha = 0.4f), x, y); drawLine(c.soft, Offset(x(0), y(0f)), Offset(size.width, y(0f)), 1.5.dp.toPx()); curve(FloatArray(24) { r[it].mean }, c.s1, 2.5f, x, y) }
+}
+
+/** Every hour's difference against how warm it was: a tilt means the station swings more or less than the area. */
+@Composable
+private fun Scatter(gaps: List<AreaHour>) {
+    val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft); val f = remember(gaps) { fit(gaps) }
+    val across = remember(gaps) { ticks(gaps.minOf { it.area }, gaps.maxOf { it.area }) }; val up = remember(gaps) { ticks(minOf(0f, gaps.minOf { it.gap }), maxOf(0f, gaps.maxOf { it.gap })) }
+    val a = gaps.minOf { it.area } - 1; val b = gaps.maxOf { it.area } + 1; val lo = up.first(); val hi = up.last()
+    Text("Every hour's difference, by how warm the area was, \u00B0F", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+    Marks { Tag(c.s2, "Best line"); Tag(c.mute, "19 in 20 hours", "${off(f.lo, 1)} to ${off(f.hi, 1)}\u00B0") }
+    Canvas(Modifier.fillMaxWidth().padding(top = 4.dp).height(210.dp)) {
+        val left = 30.dp.toPx(); val foot = 16.dp.toPx(); val top = 6.dp.toPx(); val w = size.width - left - 8.dp.toPx(); val h = size.height - top - foot
+        fun x(v: Float) = left + w * (v - a) / (b - a)
+        fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
+        drawRect(c.mute.copy(alpha = 0.3f), Offset(left, y(f.hi.coerceAtMost(hi))), androidx.compose.ui.geometry.Size(w, y(f.lo.coerceAtLeast(lo)) - y(f.hi.coerceAtMost(hi))))
+        for (v in up) { drawLine(c.grid, Offset(left, y(v)), Offset(left + w, y(v)), 1.dp.toPx()); val t = m.measure(off(v, 0) + "\u00B0", style); drawText(t, topLeft = Offset(left - 4.dp.toPx() - t.size.width, y(v) - t.size.height / 2)) }
+        for (v in across) if (v in a..b) { val t = m.measure(num(v, 0) + "\u00B0", style); drawText(t, topLeft = Offset((x(v) - t.size.width / 2).coerceAtMost(size.width - t.size.width), top + h + 2.dp.toPx())) }
+        drawPoints(gaps.map { Offset(x(it.area), y(it.gap)) }, androidx.compose.ui.graphics.PointMode.Points, c.s1.copy(alpha = 0.18f), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(c.soft, Offset(left, y(0f)), Offset(left + w, y(0f)), 1.5.dp.toPx())
+        fun line(v: Float) = (f.base + (f.slope - 1) * v).coerceIn(lo, hi)
+        drawLine(c.s2, Offset(x(a), y(line(a))), Offset(x(b), y(line(b))), 2.5.dp.toPx())
+    }
+    Text("On average ${words(f.bias)}; a typical hour differs by ${num(f.typical, 1)}\u00B0. " + (if (f.slope > 1.005f) "Your station swings more: " else if (f.slope < 0.995f) "Your station swings less: " else "Both swing alike: ") + "${num(f.slope * 10, 1)}\u00B0 for every 10\u00B0 there.", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+}
+
 private fun List<AreaHour>.mean() = map { it.gap }.average().toFloat()
 private fun words(v: Float) = if (abs(v) < 0.05f) "the same" else "${num(abs(v), 1)}\u00B0 ${if (v < 0) "colder" else "warmer"}"
 
@@ -387,18 +433,19 @@ fun AreaCard(h: Home, go: (LocalDate) -> Unit) {
     }
     if (about) { Text(Area.ABOUT, color = c.ink, fontSize = 13.sp); Text(Area.READING, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp)) }
     if (gaps.isEmpty()) { Text(Area.said.ifEmpty { "No hours to compare yet" }, color = c.soft, fontSize = 13.sp); return }
-    Text("Against NOAA's URMA estimate, ${"%,d".format(gaps.size)} hours since ${gaps[0].date.format(dayName)}", color = c.soft, fontSize = 12.sp)
+    Text("Against NOAA's URMA estimate, ${"%,d".format(java.util.Locale.US, gaps.size)} hours since ${gaps[0].date.format(dayName)}", color = c.soft, fontSize = 12.sp)
     val rows = remember(gaps) { listOf("Calm nights, under 1 mph" to gaps.filter { it.night && it.wind < 1 }, "Windy nights, 5 mph or more" to gaps.filter { it.night && it.wind >= 5 }, "All nights, 9 PM to 7 AM" to gaps.filter { it.night }, "Afternoons, noon to 6 PM" to gaps.filter { it.afternoon })
-        .filter { it.second.size >= 20 }.map { (k, v) -> Triple(k, words(v.mean()), "${"%,d".format(v.size)} h") } }
+        .filter { it.second.size >= 20 }.map { (k, v) -> Triple(k, words(v.mean()), "${"%,d".format(java.util.Locale.US, v.size)} h") } }
     rows.forEach { (k, v, n) -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(k, color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(v, color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Text(n, color = c.soft, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(64.dp)) } }
     val dew = remember(gaps) { gaps.filter { !it.dew.isNaN() } }
     if (dew.size >= 20) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { val d = dew.map { it.dew }.average().toFloat()
         Text("Dew point, all hours", color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(if (abs(d) < 0.05f) "the same" else "${num(abs(d), 1)}\u00B0 ${if (d < 0) "lower" else "higher"}", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        Text("${"%,d".format(dew.size)} h", color = c.soft, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(64.dp)) }
+        Text("${"%,d".format(java.util.Locale.US, dew.size)} h", color = c.soft, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(64.dp)) }
     val months = remember(gaps) { areaMonths(gaps) }
     if (months.size >= 3) MonthGraph(months) else Text("For a month-by-month graph, fetch earlier hours below.", color = c.soft, fontSize = 12.sp)
+    if (gaps.size >= 240) { ByHour(gaps); Scatter(gaps) }
     gaps.minBy { it.gap }.takeIf { it.gap < 0 }?.let { Line("Coldest hour against it", "${num(-it.gap, 1)}\u00B0", it.date, go) }
     gaps.maxBy { it.gap }.takeIf { it.gap > 0 }?.let { Line("Warmest hour against it", "${num(it.gap, 1)}\u00B0", it.date, go) }
     Text("NOAA NWS NCEP URMA, from NOAA's files on Amazon or, if those cannot be read, processed by dynamical.org, CC BY 4.0", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))

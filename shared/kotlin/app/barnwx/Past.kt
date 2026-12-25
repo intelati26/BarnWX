@@ -28,19 +28,17 @@ class Past(val id: String, val name: String, val start: Long, val hi: FloatArray
     fun of(v: Value): FloatArray = when (v) {
         Value.HIGH -> hi; Value.LOW -> lo; Value.RAIN -> rain; Value.SNOW -> snow
         Value.MEAN -> make { a, b -> (a + b) / 2 }
-        Value.HEAT -> make { a, b -> max(0f, 65 - (a + b) / 2) }
-        Value.COOL -> make { a, b -> max(0f, (a + b) / 2 - 65) }
-        Value.GROW -> make { a, b -> (a.coerceIn(50f, 86f) + b.coerceIn(50f, 86f)) / 2 - 50 }
+        else -> make { a, b -> degrees(v, a, b) }
     }
     val firstYear by lazy { on[hi.indices.firstOrNull { !hi[it].isNaN() || !rain[it].isNaN() } ?: 0] / 10000 }
     val snows by lazy { snow.any { !it.isNaN() } }
 
     companion object {
-        /** The user's own days, those that are whole and whose real high and low are known. [newestFirst] as the app keeps them. */
-        fun mine(newestFirst: List<Day>): Past {
+        /** The user's own days, those that are over, are whole and have their real high and low. [newestFirst] as the app keeps them. */
+        fun mine(newestFirst: List<Day>, now: Long = System.currentTimeMillis() / 1000): Past {
             val a = newestFirst.last().date.toEpochDay(); val n = (newestFirst.first().date.toEpochDay() - a).toInt() + 1
             val p = Array(4) { FloatArray(n) { Float.NaN } }
-            for (d in newestFirst) { val i = (d.date.toEpochDay() - a).toInt(); if (!d.whole) continue; if (!d.highOpen) p[0][i] = d.tmax; if (!d.lowOpen) p[1][i] = d.tmin; p[2][i] = d.rain }
+            for (d in newestFirst) { val i = (d.date.toEpochDay() - a).toInt(); if (!d.whole || d.end > now) continue; if (!d.highOpen) p[0][i] = d.tmax; if (!d.lowOpen) p[1][i] = d.tmin; p[2][i] = d.rain }
             return Past("", "Your station", a, p[0], p[1], p[2], p[3])
         }
 
@@ -72,7 +70,7 @@ data class Ask(val value: Value, val way: Way, val above: Boolean, val limit: Fl
     fun counts(on: Int) = months.isEmpty() || on / 100 % 100 in months
     /** The year a day belongs to; a season that runs past New Year is named by its second year. */
     fun year(on: Int): Int { val m = on / 100 % 100; return on / 10000 + if (months.isEmpty() && cold && m >= 7 || winter && m == 12) 1 else 0 }
-    fun name(year: Int) = if (months.isEmpty() && cold || winter) "${year - 1}\u2013${"%02d".format(year % 100)}" else "$year"
+    fun name(year: Int) = if (months.isEmpty() && cold || winter) "${year - 1}\u2013${"%02d".format(java.util.Locale.US, year % 100)}" else "$year"
 }
 
 /** Every share of [v], which must be sorted, as numpy and pandas work it out. */

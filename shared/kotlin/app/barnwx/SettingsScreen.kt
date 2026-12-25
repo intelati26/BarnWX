@@ -68,7 +68,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         }
         Keys(db)
         if (Unused.list.isNotEmpty()) {
-            Text("Values not used", color = c.s2, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Text("New or unreadable values", color = c.s2, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Text("These arrived but could not be stored. Report one that BarnWX should know at github.com/intelati26/BarnWX.", color = c.soft, fontSize = 13.sp)
             Unused.list.forEach { Text("${it.text}, last on ${Daily.dayOf(it.t, zone).format(dayName)} at ${clockTime(it.t)}", color = c.ink, fontSize = 13.sp) }
         }
