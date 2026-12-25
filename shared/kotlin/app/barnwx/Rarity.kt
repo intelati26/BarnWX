@@ -18,8 +18,8 @@ object Rarity {
     /** 0 is not unusually dry, 5 the driest 2%. */
     fun level(share: Float) = if (share.isNaN()) 0 else limits.count { share <= it }
 
-    /** One value for the [days] up to each day, and its share: the percent of years with less, those with the same counting half. */
-    class Line(val value: FloatArray, val share: FloatArray, val days: Int)
+    /** One value for the [days] up to each day, and its share: the percent of years with less, those with the same counting half. [usual] is the 1991-2020 average of the same weeks at the long-term station. */
+    class Line(val value: FloatArray, val share: FloatArray, val usual: FloatArray, val days: Int) { fun off(i: Int) = value[i] - usual[i] }
     /** The place's own rain and temperature, and those of the long-term station by itself, day by day from [start] (a day number). [unknown]: no rain was known from anywhere. */
     class Run(val start: Long, val rain: Line, val temp: Line, val nearRain: Line, val nearTemp: Line, val unknown: BooleanArray, val years: Int) {
         val size get() = unknown.size
@@ -42,9 +42,11 @@ object Rarity {
         fun temp(own: Boolean) = FloatArray(n) { i -> val d = first + i; (if (own) middle(mine, d).takeIf { !it.isNaN() } else null) ?: middle(near, d) }
         val on = IntArray(n) { val d = LocalDate.ofEpochDay(first + it); slot(d.year * 10000 + d.monthValue * 100 + d.dayOfMonth, false) }
         fun lines(own: FloatArray, there: FloatArray, mean: Boolean): Pair<Line, Line> {
-            val past = rolling(there, days, mean); val by = Array(366) { ArrayList<Float>() }; for (i in 0 until n) if (!past[i].isNaN()) by[on[i]] += past[i]
+            val past = rolling(there, days, mean); val by = Array(366) { ArrayList<Float>() }; val sum = DoubleArray(366); val count = IntArray(366)
+            for (i in 0 until n) if (!past[i].isNaN()) { val k = on[i]; by[k] += past[i]; if (LocalDate.ofEpochDay(first + i).year in 1991..2020) { sum[k] += past[i].toDouble(); count[k]++ } }
+            val usual = FloatArray(366) { k -> var s = 0.0; var m = 0; for (j in -7..7) { val q = (k + j + 366) % 366; s += sum[q]; m += count[q] }; if (m < 20 * 15) Float.NaN else (s / m).toFloat() }
             val pool = Array(366) { k -> (-7..7).flatMap { by[(k + it + 366) % 366] }.toFloatArray().also { it.sort() } }
-            fun line(v: FloatArray) = Line(v, FloatArray(n) { i -> val p = pool[on[i]]; if (v[i].isNaN() || p.size < 20 * 15) Float.NaN else (front(p) { it < v[i] } + front(p) { it <= v[i] }) * 50f / p.size }, days)
+            fun line(v: FloatArray) = Line(v, FloatArray(n) { i -> val p = pool[on[i]]; if (v[i].isNaN() || p.size < 20 * 15) Float.NaN else (front(p) { it < v[i] } + front(p) { it <= v[i] }) * 50f / p.size }, FloatArray(n) { usual[on[it]] }, days)
             return line(rolling(own, days, mean)) to line(past) }
         val fell = rain(true); val (r, nr) = lines(fell, rain(false), false); val (t, nt) = lines(temp(true), temp(false), true)
         return Run(first, r, t, nr, nt, BooleanArray(n) { fell[it].isNaN() }, n / 365)

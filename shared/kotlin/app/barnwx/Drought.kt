@@ -166,15 +166,16 @@ fun DroughtPage(h: Home) {
             else if (run == null) Small("The record of the nearest long-term station is too short to say what is usual.")
             else {
                 val i = run.size - 1
-                Status("${num(run.rain.value[i], 2)} in of rain", Rarity.level(run.rain.share[i]), rank(run.rain.share[i], "Drier", "Wetter"))
-                Status("${num(run.temp.value[i], 1)}\u00B0 mean temperature", -1, rank(run.temp.share[i], "Cooler", "Warmer"))
+                Status("${num(run.rain.value[i], 2)} in of rain", Rarity.level(run.rain.share[i]), (run.rain.off(i).let { o -> if (o.isNaN()) "" else if (kotlin.math.abs(o) < 0.05f) "Normal. " else "${num(kotlin.math.abs(o), 1)} in ${if (o < 0) "below" else "above"} normal. " }) + rank(run.rain.share[i], "Drier", "Wetter"))
+                Status("Mean ${num(run.temp.value[i], 1)}\u00B0. " + rank(run.temp.share[i], "Cooler", "Warmer"), -1, run.temp.off(i).let { if (it.isNaN()) "Temperature" else if (off(it, 1) == "0.0") "Normal temperature" else "${off(it, 1)}\u00B0F ${if (it > 0) "warmer" else "cooler"} than normal" })
                 if (run.rain.share[i] <= 20 && run.temp.share[i] >= 80) Text("Dry and hot together: the ground loses water faster than the rain alone tells.", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 Ranks(run)
-                Cells("Ending ${run.date(i).format(justDay)}", "Rain", "Rain rank", "Heat rank", head = true)
+                Cells("Ending ${run.date(i).format(justDay)}", "Rain", "Rank", "Temp", "Rank", head = true)
                 fun share(v: Float) = if (v.isNaN()) "-" else "${num(v, 0)}%"
-                runs.forEach { x -> val k = x.size - 1; Cells("${(x.rain.days) / 7} weeks", "${num(x.rain.value[k], 1)} in", share(x.rain.share[k]), share(x.temp.share[k])) }
-                Cells("6 weeks at the long-term station", "${num(run.nearRain.value[i], 1)} in", share(run.nearRain.share[i]), share(run.nearTemp.share[i]))
-                Small("Rank: the share of years since 1961 with less rain, or cooler, in the same weeks at ${near.name}; 50% is the middle. Six weeks shows a dry spell early; the longer ones are closer to what the Drought Monitor calls drought. Your station's readings, then radar rain, then that station's. If the last line is far from your own, the difference may be the place or a sensor, not the weather.")
+                fun apart(v: Float) = if (v.isNaN()) "-" else "${off(v, 1)}\u00B0"
+                runs.forEach { x -> val k = x.size - 1; Cells("${(x.rain.days) / 7} weeks", "${num(x.rain.value[k], 1)} in", share(x.rain.share[k]), apart(x.temp.off(k)), share(x.temp.share[k])) }
+                Cells("6 weeks at the long-term station", "${num(run.nearRain.value[i], 1)} in", share(run.nearRain.share[i]), apart(run.nearTemp.off(i)), share(run.nearTemp.share[i]))
+                Small("Temp: degrees F from normal, the 1991\u20132020 average of the same weeks at ${near.name}. Rank: the share of years since 1961 with less rain, or cooler, in the same weeks there; 50% is the middle. Six weeks shows a dry spell early; the longer ones are closer to what the Drought Monitor calls drought. Your station's readings, then radar rain, then that station's. If the last line is far from your own, the difference may be the place or a sensor, not the weather.")
                 val none = (maxOf(0, i - Drought.BACK + 1)..i).count { run.unknown[it] }; if (none > 0) Small("No rain is known for $none of the last ${Drought.BACK} days; they are left out, so the total may be short.")
                 val gone = remember(mine, radar) { Drought.missing(mine) }
                 if (gone.isNotEmpty()) { Small("Your gauge has no whole day of rain for ${gone.size} of the last ${Drought.BACK} days. NOAA's radar rain, corrected by gauges, can stand in: about ${num(gone.size * 4.5f, 0)} MB, better on Wi-Fi. Keep this page open."); act("Get radar rain for ${gone.size} days") { Drought.fill(h.db, gone) } }
@@ -198,7 +199,7 @@ private fun Status(what: String, level: Int, name: String = dmWords[level]) {
 @Composable
 private fun Ranks(run: Rarity.Run) {
     val c = look(); val at = remember(run) { mutableStateOf<Int?>(null) }; val n = minOf(YEAR, run.size); val a = run.size - n; val i = a + (at.value ?: (n - 1))
-    Marks { Tag(c.s1, "Rain", "${num(run.rain.share[i], 0)}%"); Tag(c.s2, "Temperature", "${num(run.temp.share[i], 0)}%"); Text("six weeks to ${run.date(i).format(dayYear)}", color = c.soft, fontSize = 12.sp) }
+    Marks { Tag(c.s1, "Rain", "${num(run.rain.share[i], 0)}%"); Tag(c.s2, "Temperature", "${num(run.temp.share[i], 0)}%" + if (run.temp.off(i).isNaN()) "" else ", ${off(run.temp.off(i), 1)}\u00B0"); Text("six weeks to ${run.date(i).format(dayYear)}", color = c.soft, fontSize = 12.sp) }
     Frame(n, listOf(0f, 100f), (0 until n).filter { run.date(a + it).dayOfMonth == 1 }.map { it to run.date(a + it).format(DateTimeFormatter.ofPattern("MMM")) }, at, "%", true, 190) { x, y, _ ->
         drawLine(c.soft, Offset(x(0), y(50f)), Offset(x(n - 1), y(50f)), 1.dp.toPx())
         curve(run.temp.share.copyOfRange(a, a + n), c.s2, 2f, x, y); curve(run.rain.share.copyOfRange(a, a + n), c.s1, 2f, x, y)
