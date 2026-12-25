@@ -7,6 +7,8 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out.
 - **Release 1.5**: a card for each calendar day, with that day's graphs one tap away.
 - **Safe data**: one signing key, updates that keep stored readings, backup and import (readings and settings, no keys).
 - **One-screen front** with small graphs, and a **month calendar** with summary.
+- **Desktop version**: the same screens in a window.
+- **Records**: station records, counted days and streaks, dry and wet spells.
 - **Theme**: follow phone, light gray, dark, OLED black.
 
 ## Next
@@ -34,6 +36,8 @@ On first start, pick where "home" comes from. Panels and cards show only the sen
 - Picking by location sends only a position rounded to 0.1 degree, or let the user type a station code.
 
 ## Later
+- Degree days, wind rose, monthly normals and a climograph (from StationComparisonScripts).
+- Desktop: hover to read the graphs, scroll bars, an installable package.
 - Vapor pressure or mixing ratio beside humidity.
 - A rolling 24-hour change card, ranked against the stored record.
 - Dusk and overnight temperature, humidity and dew point.

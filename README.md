@@ -1,20 +1,26 @@
 # BarnWX
 
-A native Android app for an Ambient Weather station: stored readings first, never wait on the network. Kotlin, Jetpack Compose, plain SQLite.
-It covers the past up to now, not forecasts. Plans are in `IDEAS.md`. Times are shown in the phone's time zone.
+An Android app, with a desktop version, for an Ambient Weather station: stored readings first, never wait on the network. Kotlin, Jetpack Compose, plain SQLite.
+It covers the past up to now, not forecasts. Plans are in `IDEAS.md`. Times are shown in the device's time zone.
 
 - **Now**: one screen with the temperature, its 24-hour line and a small graph per sensor; tap one for the full graph.
 - **Graphs**: every sensor's 24-hour panel. Tap or drag across any panel to read every panel at that time.
-- **Days**: a month calendar (high and low, temperature line, hourly rain, strikes, month summary), a summary per month, or a list of day cards; tap a day for its panels.
+- **Days**: a month calendar (high and low, temperature line, hourly rain, strikes, month summary), a summary per month, a list of day cards, or **Records**: station records, days past a temperature you choose and the longest runs of them, dry and wet spells, and this date in each year. Tap a day for its panels.
 - There is no live update yet: the data ends where the packaged database ends, and the tile says how old it is.
 
-- **Settings**: theme (follow phone, light gray, dark, OLED black), and backup: share, save or import every reading and setting as an `.xz` file (7-Zip opens it).
+- **Settings**: theme (follow the device, light gray, dark, OLED black), and backup: share, save or import every reading and setting as an `.xz` file (7-Zip opens it).
 - Updates keep stored readings and only add what is new.
 
 ## Build
 
 1. `python3 tools/prep_db.py SOURCE.db` (SQLite, table `obs(dateutc, record)` holding the raw Ambient JSON) builds `app/src/main/assets/seed.db` (ignored by git). It copies only sensor readings, never the record's passkey, device id or location.
 2. `./gradlew assembleDebug assembleRelease` (Gradle 9.8.2, AGP 9.4.1). The release build is optimized; it is about twice as fast to open.
+
+### Desktop
+
+`./gradlew :desktop:run` opens the same app in a window (Escape goes back). It keeps its own database in `~/.local/share/barnwx/` (`BARNWX_HOME` changes that), seeded from the same `seed.db`; after `prep_db.py` runs again, the next start adds what is new. With no `seed.db` it starts empty and can import a backup from the phone. `BARNWX_SEED` points at another seed, `BARNWX_BENCH=1` prints timings.
+
+The code is in three parts: `shared/` (screens, daily maths, storage; no Android), `app/` and `desktop/` (each supplies its database, file windows and back key in `Platform.kt`).
 
 Signing: an update installs over the app only if it is signed with the same key. Put yours in `~/.barnwx/signing.properties` (or point `BARNWX_SIGNING` at it) with `storeFile`, `keyAlias`, `storePassword` and `keyPassword`, and keep a copy somewhere else. Without it the computer's debug key is used.
 

@@ -27,7 +27,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
 
-/** The phone's time zone, read on each use so a change applies without restarting. */
+/** The device's time zone, read on each use so a change applies without restarting. */
 val zone: ZoneId get() = ZoneId.systemDefault()
 private val hour = DateTimeFormatter.ofPattern("h a")
 private fun hourName(t: Long) = Instant.ofEpochSecond(t).atZone(zone).format(hour)
@@ -42,8 +42,8 @@ private val darkLook = Look(Color.Black, Color(0xFF191919), Color(0xFFEFEFEF), C
 // OLED: every surface truly black, so those pixels are off; cards are told apart by their outline
 private val oledLook = Look(Color.Black, Color.Black, Color(0xFFD6D6D6), Color(0xFF8E8E8E), Color(0xFF2A2A2A), Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFF44484B))
 
-/** The theme setting and its choices; "auto" follows the phone. */
-val themes = listOf("auto" to "Follow phone", "light" to "Light gray", "dark" to "Dark", "oled" to "OLED black")
+/** The theme setting and its choices; "auto" follows the device. */
+val themes = listOf("auto" to followName, "light" to "Light gray", "dark" to "Dark", "oled" to "OLED black")
 var themeChoice by mutableStateOf("auto")
 @Composable fun isDark(): Boolean = themeChoice == "dark" || themeChoice == "oled" || (themeChoice == "auto" && isSystemInDarkTheme())
 @Composable fun look(): Look = when { !isDark() -> lightLook; themeChoice == "oled" -> oledLook; else -> darkLook }

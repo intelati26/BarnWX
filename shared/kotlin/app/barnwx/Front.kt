@@ -34,9 +34,11 @@ fun Front(h: Home, open: (String) -> Unit) {
     val c = look(); val r = h.now
     val temp = r.last(Field.TEMP); val feels = r.feels10.lastOrNull { !it.isNaN() } ?: Float.NaN
     val age by produceState(0L, h.last) { while (true) { value = (System.currentTimeMillis() / 1000 - h.last).coerceAtLeast(0) / 60; delay(30_000) } }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val wide = maxWidth > 700.dp
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Text("${num(temp, 1)}\u00B0", color = c.ink, fontSize = 72.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Stat(if (temp >= 80f) "Heat index" else if (feels != temp) "Wind chill" else "Feels like", "${num(feels, 1)}\u00B0")
             Stat("Dew point", "${num(r.last(Field.DEW), 1)}\u00B0")
             Stat("From yesterday", h.dayAgo?.let { val x = temp - it; "${if (x >= 0) "\u2191" else "\u2193"} ${num(abs(x), 1)}\u00B0" } ?: "-")
@@ -46,7 +48,7 @@ fun Front(h: Home, open: (String) -> Unit) {
         Text((today?.let { "Today ${num(it.lo, 0)}\u00B0 to ${num(it.hi, 0)}\u00B0 \u00B7 " } ?: "") + "read $ago", color = c.soft, fontSize = 12.sp,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
         Card(Modifier.clickable { open("Temperature") }) {
-            Spark(r, listOf(r[Field.DEW] to c.s3, r[Field.TEMP] to c.s1), 5f, Modifier.fillMaxWidth().height(96.dp))
+            Spark(r, listOf(r[Field.DEW] to c.s3, r[Field.TEMP] to c.s1), 5f, Modifier.fillMaxWidth().height(if (wide) 150.dp else 96.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("24 hours", color = c.soft, fontSize = 11.sp)
                 Text("temperature and dew point", color = c.soft, fontSize = 11.sp)
@@ -77,13 +79,14 @@ fun Front(h: Home, open: (String) -> Unit) {
                         Text(s.name, color = c.soft, fontSize = 12.sp)
                         Text(s.value, color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                         Text(s.note, color = c.soft, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spark(r, listOf(s.data to c.s1), s.least, Modifier.fillMaxWidth().padding(top = 4.dp).height(26.dp))
+                        Spark(r, listOf(s.data to c.s1), s.least, Modifier.fillMaxWidth().padding(top = 4.dp).height(if (wide) 34.dp else 26.dp))
                     }
                 }
             }
         }
         val low = listOf("outdoor" to Field.BOUT, "indoor" to Field.BIN, "porch" to Field.B1, "PM2.5" to Field.B25, "CO\u2082" to Field.BCO2).filter { r.last(it.second) < 1f }
         if (low.isNotEmpty()) Text("Low battery: ${low.joinToString { it.first }}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+    }
     }
 }
 

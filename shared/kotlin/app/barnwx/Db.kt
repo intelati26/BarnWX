@@ -1,10 +1,5 @@
 package app.barnwx
 
-import android.content.Context
-import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
-import android.os.SystemClock
-import android.util.Log
 
 /** Every stored sensor column with the scale prep_db.py used (stored whole number / scale = value). Units: F, %, mph, degrees, hPa, in, W/m2, mi, ug/m3, ppm. */
 enum class Field(val col: String, val scale: Float) {
@@ -61,41 +56,40 @@ class Day(
     val date: java.time.LocalDate get() = java.time.LocalDate.of(day / 10000, day / 100 % 100, day % 100)
 }
 
-/** The stored readings (see Store), with every query timed into logcat (tag BENCH). */
-class Db(context: Context) {
-    val sql: SQLiteDatabase
-    private val db: SQLiteDatabase
+/** The stored readings (see Store), with every query timed into the log (tag BENCH). */
+class Db(place: Place) {
+    val sql: Sql
 
     init {
-        val t0 = SystemClock.elapsedRealtime()
-        sql = Store.open(context)
-        db = sql
-        Log.i("BENCH", "database ready: ${SystemClock.elapsedRealtime() - t0} ms")
+        val t0 = System.nanoTime()
+        sql = Store.open(place)
+        logBench("database ready: ${(System.nanoTime() - t0) / 1_000_000} ms")
     }
 
-    fun count(): Long = db.rawQuery("SELECT COUNT(*) FROM obs", null).use { it.moveToFirst(); it.getLong(0) }
+    fun count(): Long = sql.query("SELECT COUNT(*) FROM obs") { it.next(); it.getLong(0) }
 
     private inline fun <T> timed(what: String, block: () -> T): T {
-        val t0 = SystemClock.elapsedRealtimeNanos()
+        val t0 = System.nanoTime()
         val r = block()
-        Log.i("BENCH", "$what: ${(SystemClock.elapsedRealtimeNanos() - t0) / 1000} us")
+        logBench("$what: ${(System.nanoTime() - t0) / 1000} us")
         return r
     }
 
     fun lastTime(): Long? = timed("last reading time") {
-        db.rawQuery("SELECT MAX(t) FROM obs", null).use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
+        sql.query("SELECT MAX(t) FROM obs") { if (it.next() && !it.isNull(0)) it.getLong(0) else null }
     }
 
     /** Readings in [from, to); only [fields] are read, the rest stay NaN. */
     fun readings(from: Long, to: Long, label: String, fields: List<Field> = Field.entries): Readings = timed(label) {
-        db.rawQuery("SELECT t,${fields.joinToString(",") { it.col }} FROM obs WHERE t >= ? AND t < ? ORDER BY t", arrayOf(from.toString(), to.toString())).use { c ->
+        sql.query("SELECT t,${fields.joinToString(",") { it.col }} FROM obs WHERE t >= ? AND t < ? ORDER BY t", from, to) { c ->
             val n = c.count
             val empty = FloatArray(n) { Float.NaN }
             val v = Array(Field.entries.size) { empty }
             fields.forEach { v[it.ordinal] = FloatArray(n) }
             val t = LongArray(n)
-            while (c.moveToNext()) {
-                val i = c.position
+            var i = -1
+            while (c.next()) {
+                i++
                 t[i] = c.getLong(0)
                 fields.forEachIndexed { k, f -> v[f.ordinal][i] = if (c.isNull(k + 1)) Float.NaN else c.getInt(k + 1) / f.scale }
             }
@@ -105,16 +99,17 @@ class Db(context: Context) {
 
     /** Temperature at the reading nearest [t], within 10 minutes. */
     fun tempNear(t: Long): Float? = timed("temperature 24 h earlier") {
-        db.rawQuery("SELECT temp FROM obs WHERE t BETWEEN ? AND ? AND temp IS NOT NULL ORDER BY ABS(t - ?) LIMIT 1", arrayOf("${t - 600}", "${t + 600}", "$t"))
-            .use { if (it.moveToFirst()) it.getInt(0) / Field.TEMP.scale else null }
+        sql.query("SELECT temp FROM obs WHERE t BETWEEN ? AND ? AND temp IS NOT NULL ORDER BY ABS(t - ?) LIMIT 1", t - 600, t + 600, t) {
+            if (it.next()) it.getInt(0) / Field.TEMP.scale else null
+        }
     }
 
     fun days(): List<Day> = timed("daily table, newest first") {
         val out = ArrayList<Day>(800)
-        db.rawQuery("SELECT day,start_t,end_t,n,tmin,tmin_t,tmax,tmax_t,tmean,dmin,dmax,rhmin,rhmax,vp,gust,gust_t,wmean,wdir,pmin,pmax,dp3,dp3_t,rain,wet,solar,uv,strikes,near,d24,d24_t " +
-            "FROM daily ORDER BY day DESC", null).use { c ->
-            fun Cursor.f(i: Int) = if (isNull(i)) Float.NaN else getFloat(i)
-            while (c.moveToNext()) out += Day(
+        sql.query("SELECT day,start_t,end_t,n,tmin,tmin_t,tmax,tmax_t,tmean,dmin,dmax,rhmin,rhmax,vp,gust,gust_t,wmean,wdir,pmin,pmax,dp3,dp3_t,rain,wet,solar,uv,strikes,near,d24,d24_t " +
+            "FROM daily ORDER BY day DESC") { c ->
+            fun Rows.f(i: Int) = if (isNull(i)) Float.NaN else getFloat(i)
+            while (c.next()) out += Day(
                 c.getInt(0), c.getLong(1), c.getLong(2), c.getInt(3), c.f(4), c.getLong(5), c.f(6), c.getLong(7), c.f(8), c.f(9), c.f(10), c.f(11), c.f(12), c.f(13),
                 c.f(14), c.getLong(15), c.f(16), c.f(17), c.f(18), c.f(19), c.f(20), c.getLong(21), c.f(22), c.getInt(23), c.f(24), c.f(25), c.f(26), c.f(27), c.f(28), c.getLong(29))
         }

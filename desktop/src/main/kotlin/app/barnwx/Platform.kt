@@ -1,0 +1,89 @@
+package app.barnwx
+
+import androidx.compose.runtime.*
+import java.awt.FileDialog
+import java.awt.Frame
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.sql.Connection
+import java.sql.DriverManager
+import java.sql.ResultSet
+
+const val deviceName = "computer"
+const val followName = "Follow system"
+private val verbose = System.getenv("BARNWX_BENCH") != null
+fun logBench(s: String) { if (verbose) println("BENCH $s") }
+
+/** What Escape does: the newest handler on screen wins, as with the back button on a phone. */
+private val backs = ArrayList<State<() -> Unit>>()
+fun goBack(): Boolean = backs.lastOrNull()?.let { it.value(); true } ?: false
+
+@Composable
+fun Back(go: () -> Unit) {
+    val now = rememberUpdatedState(go)
+    DisposableEffect(Unit) { backs += now; onDispose { backs -= now } }
+}
+
+@Composable
+fun rememberFiles(onSave: (() -> OutputStream) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
+    fun ask(title: String, mode: Int, name: String?): File? {
+        val d = FileDialog(null as Frame?, title, mode).apply { file = name; isVisible = true }
+        return d.file?.let { File(d.directory, it) }
+    }
+    return Files(null,
+        { name -> ask("Save backup", FileDialog.SAVE, name)?.let { f -> onSave { f.outputStream() } } },
+        { ask("Import a backup", FileDialog.LOAD, null)?.let { f -> onOpen { f.inputStream() } } })
+}
+
+/** The database in the user's data folder (or BARNWX_HOME), seeded from the file prep_db.py makes; run that again and the next start adds what is new. */
+class ComputerPlace : Place {
+    private val home = System.getProperty("user.home")
+    private val dir = File(System.getenv("BARNWX_HOME") ?: when {
+        "Mac" in System.getProperty("os.name") -> "$home/Library/Application Support/BarnWX"
+        "Windows" in System.getProperty("os.name") -> "${System.getenv("APPDATA") ?: home}/BarnWX"
+        else -> "${System.getenv("XDG_DATA_HOME")?.ifEmpty { null } ?: "$home/.local/share"}/barnwx"
+    }).apply { mkdirs() }
+    private val from = (System.getenv("BARNWX_SEED") ?: System.getProperty("barnwx.seed"))?.let(::File)?.takeIf { it.isFile }
+    override val db = File(dir, "barnwx.db")
+    override val scratch = File(dir, "seed.tmp.db")
+    override val stamp = from?.lastModified()?.toString()
+    override fun seed(to: File) { from!!.copyTo(to, overwrite = true) }
+    override fun connect(f: File): Sql = ComputerSql(DriverManager.getConnection("jdbc:sqlite:${f.path}"))
+}
+
+/** One connection, one user at a time. */
+private class ComputerSql(private val c: Connection) : Sql {
+    private class ComputerRows(private val r: ResultSet, private val counted: () -> Int) : Rows {
+        override val count by lazy { counted() }
+        override fun next() = r.next()
+        override fun isNull(i: Int) = r.getObject(i + 1) == null
+        override fun getLong(i: Int) = r.getLong(i + 1)
+        override fun getInt(i: Int) = r.getInt(i + 1)
+        override fun getFloat(i: Int) = r.getFloat(i + 1)
+        override fun getString(i: Int): String = r.getString(i + 1)
+    }
+    private fun <T> rows(sql: String, args: Array<out Any?>, read: (ResultSet) -> T): T =
+        c.prepareStatement(sql).use { st -> args.forEachIndexed { i, a -> st.setObject(i + 1, a) }; st.executeQuery().use(read) }
+
+    @Synchronized
+    override fun <T> query(sql: String, vararg args: Any, read: (Rows) -> T): T =
+        rows(sql, args) { r -> read(ComputerRows(r) { rows("SELECT COUNT(*) FROM ($sql)", args) { it.next(); it.getInt(1) } }) }
+
+    @Synchronized
+    override fun exec(sql: String, vararg args: Any?) { c.prepareStatement(sql).use { st -> args.forEachIndexed { i, a -> st.setObject(i + 1, a) }; st.execute() } }
+
+    override fun insert(sql: String) = object : Insert {
+        val st = c.prepareStatement(sql)
+        override fun clear() = st.clearParameters()
+        override fun bind(i: Int, v: Long) = st.setLong(i, v)
+        override fun run() = st.executeUpdate() > 0
+        override fun close() = st.close()
+    }
+
+    @Synchronized
+    override fun <T> transaction(block: () -> T): T {
+        c.autoCommit = false
+        try { return block().also { c.commit() } } catch (e: Throwable) { c.rollback(); throw e } finally { c.autoCommit = true }
+    }
+}

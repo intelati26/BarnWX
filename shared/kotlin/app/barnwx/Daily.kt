@@ -1,14 +1,12 @@
 package app.barnwx
 
-import android.content.ContentValues
-import android.database.sqlite.SQLiteDatabase
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.*
 
 /**
- * The daily table worked out on the phone, for days that gain readings from an update or an import.
+ * The daily table worked out in the app, for days that gain readings from an update or an import.
  * The same arithmetic as tools/prep_db.py, which builds it on the computer: change one, change the other.
  */
 object Daily {
@@ -19,7 +17,7 @@ object Daily {
     private fun key(d: LocalDate) = d.year * 10000 + d.monthValue * 100 + d.dayOfMonth
 
     /** Rows for [days], sorted. Call inside a transaction. */
-    fun rebuild(db: SQLiteDatabase, days: List<LocalDate>, zone: ZoneId) {
+    fun rebuild(db: Sql, days: List<LocalDate>, zone: ZoneId) {
         var i = 0
         while (i < days.size) {                        // one query per run of nearby days, at most 60 at a time
             var j = i
@@ -35,14 +33,15 @@ object Daily {
         operator fun get(f: Field, i: Int): Double = raw(f, i) / f.scale.toDouble()
     }
 
-    private fun load(db: SQLiteDatabase, from: Long, to: Long): Raw =
-        db.rawQuery("SELECT t,${USED.joinToString(",") { it.col }} FROM obs WHERE t >= ? AND t < ? ORDER BY t", arrayOf("$from", "$to")).use { c ->
+    private fun load(db: Sql, from: Long, to: Long): Raw =
+        db.query("SELECT t,${USED.joinToString(",") { it.col }} FROM obs WHERE t >= ? AND t < ? ORDER BY t", from, to) { c ->
             val n = c.count
             val v = arrayOfNulls<IntArray>(Field.entries.size)
             USED.forEach { v[it.ordinal] = IntArray(n) }
             val t = LongArray(n)
-            while (c.moveToNext()) {
-                val i = c.position
+            var i = -1
+            while (c.next()) {
+                i++
                 t[i] = c.getLong(0)
                 USED.forEachIndexed { k, f -> v[f.ordinal]!![i] = if (c.isNull(k + 1)) Int.MIN_VALUE else c.getInt(k + 1) }
             }
@@ -50,11 +49,10 @@ object Daily {
         }
 
     /** The counter's last value before [t], for the first increase of the window. */
-    private fun before(db: SQLiteDatabase, f: Field, t: Long): Double? =
-        db.rawQuery("SELECT ${f.col} FROM obs WHERE t < ? AND ${f.col} IS NOT NULL ORDER BY t DESC LIMIT 1", arrayOf("$t"))
-            .use { if (it.moveToFirst()) it.getInt(0) / f.scale.toDouble() else null }
+    private fun before(db: Sql, f: Field, t: Long): Double? =
+        db.query("SELECT ${f.col} FROM obs WHERE t < ? AND ${f.col} IS NOT NULL ORDER BY t DESC LIMIT 1", t) { if (it.next()) it.getInt(0) / f.scale.toDouble() else null }
 
-    private fun run(db: SQLiteDatabase, days: List<LocalDate>, zone: ZoneId) {
+    private fun run(db: Sql, days: List<LocalDate>, zone: ZoneId) {
         val from = midnight(days.first(), zone); val to = midnight(days.last().plusDays(1), zone)
         val r = load(db, from - 90000, to)             // a day and an hour earlier, for the 3 h and 24 h changes
         fun index(t: Long) = r.t.binarySearch(t).let { if (it >= 0) it else -it - 1 }
@@ -67,7 +65,7 @@ object Daily {
             val a = index(start); val b = index(end)
             fun rows(f: Field) = (a until b).filter { r.has(f, it) }
             val temps = rows(Field.TEMP)
-            if (temps.isEmpty()) { db.delete("daily", "day = ?", arrayOf("${key(day)}")); continue }
+            if (temps.isEmpty()) { db.exec("DELETE FROM daily WHERE day = ?", key(day)); continue }
 
             var rain = 0.0; var strikes = 0.0; var near: Double? = null; var wet = 0L; var spell = 0L; var lastWet: Long? = null; var lightning = false
             var prevRain = before(db, Field.RDAY, start); var prevStrike = before(db, Field.LDAY, start)
@@ -118,16 +116,15 @@ object Daily {
             val gust = first(rows(Field.GUST), Field.GUST, 1)
             val d3 = change(presAt, Field.PRES, 10800); val d24 = change(tempAt, Field.TEMP, 86400)
 
-            db.insertWithOnConflict("daily", null, ContentValues().apply {
-                put("day", key(day)); put("start_t", start); put("end_t", end); put("n", temps.size)
-                put("tmin", r[Field.TEMP, lo]); put("tmin_t", r.t[lo]); put("tmax", r[Field.TEMP, hi]); put("tmax_t", r.t[hi]); put("tmean", mean(Field.TEMP))
-                put("dmin", low(Field.DEW)); put("dmax", high(Field.DEW)); put("rhmin", low(Field.RH)); put("rhmax", high(Field.RH)); put("vp", vapor)
-                put("gust", gust?.let { r[Field.GUST, it] }); put("gust_t", gust?.let { r.t[it] }); put("wmean", mean(Field.WIND))
-                put("wdir", if (blown) (Math.toDegrees(atan2(x, y)) + 360) % 360 else null)
-                put("pmin", low(Field.PRES)); put("pmax", high(Field.PRES)); put("dp3", d3.first); put("dp3_t", d3.second)
-                put("rain", Math.round(rain * 100) / 100.0); put("wet", wet); put("solar", high(Field.SOLAR)); put("uv", high(Field.UV))
-                put("strikes", if (lightning) strikes.toInt() else null); put("near", near); put("d24", d24.first); put("d24_t", d24.second)
-            }, SQLiteDatabase.CONFLICT_REPLACE)
+            db.put("daily", "REPLACE",
+                "day" to key(day), "start_t" to start, "end_t" to end, "n" to temps.size,
+                "tmin" to r[Field.TEMP, lo], "tmin_t" to r.t[lo], "tmax" to r[Field.TEMP, hi], "tmax_t" to r.t[hi], "tmean" to mean(Field.TEMP),
+                "dmin" to low(Field.DEW), "dmax" to high(Field.DEW), "rhmin" to low(Field.RH), "rhmax" to high(Field.RH), "vp" to vapor,
+                "gust" to (gust?.let { r[Field.GUST, it] }), "gust_t" to (gust?.let { r.t[it] }), "wmean" to mean(Field.WIND),
+                "wdir" to (if (blown) (Math.toDegrees(atan2(x, y)) + 360) % 360 else null),
+                "pmin" to low(Field.PRES), "pmax" to high(Field.PRES), "dp3" to d3.first, "dp3_t" to d3.second,
+                "rain" to (Math.round(rain * 100) / 100.0), "wet" to wet, "solar" to high(Field.SOLAR), "uv" to high(Field.UV),
+                "strikes" to (if (lightning) strikes.toInt() else null), "near" to near, "d24" to d24.first, "d24_t" to d24.second)
         }
     }
 }

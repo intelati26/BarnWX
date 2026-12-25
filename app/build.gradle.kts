@@ -35,6 +35,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    sourceSets["main"].kotlin.srcDir("../shared/kotlin")          // the screens and the maths, also compiled by :desktop
     androidResources { noCompress += "db" }
 }
 
