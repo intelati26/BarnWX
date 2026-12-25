@@ -250,7 +250,7 @@ fun TodayCard(db: Sql, here: Readings) {
     if (!Today.on) {
         Card(Modifier.clickable { Today.turn(db, true) }) {
             Text("Show today's forecast, alerts, radar and HeatRisk", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text("High, low and chance of rain or snow, cold and heat alerts, rain within 60 miles and HeatRisk. Downloads about 1.5 MB every 10 minutes while this page is open. The forecast and alerts need your forecast square and weather zone, found once at weather.gov from your location rounded to about 7 miles; nothing else gets it. The home screen widget shows the forecast too.", color = c.soft, fontSize = 12.sp)
+            Text("High, low and chance of rain, snow and lightning, cold and heat alerts, rain within 60 miles and HeatRisk. Downloads about 1.5 MB every 10 minutes while this page is open. The forecast and alerts need your forecast square and weather zone, found once at weather.gov from your location rounded to about 7 miles; nothing else gets it. The home screen widget shows the forecast too.", color = c.soft, fontSize = 12.sp)
         }
         return
     }
@@ -268,7 +268,8 @@ fun TodayCard(db: Sql, here: Readings) {
             Column(Modifier.weight(1f)) {
                 val two = Forecast.next(now)
                 if (two.isNotEmpty()) { val start = Daily.dayOf(now, zone).atStartOfDay(zone).toEpochSecond(); val v = here[Field.TEMP]; val seen = here.t.indices.filter { here.t[it] >= start && !v[it].isNaN() }.maxOfOrNull { v[it] } ?: Float.NaN
-                    Text(Forecast.temps(two, now, seen), color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium); Text(Forecast.chance(two, now) ?: "", color = c.ink, fontSize = 14.sp) }
+                    Text(Forecast.temps(two, now, seen), color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium); Text(Forecast.chance(two, now) ?: "", color = c.ink, fontSize = 14.sp)
+                    Forecast.lightning(two, now)?.let { Text(it, color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium) } }
                 if (risk != null) Text("HeatRisk today: ${heatWords[risk]}, $risk of 4", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(if (r == null) (if (Today.busy) "Fetching the radar" else "Radar") else if (r.here < 0) "No radar sees this spot" else if (r.here >= RainSquare.WET) "Rain or snow here, ${num(r.here, 2)} in/h" else if (near == null) "No rain or snow within 60 miles" else "Nearest rain or snow ${num(near.first, 0)} mi ${compass(near.second)}",
                     color = c.ink, fontSize = 14.sp)

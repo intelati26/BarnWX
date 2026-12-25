@@ -53,7 +53,8 @@ class Widget : AppWidgetProvider() {
                 val now = System.currentTimeMillis() / 1000; val two = if (Today.wanted(db.sql)) { Forecast.load(db.sql); Forecast.next(now) } else emptyList()
                 if (two.isNotEmpty()) {
                     val seen = db.sql.query("SELECT MAX(temp) FROM obs WHERE t >= ?", Daily.dayOf(now, zone).atStartOfDay(zone).toEpochSecond()) { if (it.next() && !it.isNull(0)) it.getInt(0) / Field.TEMP.scale else Float.NaN }
-                    more = listOfNotNull(Forecast.temps(two, now, seen, true), Forecast.chance(two, now, true)).joinToString("  ")
+                    val bolt = Forecast.lightning(two, now, true); val temps = Forecast.temps(two, now, seen, true)
+                    more = listOfNotNull(if (bolt == null) temps else temps.replace("High", "H").replace("Low", "L"), Forecast.chance(two, now, true), bolt).joinToString("  ")          // with lightning it needs the room
                 }
                 val low = more.isNotEmpty() && tall in 1..84; val wet = rain > 0f
                 v.setViewVisibility(R.id.w_feels, if (low && wet) View.GONE else View.VISIBLE); v.setViewVisibility(R.id.w_rain, if (low && !wet) View.GONE else View.VISIBLE)
