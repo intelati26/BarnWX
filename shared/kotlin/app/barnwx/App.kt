@@ -62,7 +62,7 @@ fun rained(days: List<Day>): Float = days.filter { !it.rain.isNaN() }.let { d ->
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -147,13 +147,14 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
-                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "List", "Records", "Explore") + if (Area.on) listOf("Area") else emptyList()).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
+                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "List", "Records", "Explore", "Drought") + if (Area.on) listOf("Area") else emptyList()).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
                 if (view in calendars) Scroller { calendars.forEach { (name, label) -> Choice(label, view == name) { view = name } } }
                 when (view) {
                     "List" -> DayList(h, days, bench, show)
                     "Records" -> Records(h, show)
                     "Area" -> if (Area.on) Compare(h, show) else view = "Calendar"
                     "Explore" -> Explore(h, show)
+                    "Drought" -> DroughtPage(h)
                     "Years" -> Years(h, show)
                     "Months" -> MonthList(h) { month = it.toString(); view = "Calendar" }
                     else -> MonthCalendar(h, YearMonth.parse(month), { month = it.toString() }, show)
