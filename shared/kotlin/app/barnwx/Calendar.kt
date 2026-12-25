@@ -159,6 +159,11 @@ internal fun wettest(r: Readings, seconds: Long): Pair<Float, Long>? {
 }
 
 @Composable
+private fun Rows(rows: List<Pair<String, String>>) { val c = look(); rows.forEach { (k, v) -> Row(Modifier.fillMaxWidth().padding(top = 3.dp)) { Text(k, color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(v, color = c.ink, fontSize = 13.sp) } } }
+private fun dust(q: Readings, f: Field) = mean(q[f])?.let { "Average PM2.5" to "${num(it, 1)} \u00B5g/m\u00B3" }
+private fun carbon(q: Readings, f: Field): Pair<String, String>? { val v = q[f]; return v.indices.filter { !v[it].isNaN() }.maxByOrNull { v[it] }?.let { "Highest CO\u2082" to "${num(v[it], 0)} ppm (${Daily.dayOf(q.t[it], zone).format(short)})" } }
+
+@Composable
 private fun Summary(days: List<Day>, r: Readings?) {
     val c = look()
     fun on(v: Float, d: Day, unit: String = "\u00B0", dec: Int = 0) = "${num(v, dec)}$unit (${d.date.format(short)})"
@@ -191,13 +196,13 @@ private fun Summary(days: List<Day>, r: Readings?) {
         }
         days.filter { !it.solar.isNaN() }.maxByOrNull { it.solar }?.let { add("Strongest sun" to on(it.solar, it, " W/m\u00B2")) }
         days.filter { !it.uv.isNaN() }.maxByOrNull { it.uv }?.let { add("Highest UV index" to on(it.uv, it, "")) }
-        r?.let { q -> for ((name, f, unit) in listOf(Triple("Average PM2.5", Field.PM25, 1), Triple("Average indoor PM2.5", Field.PM25IN, 1))) mean(q[f])?.let { add(name to "${num(it, unit)} \u00B5g/m\u00B3") }
-            for (f in listOf(Field.CO2, Field.CO2X)) { val v = q[f]; v.indices.filter { !v[it].isNaN() }.maxByOrNull { v[it] }?.let { add((if (f == Field.CO2) "Highest indoor CO\u2082" else "Highest CO\u2082") to "${num(v[it], 0)} ppm (${Daily.dayOf(q.t[it], zone).format(short)})") } }
-            mean(q[Field.TIN])?.let { add("Average indoor temperature" to "${num(it, 1)}\u00B0") } }
+        r?.let { q -> dust(q, Field.PM25)?.let { add(it) }; carbon(q, Field.CO2X)?.let { add(it) } }
     }
+    val inside = r?.let { q -> listOfNotNull(mean(q[Field.TIN])?.let { "Average temperature" to "${num(it, 1)}\u00B0" }, dust(q, Field.PM25IN), carbon(q, Field.CO2)) } ?: emptyList()
     Text("Month summary", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     if (days.any { it.lowOpen || it.highOpen }) Text("\u2264 or \u2265: readings are missing where the real low or high may have been.", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
-    rows.forEach { (k, v) -> Row(Modifier.fillMaxWidth().padding(top = 3.dp)) { Text(k, color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(v, color = c.ink, fontSize = 13.sp) } }
+    Rows(rows)
+    if (inside.isNotEmpty()) { Text("Indoors this month", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 12.dp)); Rows(inside) }
 }
 
 /** Every stored month, newest first; tap one for its calendar. */

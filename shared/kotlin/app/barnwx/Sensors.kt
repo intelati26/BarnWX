@@ -47,7 +47,7 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     val F = "\u00B0F"
     add("temp", "Temperature", F, 1, "temp", s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2), need = Field.TEMP) { it.feels10 }, s("Dew point", 3, Field.DEW), *(if (Area.on && Area.hours.first.isNotEmpty()) arrayOf(Series("Area, to ${hourName(Area.hours.first.last())}", slotColor(0), need = Field.TEMP) { Area.line(it.t) }) else emptyArray()), least = 5f)
     add("d24", "24-hour change", F, 1, "temp", Series("Against a day earlier", slotColor(1), need = Field.TEMP) { it.change ?: FloatArray(it.size) { Float.NaN } }, least = 10f, hideWhenEmpty = true)
-    add("rh", "Humidity", "%", 0, "rh in temp1", s("Outdoor", 1, Field.RH), s(Names.of("temp", 1), 2, Field.RHS[0]), s("Indoor", 3, Field.RHIN), from = 0f, to = 100f)
+    add("rh", "Humidity", "%", 0, "rh", s("Outdoor", 1, Field.RH), from = 0f, to = 100f)
     Climate.dew?.let { n -> add("dewn", "Dew point", F, 1, "rh", s("Dew point", 3, Field.DEW), least = 10f, band = { today?.let { n.low(it) to n.high(it) } }) { _ -> today?.let { "gray: usual ${num(n.low(it), 0)} to ${num(n.high(it), 0)}, normal ${num(n.normal(it), 0)}\u00B0" } } }
     add("wind", "Wind", "mph", 1, "wind", s("Gust", 0, Field.GUST, Mark.BAR), s("Speed", 1, speeds.firstOrNull { it in seen } ?: Field.WIND), from = 0f, least = 10f)
     val turn = if (Field.DIR10 in seen) s("10-minute mean", 1, Field.DIR10, Mark.DOT) else if (Field.DIR in seen) s("Direction", 1, Field.DIR, Mark.DOT) else s("2-minute mean", 1, Field.DIR2, Mark.DOT)
@@ -62,16 +62,18 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     for (n in 1..10) {
         val name = Names.of("temp", n); val i = n - 1
         add("t$n", "$name temperature", F, 1, "temp$n", s("Temperature", 1, Field.T[i]), s("Feels like", 2, Field.FEELSS[i]), s("Dew point", 3, Field.DEWS[i]), least = 5f)
-        if (n > 1) add("rh$n", "$name humidity", "%", 0, "temp$n", s("Humidity", 1, Field.RHS[i]), from = 0f, to = 100f)
+        add("rh$n", "$name humidity", "%", 0, "temp$n", s("Humidity", 1, Field.RHS[i]), from = 0f, to = 100f)
     }
     add("tin", "Indoor temperature", F, 1, "in", s("Temperature", 1, Field.TIN), s("Feels like", 2, Field.FEELSIN), s("Dew point", 3, Field.DEWIN), least = 5f)
-    add("pm25", "Fine particles, PM2.5", "\u00B5g/m\u00B3", 1, "air", s("Outdoor", 1, Field.PM25), s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), from = 0f, least = 10f) { r ->
+    add("rhin", "Indoor humidity", "%", 0, "in", s("Humidity", 1, Field.RHIN), from = 0f, to = 100f)
+    add("pm25", "Fine particles, PM2.5", "\u00B5g/m\u00B3", 1, "air", s("Outdoor", 1, Field.PM25), from = 0f, least = 10f) { r ->
         r.last(Field.AQI).takeIf { !it.isNaN() }?.let { "AQI ${it.toInt()}, 24 h mean ${num(r.last(Field.PM25D), 1)}" } }
-    add("pm10", "Indoor PM10", "\u00B5g/m\u00B3", 1, "air", s("PM10", 1, Field.PM10IN), from = 0f, least = 10f)
-    add("co2", "Indoor CO\u2082", "ppm", 0, "air", s("CO\u2082", 1, Field.CO2), least = 200f)
+    add("pm25in", "Indoor PM2.5", "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), from = 0f, least = 10f)
+    add("pm10", "Indoor PM10", "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), from = 0f, least = 10f)
+    add("co2", "Indoor CO\u2082", "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), least = 200f)
     add("co2x", "CO\u2082", "ppm", 0, "air", s("CO\u2082", 1, Field.CO2X), least = 200f)
-    add("tair", "Air sensor temperature", F, 1, "air", s("Temperature", 1, Field.TAIR), least = 5f)
-    add("rhair", "Air sensor humidity", "%", 0, "air", s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f)
+    add("tair", "Air sensor temperature", F, 1, "airin", s("Temperature", 1, Field.TAIR), least = 5f)
+    add("rhair", "Air sensor humidity", "%", 0, "airin", s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f)
     for (n in 1..10) {
         val name = Names.of("soil", n)
         add("sm$n", "$name moisture", "%", 0, "soil$n", s("Moisture", 1, Field.SOILM[n - 1]), from = 0f, to = 100f)
@@ -85,6 +87,9 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     Field.RELAY.forEachIndexed { i, f -> add("relay${i + 1}", Names.of("relay", i + 1), "", 0, "relay", s("Now", 1, f), words = switchWords) }
     return out
 }
+
+/** The front tiles that are about indoors. */
+val indoorTiles = setOf("in", "airin")
 
 /** A small front card; tapping it opens the panels that carry its [key]. */
 class Tile(val key: String, val name: String, val value: String, val note: String, val data: FloatArray, val least: Float,
@@ -113,16 +118,16 @@ fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
     }
     room("in", "Indoor", Field.TIN, Field.RHIN)
     for (n in 1..10) room("temp$n", Names.of("temp", n), Field.T[n - 1], Field.RHS[n - 1])
-    // particles first, outdoors before indoors, then carbon dioxide and what the air sensor itself reads
-    val co2 = listOf(Field.CO2, Field.CO2X).firstOrNull { it in seen }
-    val pm = listOf(Field.PM25 to Field.AQI, Field.PM25IN to Field.AQIN, Field.PM25I to Field.AQII).firstOrNull { it.first in seen }
-    val carbon = co2?.let { "CO\u2082 ${num(r.last(it), 0)}" }
-    if (pm != null) {
-        val (dust, index) = pm; val q = r.last(index)
-        add(Tile("air", "Air", if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", carbon ?: if (dust == Field.PM25) "PM2.5 outdoor" else "PM2.5 indoor", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3"))
-    } else if (co2 != null) add(Tile("air", "Air", num(r.last(co2), 0), "ppm CO\u2082", r[co2], 200f, "CO\u2082, ppm"))
-    else if (any(Field.PM10IN)) add(Tile("air", "Air", num(r.last(Field.PM10IN), 0), "PM10 indoor", r[Field.PM10IN], 10f, "PM10, \u00B5g/m\u00B3"))
-    else room("air", "Air sensor", Field.TAIR, Field.RHAIR)
+    // particles first, then carbon dioxide and what the air sensor itself reads; outdoors and indoors each on its own
+    fun air(key: String, name: String, pms: List<Pair<Field, Field>>, co2: Field) {
+        val pm = pms.firstOrNull { it.first in seen }
+        if (pm != null) { val (dust, index) = pm; val q = r.last(index)
+            add(Tile(key, name, if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", if (any(co2)) "CO\u2082 ${num(r.last(co2), 0)}" else "PM2.5", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3")) }
+        else if (any(co2)) add(Tile(key, name, num(r.last(co2), 0), "ppm CO\u2082", r[co2], 200f, "CO\u2082, ppm"))
+        else if (key == "airin") { if (any(Field.PM10IN)) add(Tile(key, name, num(r.last(Field.PM10IN), 0), "PM10", r[Field.PM10IN], 10f, "PM10, \u00B5g/m\u00B3")) else room(key, "Air sensor", Field.TAIR, Field.RHAIR) }
+    }
+    air("air", "Air", listOf(Field.PM25 to Field.AQI), Field.CO2X)
+    air("airin", "Indoor air", listOf(Field.PM25IN to Field.AQIN, Field.PM25I to Field.AQII), Field.CO2)
     for (n in 1..10) {
         val m = Field.SOILM[n - 1]; val t = Field.SOILT[n - 1]; val c = Field.SOILC.getOrNull(n - 1); val name = Names.of("soil", n)
         val more = if (any(t)) "soil ${num(r.last(t), 0)}\u00B0" else "soil moisture"
@@ -175,10 +180,10 @@ private val labels: List<Triple<Field, String, String>> = listOf(
 private val batteryFields = setOf(Field.BOUT, Field.BIN, Field.B25, Field.B25IN, Field.BCO2, Field.BLIGHT, Field.BCELL) + Field.B + Field.BSOIL + Field.BLEAK
 
 /** Every value the station sends that has no graph and is not a battery, so that nothing stored stays out of sight. */
-fun others(r: Readings, seen: Set<Field>): List<Pair<String, String>> {
+fun others(r: Readings, seen: Set<Field>, indoor: Boolean): List<Pair<String, String>> {
     val drawn = panels(seen).flatMap { p -> p.series.map { it.need } }.toSet() + batteryFields
     val named = labels.associateBy { it.first }
-    return Field.entries.filter { it in seen && it !in drawn }.sortedBy { f -> labels.indexOfFirst { it.first == f }.let { if (it < 0) labels.size else it } }.map { f ->
+    return Field.entries.filter { it in seen && it !in drawn && (it in Field.INDOOR) == indoor }.sortedBy { f -> labels.indexOfFirst { it.first == f }.let { if (it < 0) labels.size else it } }.map { f ->
         val v = r.last(f); val (_, name, unit) = named[f] ?: Triple(f, f.ambient, "")
         name to when {
             v.isNaN() -> "-"

@@ -59,6 +59,7 @@ class Panel(val id: String, val title: String, val unit: String, val dec: Int, v
             val direction: Boolean, val hideWhenEmpty: Boolean, val words: List<String>?, val note: (Readings) -> String?,
             /** The usual range, drawn behind the lines. */
             val band: (() -> Pair<Float, Float>?)? = null) {
+    val indoor get() = series.all { it.need in Field.INDOOR }
     fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else num(v, dec)
     private fun Float.roundToInt0() = if (isNaN()) -1 else roundToInt()
 }
@@ -185,12 +186,12 @@ fun linePath(t: LongArray, v: FloatArray, x: (Long) -> Float, y: (Float) -> Floa
     }
 }
 
-/** The latest of every value that has no graph. */
+/** The latest of every value that has no graph, from outdoors or from indoors. */
 @Composable
-fun Others(r: Readings, seen: Set<Field>) {
-    val c = look(); val all = remember(r, seen) { others(r, seen) }
+fun Others(r: Readings, seen: Set<Field>, indoor: Boolean = false) {
+    val c = look(); val all = remember(r, seen, indoor) { others(r, seen, indoor) }
     Column {
-        Text("Other readings", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        Text(if (indoor) "Other indoor readings" else "Other readings", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         if (all.isEmpty()) Text("None", color = c.soft, fontSize = 13.sp)
         all.forEach { (name, v) -> Row(Modifier.fillMaxWidth().padding(top = 3.dp)) { Text(name, color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(v, color = c.ink, fontSize = 13.sp) } }
     }

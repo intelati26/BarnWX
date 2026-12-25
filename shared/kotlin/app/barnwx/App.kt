@@ -143,12 +143,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                 if (g == "temp" && h.spans.isNotEmpty()) item { Card { Ranges(h) } }
             }
             page == "Graphs" -> PageGrid(Columns, state = graphs) {
-                val (first, rest) = aroundWind(panels(h.seen, Daily.dayOf(h.now.t.last(), zone)).filter { !(it.hideWhenEmpty && it.empty(h.now)) })
-                items(first, key = { it.id }, contentType = { "panel" }) { p -> PanelCard(p, h, cursor) }
-                if (first.isNotEmpty()) rose(h.now, "Wind, past 24 hours")
-                items(rest, key = { it.id }, contentType = { "panel" }) { p -> PanelCard(p, h, cursor) }
-                item(key = "others") { Card { Others(h.now, h.seen) } }
-                item(key = "batteries") { Card { Batteries(h.now, h.seen) } }
+                allPanels(h.now, h.seen, Daily.dayOf(h.now.t.last(), zone), "Wind, past 24 hours") { p -> PanelCard(p, h, cursor) }
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
@@ -196,11 +191,20 @@ private fun aroundWind(all: List<Panel>) = (all.indexOfLast { it.id == "wind" ||
 private fun LazyGridScope.rose(r: Readings, title: String) { if (Field.DIR in r.seen && Field.WIND in r.seen) item(key = "rose") { Card { DayWind(r, title) } } }
 
 private fun LazyGridScope.panelItems(r: Readings, ctx: DayContext, seen: Set<Field>, cursor: MutableState<Long?>) {
-    val (first, rest) = aroundWind(panels(seen, Daily.dayOf(r.from, zone)).filter { !(it.hideWhenEmpty && it.empty(r)) })
-    fun put(some: List<Panel>) = items(some, key = { it.id }, contentType = { "panel" }) { p -> Card { PanelView(p, r, cursor); if (p.id == "d24") ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } } }
-    put(first); if (first.isNotEmpty()) rose(r, "Wind through the day"); put(rest)
+    allPanels(r, seen, Daily.dayOf(r.from, zone), "Wind through the day") { p -> Card { PanelView(p, r, cursor); if (p.id == "d24") ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } } }
+}
+
+/** Every graph, the weather first and then, under a heading of their own, the ones from inside the house. */
+private fun LazyGridScope.allPanels(r: Readings, seen: Set<Field>, day: java.time.LocalDate, wind: String, card: @Composable (Panel) -> Unit) {
+    val (inside, outside) = panels(seen, day).filter { !(it.hideWhenEmpty && it.empty(r)) }.partition { it.indoor }; val (first, rest) = aroundWind(outside)
+    fun put(some: List<Panel>) = items(some, key = { it.id }, contentType = { "panel" }) { p -> card(p) }
+    put(first); if (first.isNotEmpty()) rose(r, wind); put(rest)
     item(key = "others") { Card { Others(r, seen) } }
     item(key = "batteries") { Card { Batteries(r, seen) } }
+    if (seen.none { it in Field.INDOOR }) return
+    item(key = "indoors", span = { GridItemSpan(maxLineSpan) }) { Text("Indoors", color = look().ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp)) }
+    put(inside)
+    if (others(r, seen, true).isNotEmpty()) item(key = "others in") { Card { Others(r, seen, true) } }
 }
 
 @Composable

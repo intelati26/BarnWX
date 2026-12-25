@@ -55,6 +55,8 @@ class Field private constructor(val col: String, val ambient: String, val scale:
 
         /** Particle readings: 999 or more is a sensor error, and spoils the index worked out from it. */
         val PM = setOf(PM25, PM25D, PM25IN, PM10IN, PM25I, PM25ID, PM25IND, PM10IND)
+        /** What is measured inside the house; it is shown apart from the weather. A numbered sensor can be anywhere, so none is here. */
+        val INDOOR = setOf(TIN, RHIN, DEWIN, FEELSIN, PM25IN, PM10IN, CO2, PM25I, PM25ID, PM25IND, PM10IND, AQII, AQIID, AQIN, AQIND, AQI10, AQI10D, CO2IND, TAIR, RHAIR)
         val INDEX = mapOf(AQI to PM25, AQID to PM25D, AQII to PM25I, AQIID to PM25ID, AQIN to PM25IN, AQIND to PM25IND, AQI10 to PM10IN, AQI10D to PM10IND)
     }
 }
