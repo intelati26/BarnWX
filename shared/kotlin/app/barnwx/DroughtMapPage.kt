@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -90,7 +91,7 @@ private val long = DateTimeFormatter.ofPattern("d MMM yyyy")
 @Composable
 fun DroughtMapPage(h: Home, start: LocalDate?, close: () -> Unit) {
     Back(close)
-    val c = look(); val today = LocalDate.now(); val newest = remember { DroughtMap.newest(today) }
+    val c = look(); val dark = isDark(); val today = LocalDate.now(); val newest = remember { DroughtMap.newest(today) }
     var day by rememberSaveable { mutableStateOf((start?.let { DroughtMap.near(it, today) } ?: newest).toEpochDay()) }; val date = LocalDate.ofEpochDay(day)
     var last by remember { mutableStateOf(newest) }; var drawn by remember { mutableStateOf<Drawn?>(null) }; var talk by remember { mutableStateOf<Talk?>(null) }; var said by remember { mutableStateOf("") }; var asked by remember { mutableStateOf("") }; var again by remember { mutableIntStateOf(0) }
     val lines by produceState<Lines?>(null) { value = withContext(Dispatchers.IO) { Lines(Outlines.read(XZInputStream(Climate::class.java.getResourceAsStream("/outlines.xz")!!))) } }
@@ -112,14 +113,17 @@ fun DroughtMapPage(h: Home, start: LocalDate?, close: () -> Unit) {
         .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Scroll) e.changes.firstOrNull()?.let { view.move(it.position, Offset.Zero, 1.25f.pow(-it.scrollDelta.y), size); it.consume() } } } }) {
         Canvas(Modifier.fillMaxSize()) {
             if (view.wide == 0f) return@Canvas
-            val k = this.size.width / view.wide; val w = view.wide / 2; val t = w * this.size.height / this.size.width; val far = 1 / k > 2f
+            val k = this.size.width / view.wide; val w = view.wide / 2; val t = w * this.size.height / this.size.width; val far = 1 / k > 2f; val midX = this.size.width / 2; val midY = this.size.height / 2
             fun seen(p: Piece) = p.right > view.x - w && p.left < view.x + w && p.bottom > view.y - t && p.top < view.y + t
-            withTransform({ translate(this@Canvas.size.width / 2, this@Canvas.size.height / 2); scale(k, k, Offset.Zero); translate(-view.x, -view.y) }) {
+            withTransform({ translate(midX, midY); scale(k, k, Offset.Zero); translate(-view.x, -view.y) }) {
                 // each class has its own areas side by side; a thin edge of the same color closes the seams between them
                 drawn?.let { d -> (if (far) d.far else d.near).forEachIndexed { i, p -> drawPath(p, dmShades[i]); drawPath(p, dmShades[i], style = Stroke(1.2f / k)) } }
                 lines?.let { l ->
                     if (view.wide < 1600) l.counties.filter(::seen).forEach { drawPath(it.path, c.ink.copy(alpha = 0.3f), style = Stroke(0.6.dp.toPx() / k)) }
-                    if (far) drawPath(l.far, c.ink.copy(alpha = 0.6f), style = Stroke(0.7.dp.toPx() / k)) else l.states.filter(::seen).forEach { drawPath(it.path, c.ink.copy(alpha = 0.75f), style = Stroke(1.3.dp.toPx() / k)) }
+                    val states = if (far) listOf(l.far) else l.states.filter(::seen).map { it.path }; val w1 = if (far) 0.7.dp.toPx() else 1.3.dp.toPx()
+                    // light lines are lost on yellow without a dark edge
+                    if (dark) states.forEach { drawPath(it, Color.Black.copy(alpha = 0.6f), style = Stroke((w1 + 1.6.dp.toPx()) / k)) }
+                    states.forEach { drawPath(it, c.ink.copy(alpha = 0.7f), style = Stroke(w1 / k)) }
                 }
             }
             fun at(o: Offset) = Offset((o.x - view.x) * k + this.size.width / 2, (o.y - view.y) * k + this.size.height / 2)
