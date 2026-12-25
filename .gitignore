@@ -3,6 +3,7 @@ build/
 local.properties
 app/src/main/assets/*.db
 *.apk
+dist/
 
 # private notes and settings
 *.local.md

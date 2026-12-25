@@ -44,11 +44,11 @@ private fun share(context: Context, name: String, write: (OutputStream) -> Int):
     return n
 }
 
-/** The database in the app's own files, seeded from the one in the APK. */
+/** The database in the app's own files, seeded from the one in the APK if there is one. */
 class PhonePlace(private val context: Context) : Place {
     override val db = File(context.filesDir, "barnwx.db")
     override val scratch = File(context.cacheDir, "seed.db")
-    override val stamp = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+    override val stamp = if ("seed.db" in context.assets.list("").orEmpty()) context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString() else null
     override fun seed(to: File) { context.assets.open("seed.db").use { i -> to.outputStream().use { o -> i.copyTo(o, 1 shl 16) } } }
     override fun updated() { Thread { Widget.draw(context) }.start() }
     override fun connect(f: File): Sql = PhoneSql(SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY))

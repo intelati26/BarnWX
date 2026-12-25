@@ -14,6 +14,10 @@ It covers the past up to now, not forecasts. Plans are in `IDEAS.md`. Times are 
 - **Settings**: theme (follow the device, light gray, dark, OLED black), and backup: share, save or import every reading and setting as an `.xz` file (7-Zip opens it).
 - Updates keep stored readings and only add what is new.
 
+## Download
+
+[Releases](https://github.com/intelati26/BarnWX/releases): an APK for Android 8 or newer, a Windows installer or zip, a Linux AppImage or zip. BarnWX starts empty: add your Ambient keys in Settings, or import a backup.
+
 ## Build
 
 1. `python3 tools/prep_db.py SOURCE.db` (SQLite, table `obs(dateutc, record)` holding the raw Ambient JSON) builds `app/src/main/assets/seed.db` (ignored by git). It copies only sensor readings, never the record's passkey, device id or location.
@@ -22,6 +26,13 @@ It covers the past up to now, not forecasts. Plans are in `IDEAS.md`. Times are 
 ### Desktop
 
 `./gradlew :desktop:run` opens the same app in a window (Escape goes back). It keeps its own database in `~/.local/share/barnwx/` (`BARNWX_HOME` changes that), seeded from the same `seed.db`; after `prep_db.py` runs again, the next start adds what is new. With no `seed.db` it starts empty and can import a backup from the phone. On the desktop the keys can also come from the environment: `AMBIENT_API_KEY` and `AMBIENT_APP_KEY`. `BARNWX_SEED` points at another seed, `BARNWX_BENCH=1` prints timings.
+
+### Downloads for other people
+
+- **Phone**: `./gradlew :app:assembleRelease -Ppublic` builds a signed APK without `seed.db`. Never share a build made without `-Ppublic`: it holds your station's readings.
+- **Release**: raise `versionCode` and `versionName` in `app/build.gradle.kts`, push, and run the `BarnWX / release` workflow on GitHub with that version. It builds the APK, a Windows installer and zip, and a Linux AppImage and zip, and publishes them as a pre-release. The desktop ones bring their own Java and start empty. The Windows files are not signed, so Windows warns before the first run.
+- **Alpha**: every push to `main` replaces the downloads on the rolling `alpha` pre-release (`alpha.yml`). On a phone the alpha is a separate app, "BarnWX alpha", beside the released one.
+- The workflows sign the APK with the repository secrets `RELEASE_KEYSTORE_B64` (the key file in base64) and `RELEASE_KEYSTORE_PASSWORD`.
 
 The code is in three parts: `shared/` (screens, daily maths, storage; no Android), `app/` and `desktop/` (each supplies its database, file windows and back key in `Platform.kt`).
 

@@ -21,5 +21,15 @@ dependencies {
 
 compose.desktop.application {
     mainClass = "app.barnwx.MainKt"
-    jvmArgs("-Dbarnwx.seed=${rootProject.file("app/src/main/assets/seed.db")}")      // where prep_db.py writes; BARNWX_SEED overrides it
+    nativeDistributions {
+        packageName = "BarnWX"; packageVersion = "1.0.0"          // installers want a first number above 0; the release's own number is in its name
+        description = "Your Ambient Weather station's readings, graphs and records"; licenseFile.set(rootProject.file("LICENSE"))
+        modules("java.sql", "java.naming", "jdk.unsupported")
+        targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe)
+        windows { menu = true; shortcut = true; perUserInstall = true; upgradeUuid = "6f0c1a52-8d3b-4c57-9b1e-2a7d5e94c3f8" }
+    }
+    buildTypes.release.proguard { isEnabled.set(false) }          // it saves little here and can remove what the database driver looks up by name
 }
+
+// only when run from here: where prep_db.py writes. A packaged copy starts empty and must not carry this computer's paths. BARNWX_SEED overrides it.
+tasks.withType<JavaExec>().configureEach { systemProperty("barnwx.seed", rootProject.file("app/src/main/assets/seed.db").path) }

@@ -13,13 +13,22 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.1"
+        versionName = "0.1.0"
+        manifestPlaceholders["appName"] = "BarnWX"
+        // the alpha is a separate app beside the released one, so neither replaces the other; its build number is the workflow's run number above 1,000
+        System.getenv("ALPHA_BUILD")?.toIntOrNull()?.let {
+            applicationIdSuffix = ".alpha"; versionCode = 1000 + it; versionNameSuffix = "-next"; manifestPlaceholders["appName"] = "BarnWX alpha"
+        }
     }
     buildFeatures { compose = true }
     // An update installs over the app only when it is signed with the same key, so that key lives outside the repo (see README).
     // Without it the build falls back to this computer's debug key.
     val keys = file(System.getenv("BARNWX_SIGNING") ?: "${System.getProperty("user.home")}/.barnwx/signing.properties")
-    if (keys.exists()) signingConfigs.create("barnwx") {
+    val ci = System.getenv("RELEASE_KEYSTORE")?.let(::file)?.takeIf { it.exists() }          // GitHub: the release workflow restores it from its secrets
+    if (ci != null) signingConfigs.create("barnwx") {
+        storeFile = ci; keyAlias = "barnwx"
+        storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD"); keyPassword = storePassword
+    } else if (keys.exists()) signingConfigs.create("barnwx") {
         val p = Properties().apply { keys.inputStream().use { load(it) } }
         storeFile = keys.parentFile.resolve(p.getProperty("storeFile"))
         storePassword = p.getProperty("storePassword")
@@ -36,6 +45,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets["main"].kotlin.srcDir("../shared/kotlin")          // the screens and the maths, also compiled by :desktop
+    // -Ppublic: for other people, without the packaged readings of this computer's station
+    if (providers.gradleProperty("public").isPresent) sourceSets["main"].assets.setSrcDirs(emptyList<String>())
     androidResources { noCompress += "db" }
 }
 

@@ -1,0 +1,40 @@
+# The same release setup as simplemodelviewer: run by hand with the version. The signing key comes from two repository secrets,
+# RELEASE_KEYSTORE_B64 and RELEASE_KEYSTORE_PASSWORD.
+name: BarnWX / release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 0.1.0 (must match versionName in app/build.gradle.kts)'
+        required: true
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: grep -qF "versionName = \"$VERSION\"" app/build.gradle.kts || { echo "::error::versionName in app/build.gradle.kts is not $VERSION"; exit 1; }
+        env:
+          VERSION: ${{ inputs.version }}
+
+  builds:
+    needs: version
+    uses: ./.github/workflows/builds.yml
+    with: { name: "${{ inputs.version }}" }
+    secrets: inherit
+
+  release:
+    needs: builds          # nothing is published unless every download was built
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write      # creates the tag and the release
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: out, merge-multiple: true }
+      - name: Tag and publish the pre-release
+        run: gh release create "v$VERSION" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --generate-notes --title "BarnWX $VERSION"
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}

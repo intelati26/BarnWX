@@ -1,0 +1,41 @@
+# As in simplemodelviewer: a push to main replaces the downloads on the one rolling "alpha" pre-release.
+name: BarnWX / alpha
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['*.md']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: alpha
+  cancel-in-progress: true
+
+jobs:
+  builds:
+    uses: ./.github/workflows/builds.yml
+    with: { name: alpha, alpha: true }
+    secrets: inherit
+
+  publish:
+    needs: builds
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }          # the changes are read from the history
+      - uses: actions/download-artifact@v8
+        with: { path: out, merge-multiple: true }
+      - name: Replace the alpha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)-next (build $((1000 + GITHUB_RUN_NUMBER)))"
+          { echo "$name, commit ${GITHUB_SHA::7}. Built from the latest changes; it can break."; echo; git log -5 --no-merges --format='- %s'; } > notes.md
+          git tag -f alpha "$GITHUB_SHA" && git push -f origin alpha
+          gh release view alpha >/dev/null 2>&1 || gh release create alpha --prerelease --title alpha --notes-file notes.md
+          gh release edit alpha --prerelease --title "alpha: $name" --notes-file notes.md
+          # an APK stays only until a newer one replaces it
+          gh release upload alpha out/* --clobber
