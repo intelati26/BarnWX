@@ -73,6 +73,7 @@ object Live {
                         val n = refresh(db, now) { tell() }
                         said = "Checked at ${clockTime(now)}: " + if (n == 0) "nothing new" else if (n == 1) "1 new reading" else "$n new readings"
                         failed = false
+                        if (!located && withContext(Dispatchers.IO) { !Climate.known(db) }) { located = true; findStation(db) }          // set up before this was part of the app
                         // the widget's background update may have stored some just before
                         if (n == 0 && withContext(Dispatchers.IO) { newest(db) ?: 0 } > seen) tell()
                     } catch (e: IOException) {
@@ -178,8 +179,14 @@ object Live {
         return added
     }
 
+    private var located = false
     private suspend fun findStation(db: Sql): String {
         val all = get(db, "").map { it.jsonObject }
+        if (all.size == 1) {                     // its position is used once, here, to find the nearest climate station
+            val at = runCatching { all[0]["info"]!!.jsonObject["coords"]!!.jsonObject["coords"]!!.jsonObject }.getOrNull()
+            val lat = (at?.get("lat") as? JsonPrimitive)?.doubleOrNull; val lon = (at?.get("lon") as? JsonPrimitive)?.doubleOrNull
+            if (lat != null && lon != null) withContext(Dispatchers.IO) { Climate.locate(db, lat, lon) }
+        }
         if (all.size != 1) throw Refused(if (all.isEmpty()) "these keys have no station" else "these keys have ${all.size} stations; only one is supported")
         return all[0]["macAddress"]?.jsonPrimitive?.contentOrNull ?: throw IOException("Ambient sent something unexpected")
     }

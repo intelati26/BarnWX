@@ -69,7 +69,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         LaunchedEffect(version) {
             home = withContext(Dispatchers.IO) {
                 val d = db ?: Db.shared(place).also { db = it }
-                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Names.load(d.sql); Unused.load(d.sql)
+                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Names.load(d.sql); Unused.load(d.sql); Climate.load(d.sql)
                 d.lastTime()?.let { last ->
                     val days = d.days()
                     val now = d.readings(last - 86400 + 1, last + 1, "24 h, every sensor")

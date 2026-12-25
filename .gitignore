@@ -14,3 +14,4 @@ tools/local.cfg
 *.jks
 *.keystore
 signing.properties
+.kotlin/

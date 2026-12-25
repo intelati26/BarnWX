@@ -30,7 +30,7 @@ import kotlin.math.*
 /** The device's time zone, read on each use so a change applies without restarting. */
 val zone: ZoneId get() = ZoneId.systemDefault()
 private val hour = DateTimeFormatter.ofPattern("h a")
-private fun hourName(t: Long) = Instant.ofEpochSecond(t).atZone(zone).format(hour)
+fun hourName(t: Long) = Instant.ofEpochSecond(t).atZone(zone).format(hour)
 private val clock = DateTimeFormatter.ofPattern("h:mm a")
 fun clockTime(t: Long): String = Instant.ofEpochSecond(t).atZone(zone).format(clock)
 fun num(v: Float, dec: Int): String = if (v.isNaN()) "-" else "%.${dec}f".format(v).let { if (it.toFloat() == 0f) it.removePrefix("-") else it }
@@ -64,7 +64,7 @@ fun slotColor(slot: Int): (Look) -> Color = { when (slot) { 1 -> it.s1; 2 -> it.
 fun Panel.empty(r: Readings) = series.all { q -> val v = q.get(r); var i = 0; while (i < v.size && v[i].isNaN()) i++; i == v.size }
 
 /** Round-number ticks covering [lo, hi]: about three steps. */
-private fun ticks(lo: Float, hi: Float): List<Float> {
+fun ticks(lo: Float, hi: Float): List<Float> {
     val raw = (hi - lo) / 3f
     val mag = 10f.pow(floor(log10(raw)))
     val step = listOf(1f, 2f, 5f, 10f).first { it * mag >= raw * 0.999f } * mag

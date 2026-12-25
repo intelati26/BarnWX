@@ -44,6 +44,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    sourceSets["main"].resources.srcDir("../shared/resources")
     sourceSets["main"].kotlin.srcDir("../shared/kotlin")          // the screens and the maths, also compiled by :desktop
     // -Ppublic: for other people, without the packaged readings of this computer's station
     if (providers.gradleProperty("public").isPresent) sourceSets["main"].assets.setSrcDirs(emptyList<String>())

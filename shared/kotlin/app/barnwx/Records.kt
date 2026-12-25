@@ -65,8 +65,8 @@ fun Records(h: Home, open: (Int) -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) { Card { Extremes(h, go) } }
-                Column(Modifier.weight(1f)) { Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
-            } else { Card { Extremes(h, go) }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
+                Column(Modifier.weight(1f)) { Climate.normals?.let { n -> Card { Against(h, n, go) } }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
+            } else { Card { Extremes(h, go) }; Climate.normals?.let { n -> Card { Against(h, n, go) } }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
         }
     }
 }
@@ -80,7 +80,7 @@ private fun Title(text: String, note: String = "") {
 }
 
 @Composable
-private fun Line(name: String, value: String, on: LocalDate?, go: (LocalDate) -> Unit, format: DateTimeFormatter = date) {
+internal fun Line(name: String, value: String, on: LocalDate?, go: (LocalDate) -> Unit, format: DateTimeFormatter = date) {
     val c = look()
     Row(Modifier.fillMaxWidth().clickable(on != null) { on?.let(go) }.padding(vertical = 5.dp)) {
         Text(name, color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f))

@@ -40,7 +40,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         onOpen = { from ->
             work("Importing") {
                 val n = from().use { Store.import(db.sql, it) }
-                scope.launch { themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Names.load(db.sql); if (n > 0) changed() }
+                scope.launch { themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Names.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql) }; if (n > 0) changed() }
                 if (n > 0) "Added $n readings" else "Nothing new: every reading in that file is already stored"
             }
         })
@@ -59,6 +59,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
             Text("These arrived but could not be stored. Report one that BarnWX should know at github.com/intelati26/BarnWX.", color = c.soft, fontSize = 13.sp)
             Unused.list.forEach { Text("${it.text}, last on ${Daily.dayOf(it.t, zone).format(dayName)} at ${clockTime(it.t)}", color = c.ink, fontSize = 13.sp) }
         }
+        ClimateChoice(db)
         val ids = Names.ids(seen)
         if (ids.isNotEmpty()) {
             Text("Sensor names", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)

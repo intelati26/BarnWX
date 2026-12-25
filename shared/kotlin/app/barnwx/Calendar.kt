@@ -90,6 +90,7 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
                 repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+        Climate.normals?.let { Text("+ and \u2212: degrees above and below the 1991\u20132020 average at ${it.name}", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) }
         if (canAsk) Card { Download(month) }
         if (days.isNotEmpty()) Card { Summary(days, r) }
     }
@@ -128,7 +129,11 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Floa
         if (d == null) return@Column
         Text(d.high(), color = c.s2, maxLines = 1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
         Text(d.low(), color = c.s1, maxLines = 1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
-        Text(if (d.rain > 0.01f) "${num(d.rain, 2)}\"" else "", color = c.s3, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
+        Row(Modifier.fillMaxWidth()) {
+            Climate.normals?.off(d)?.let { Text(off(it), color = if (it >= 0.5f) c.s2 else if (it <= -0.5f) c.s1 else c.soft, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+            Spacer(Modifier.weight(1f))
+            Text(if (d.rain > 0.01f) "${num(d.rain, 2)}\"" else "", color = c.s3, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
+        }
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
             if (cell == null || r == null) return@Canvas
             val lineH = size.height * 0.68f; val x = { t: Long -> size.width * (t - d.start) / (d.end - d.start) }
@@ -154,6 +159,7 @@ private fun Summary(days: List<Day>, r: Readings?) {
         days.maxBy { it.tmax }.let { add("Highest" to "${it.high(1)} (${it.date.format(short)})") }
         days.minBy { it.tmin }.let { add("Lowest" to "${it.low(1)} (${it.date.format(short)})") }
         add("Average" to "${num((days.sumOf { it.tmean.toDouble() * it.n } / days.sumOf { it.n }).toFloat(), 1)}\u00B0")
+        Climate.normals?.let { n -> val b = n.balance(days); if (!b.mean.isNaN()) { add("Against the average" to "${off(b.mean, 1)}\u00B0"); add("Days against the average" to b.text) } }
         whole.filter { !it.lowOpen }.maxByOrNull { it.tmin }?.let { add("Warmest low" to on(it.tmin, it)) }
         whole.filter { !it.highOpen }.minByOrNull { it.tmax }?.let { add("Coolest high" to on(it.tmax, it)) }
         days.filter { !it.dmax.isNaN() }.maxByOrNull { it.dmax }?.let { add("Highest dew point" to on(it.dmax, it)) }
@@ -189,6 +195,7 @@ fun MonthList(h: Home, open: (YearMonth) -> Unit) {
                     Text(days.maxBy { it.tmax }.high(), color = c.s2, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text("  ${days.minBy { it.tmin }.low()}", color = c.s1, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
+                Climate.normals?.balance(days)?.takeIf { !it.mean.isNaN() }?.let { Text("${off(it.mean, 1)}\u00B0 against the average \u00B7 ${it.text}", color = c.ink, fontSize = 12.sp) }
                 val strikes = days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }
                 val gust = days.filter { !it.gust.isNaN() }.maxOfOrNull { it.gust } ?: Float.NaN
                 Text("Average ${num(mean, 1)}\u00B0" + (if (days.any { !it.rain.isNaN() }) " \u00B7 rain ${num(rained(days), 2)} in on ${days.count { it.rain > 0.01f }} days" else "") + (if (gust.isNaN()) "" else " \u00B7 gust ${num(gust, 0)} mph") +

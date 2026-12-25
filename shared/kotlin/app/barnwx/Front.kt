@@ -9,11 +9,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -39,7 +44,7 @@ fun Front(h: Home, open: (String) -> Unit) {
         val warm = spot.temp in h.seen                         // a station can do without any thermometer
         if (warm) {
             if (!out) Text(spot.name(), color = c.soft, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Text("${num(temp, 1)}\u00B0", color = c.ink, fontSize = 72.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text("${num(temp, 1)}\u00B0", color = c.ink, fontSize = 64.sp, lineHeight = 66.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Stat(if (temp >= 80f) "Heat index" else if (out && feels != temp) "Wind chill" else "Feels like", "${num(feels, 1)}\u00B0")
                 Stat("Dew point", "${num(r.last(spot.dew), 1)}\u00B0")
@@ -47,15 +52,20 @@ fun Front(h: Home, open: (String) -> Unit) {
             }
         }
         val ago = if (age < 60) "$age min ago" else if (age < 2880) "${age / 60} h ${age % 60} min ago" else "${age / 1440} days ago"
+        val normal = Climate.normals?.let { n -> h.days.firstOrNull()?.date?.let { " (average ${num(n.low(it), 0)}\u00B0 to ${num(n.high(it), 0)}\u00B0)" } }
         val today = h.spans.firstOrNull { it.first == "today" }?.second
-        Text((today?.let { "Today ${num(it.lo, 0)}\u00B0 to ${num(it.hi, 0)}\u00B0 \u00B7 " } ?: "") + "read $ago" + if (Live.busy) " \u00B7 updating" else if (Live.failed) " \u00B7 update failed, see Settings" else "", color = c.soft, fontSize = 12.sp,
+        Text((today?.let { "Today ${num(it.lo, 0)}\u00B0 to ${num(it.hi, 0)}\u00B0${normal ?: ""} \u00B7 " } ?: "") + "read $ago" + if (Live.busy) " \u00B7 updating" else if (Live.failed) " \u00B7 update failed, see Settings" else "", color = c.soft, fontSize = 12.sp,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
         if (warm) Card(Modifier.clickable { open(spot.key) }) {
-            Spark(r, listOf(r[spot.dew] to c.s3, r[spot.temp] to c.s1), 5f, Modifier.fillMaxWidth().height(if (wide) 150.dp else 96.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("24 hours", color = c.soft, fontSize = 11.sp)
-                Text("temperature and dew point", color = c.soft, fontSize = 11.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                listOf("Temperature" to c.s1, "Dew point" to c.s3).forEach { (name, color) ->
+                    Canvas(Modifier.size(8.dp)) { drawCircle(color) }
+                    Text(" $name   ", color = c.soft, fontSize = 11.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                Text("\u00B0F, last 24 hours", color = c.soft, fontSize = 11.sp)
             }
+            Spark(r, listOf(r[spot.dew] to c.s3, r[spot.temp] to c.s1), 5f, { num(it, 0) }, Modifier.fillMaxWidth().height(if (wide) 170.dp else 112.dp), full = true)
         }
 
         val leak = leaks(r, h.seen)
@@ -72,10 +82,11 @@ fun Front(h: Home, open: (String) -> Unit) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { s ->
                     Card(Modifier.weight(1f).clickable { open(s.key) }) {
-                        Text(s.name, color = c.soft, fontSize = 12.sp)
-                        Text(s.value, color = c.ink, fontSize = 20.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                        Text(s.note, color = c.soft, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spark(r, listOf(s.data to c.s1), s.least, Modifier.fillMaxWidth().padding(top = 4.dp).height(if (wide) 34.dp else 26.dp))
+                        Text(s.name, color = c.soft, fontSize = 12.sp, lineHeight = 14.sp)
+                        Text(s.value, color = c.ink, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        Text(s.note, color = c.soft, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(s.graph, color = c.soft, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                        Spark(r, listOf(s.data to c.s1), s.least, s.say, Modifier.fillMaxWidth().height(if (wide) 56.dp else 42.dp))
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -92,15 +103,40 @@ private fun Stat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(label, fontSize = 12.sp, color = look().soft); Text(value, fontSize = 18.sp, color = look().ink, fontWeight = FontWeight.Medium) }
 }
 
-/** Lines with no axes, all on one scale at least [least] tall. */
+/**
+ * Lines on one scale at least [least] tall, with the hours under them. [full] draws a round-number scale with a line every 6 hours;
+ * otherwise the highest and lowest values are written beside where they are, with a line at noon and midnight.
+ */
 @Composable
-private fun Spark(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Float, modifier: Modifier) {
+private fun Spark(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Float, say: (Float) -> String, modifier: Modifier, full: Boolean = false) {
+    val c = look(); val measurer = rememberTextMeasurer(); val style = TextStyle(fontSize = if (full) 11.sp else 9.sp, color = c.soft)
     Canvas(modifier) {
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for ((a, _) in lines) for (v in a) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
-        if (lo > hi) return@Canvas
+        if (lo > hi) { drawText(measurer.measure("No readings in 24 hours", style, maxLines = 2, constraints = Constraints(maxWidth = size.width.toInt()))); return@Canvas }
+        val top = hi; val bottom = lo
         if (hi - lo < least) { if (lo == 0f) hi = least else { val m = (hi + lo) / 2; lo = m - least / 2; hi = m + least / 2 } }
-        val x = { t: Long -> size.width * (t - r.from) / (r.to - r.from) }; val y = { v: Float -> 2f + (size.height - 4f) * (1 - (v - lo) / (hi - lo)) }
+        val marks = if (full) ticks(lo, hi).also { lo = it.first(); hi = it.last() } else listOf(top, bottom).distinctBy(say)
+        val texts = marks.map { it to measurer.measure(say(it), style) }
+        val gap = 4.dp.toPx(); val left = texts.maxOf { it.second.size.width } + gap; val line = texts[0].second.size.height.toFloat()
+        val y0 = line / 2; val h = size.height - line * 1.5f - 1.dp.toPx(); val thin = 1.dp.toPx()
+        val x = { t: Long -> left + (size.width - left) * (t - r.from) / (r.to - r.from) }; val y = { v: Float -> y0 + h * (1 - (v - lo) / (hi - lo)) }
+        var above = -line
+        texts.sortedByDescending { it.first }.forEach { (v, m) ->
+            drawLine(c.grid, Offset(left, y(v)), Offset(size.width, y(v)), thin)
+            val at = maxOf(y(v) - line / 2, above + line * 0.85f)              // two values close together stay readable
+            drawText(m, topLeft = Offset(left - gap - m.size.width, at)); above = at
+        }
+        var free = 0f; val step = if (full) 6L else 12L
+        var z = Instant.ofEpochSecond(r.from).atZone(zone).toLocalDate().atStartOfDay()
+        while (true) {
+            val t = z.atZone(zone).toEpochSecond(); z = z.plusHours(step)
+            if (t > r.to) break
+            if (t < r.from) continue
+            drawLine(c.grid, Offset(x(t), y0), Offset(x(t), y0 + h), thin)
+            val m = measurer.measure(hourName(t), style); val at = (x(t) - m.size.width / 2f).coerceIn(minOf(left, size.width - m.size.width), size.width - m.size.width)
+            if (at >= free) { drawText(m, topLeft = Offset(at, size.height - line)); free = at + m.size.width + gap }
+        }
         lines.forEach { (a, col) -> drawPath(linePath(r.t, a, x, y), col, style = Stroke(1.5.dp.toPx())) }
     }
 }

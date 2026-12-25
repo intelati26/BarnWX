@@ -85,27 +85,29 @@ fun panels(seen: Set<Field>): List<Panel> {
 }
 
 /** A small front card; tapping it opens the panels that carry its [key]. */
-class Tile(val key: String, val name: String, val value: String, val note: String, val data: FloatArray, val least: Float)
+class Tile(val key: String, val name: String, val value: String, val note: String, val data: FloatArray, val least: Float,
+           /** What the small graph shows, with its unit, and how its values are written. */
+           val graph: String, val say: (Float) -> String = { num(it, 0) })
 
 fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
     fun any(vararg f: Field) = f.any { it in seen }
     val speed = speeds.firstOrNull { it in seen }; val from = listOf(Field.DIR, Field.DIR10, Field.DIR2).firstOrNull { it in seen }
     val toward = from?.let { compass(r.last(it)) }; val gust = if (any(Field.GUST)) "gust ${num(r.last(Field.GUST), 0)}" else null
-    if (speed != null || gust != null) add(Tile("wind", "Wind", if (speed != null) "${num(r.last(speed), 0)} mph" else "$gust mph", listOfNotNull(toward, gust.takeIf { speed != null }).joinToString(), r[if (gust != null) Field.GUST else speed!!], 10f))
-    else if (from != null) add(Tile("wind", "Wind", toward!!, "direction only", FloatArray(r.size) { Float.NaN }, 1f))
-    if (any(Field.RH)) add(Tile("rh", "Humidity", "${num(r.last(Field.RH), 0)}%", "outdoor", r[Field.RH], 20f))
+    if (speed != null || gust != null) add(Tile("wind", "Wind", if (speed != null) "${num(r.last(speed), 0)} mph" else "$gust mph", listOfNotNull(toward, gust.takeIf { speed != null }).joinToString(), r[if (gust != null) Field.GUST else speed!!], 10f, if (gust != null) "Gust, mph" else "Speed, mph"))
+    else if (from != null) add(Tile("wind", "Wind", toward!!, "direction only", FloatArray(r.size) { Float.NaN }, 1f, ""))
+    if (any(Field.RH)) add(Tile("rh", "Humidity", "${num(r.last(Field.RH), 0)}%", "outdoor", r[Field.RH], 20f, "Humidity, %"))
     if (any(Field.PRES)) {
         val pres = r[Field.PRES]; val j = nearest(r.t, r.to - 1 - 10800)
-        add(Tile("pres", "Pressure", num(r.last(Field.PRES), 0), if (j < 0 || pres[j].isNaN()) "" else (r.last(Field.PRES) - pres[j]).let { "${if (it >= 0) "\u2191" else "\u2193"} ${num(abs(it), 1)} in 3 h" }, pres, 4f))
+        add(Tile("pres", "Pressure", num(r.last(Field.PRES), 0), if (j < 0 || pres[j].isNaN()) "" else (r.last(Field.PRES) - pres[j]).let { "${if (it >= 0) "\u2191" else "\u2193"} ${num(abs(it), 1)} in 3 h" }, pres, 4f, "Sea level, hPa"))
     }
-    if (any(Field.RDAY)) add(Tile("rain", "Rain", "${num(r.rainTotal.lastOrNull { !it.isNaN() } ?: Float.NaN, 2)} in", "in 24 h", r.rainTotal, 0.2f))
-    if (any(Field.SOLAR)) add(Tile("sun", "Sun", num(r.last(Field.SOLAR), 0), "W/m\u00B2" + if (any(Field.UV)) ", UV ${num(r.last(Field.UV), 0)}" else "", r[Field.SOLAR], 100f))
-    else if (any(Field.UV)) add(Tile("sun", "Sun", "UV ${num(r.last(Field.UV), 0)}", "index", r[Field.UV], 4f))
+    if (any(Field.RDAY)) add(Tile("rain", "Rain", "${num(r.rainTotal.lastOrNull { !it.isNaN() } ?: Float.NaN, 2)} in", "in 24 h", r.rainTotal, 0.2f, "Total, in") { num(it, 2) })
+    if (any(Field.SOLAR)) add(Tile("sun", "Sun", num(r.last(Field.SOLAR), 0), "W/m\u00B2" + if (any(Field.UV)) ", UV ${num(r.last(Field.UV), 0)}" else "", r[Field.SOLAR], 100f, "Solar, W/m\u00B2"))
+    else if (any(Field.UV)) add(Tile("sun", "Sun", "UV ${num(r.last(Field.UV), 0)}", "index", r[Field.UV], 4f, "UV index"))
     if (any(Field.LDAY)) add(Tile("lightning", "Lightning", if (r.has(Field.LDAY)) r.strikes.fold(0f) { a, x -> if (x.isNaN()) a else a + x }.toInt().toString() else "-",
-        if (!r.has(Field.LDAY)) "no readings" else r.strikeDist.lastOrNull { !it.isNaN() }?.let { "last ${num(it, 0)} mi" } ?: "none in 24 h", r.strikes, 5f))
+        if (!r.has(Field.LDAY)) "no readings" else r.strikeDist.lastOrNull { !it.isNaN() }?.let { "last ${num(it, 0)} mi" } ?: "none in 24 h", r.strikes, 5f, "Strikes, 5 min"))
     fun room(key: String, name: String, t: Field, rh: Field) {
-        if (any(t)) add(Tile(key, name, "${num(r.last(t), 0)}\u00B0", if (any(rh)) "${num(r.last(rh), 0)}% humidity" else "temperature", r[t], 5f))
-        else if (any(rh)) add(Tile(key, name, "${num(r.last(rh), 0)}%", "humidity", r[rh], 20f))
+        if (any(t)) add(Tile(key, name, "${num(r.last(t), 0)}\u00B0", if (any(rh)) "${num(r.last(rh), 0)}% humidity" else "temperature", r[t], 5f, "Temperature, \u00B0F"))
+        else if (any(rh)) add(Tile(key, name, "${num(r.last(rh), 0)}%", "humidity", r[rh], 20f, "Humidity, %"))
     }
     room("in", "Indoor", Field.TIN, Field.RHIN)
     for (n in 1..10) room("temp$n", Names.of("temp", n), Field.T[n - 1], Field.RHS[n - 1])
@@ -115,30 +117,30 @@ fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
     val carbon = co2?.let { "CO\u2082 ${num(r.last(it), 0)}" }
     if (pm != null) {
         val (dust, index) = pm; val q = r.last(index)
-        add(Tile("air", "Air", if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", carbon ?: if (dust == Field.PM25) "PM2.5 outdoor" else "PM2.5 indoor", r[dust], 10f))
-    } else if (co2 != null) add(Tile("air", "Air", num(r.last(co2), 0), "ppm CO\u2082", r[co2], 200f))
-    else if (any(Field.PM10IN)) add(Tile("air", "Air", num(r.last(Field.PM10IN), 0), "PM10 indoor", r[Field.PM10IN], 10f))
+        add(Tile("air", "Air", if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", carbon ?: if (dust == Field.PM25) "PM2.5 outdoor" else "PM2.5 indoor", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3"))
+    } else if (co2 != null) add(Tile("air", "Air", num(r.last(co2), 0), "ppm CO\u2082", r[co2], 200f, "CO\u2082, ppm"))
+    else if (any(Field.PM10IN)) add(Tile("air", "Air", num(r.last(Field.PM10IN), 0), "PM10 indoor", r[Field.PM10IN], 10f, "PM10, \u00B5g/m\u00B3"))
     else room("air", "Air sensor", Field.TAIR, Field.RHAIR)
     for (n in 1..10) {
         val m = Field.SOILM[n - 1]; val t = Field.SOILT[n - 1]; val c = Field.SOILC.getOrNull(n - 1); val name = Names.of("soil", n)
         val more = if (any(t)) "soil ${num(r.last(t), 0)}\u00B0" else "soil moisture"
-        if (any(m)) add(Tile("soil$n", name, "${num(r.last(m), 0)}%", more, r[m], 10f))
-        else if (c != null && any(c)) add(Tile("soil$n", name, "${num(r.last(c), 0)} cb", if (any(t)) more else "soil tension", r[c], 10f))
-        else if (any(t)) add(Tile("soil$n", name, "${num(r.last(t), 0)}\u00B0", "soil temperature", r[t], 5f))
+        if (any(m)) add(Tile("soil$n", name, "${num(r.last(m), 0)}%", more, r[m], 10f, "Moisture, %"))
+        else if (c != null && any(c)) add(Tile("soil$n", name, "${num(r.last(c), 0)} cb", if (any(t)) more else "soil tension", r[c], 10f, "Tension, cb"))
+        else if (any(t)) add(Tile("soil$n", name, "${num(r.last(t), 0)}\u00B0", "soil temperature", r[t], 5f, "Temperature, \u00B0F"))
     }
-    Field.LEAF.forEachIndexed { i, f -> if (any(f)) add(Tile("leaf${i + 1}", Names.of("leaf", i + 1), "${num(r.last(f), 0)}%", "leaf wetness", r[f], 10f)) }
+    Field.LEAF.forEachIndexed { i, f -> if (any(f)) add(Tile("leaf${i + 1}", Names.of("leaf", i + 1), "${num(r.last(f), 0)}%", "leaf wetness", r[f], 10f, "Wetness, %")) }
     val et = if (any(Field.ETOS)) Field.ETOS else Field.ETRS
-    if (any(et)) add(Tile("plants", "Plants", num(r.last(et), 2), "in/day evaporated", r[et], 0.05f))
-    else if (any(Field.GDD)) add(Tile("plants", "Plants", num(r.last(Field.GDD), 0), "degree days", r[Field.GDD], 5f))
+    if (any(et)) add(Tile("plants", "Plants", num(r.last(et), 2), "in/day evaporated", r[et], 0.05f, "Water, in/day") { num(it, 2) })
+    else if (any(Field.GDD)) add(Tile("plants", "Plants", num(r.last(Field.GDD), 0), "degree days", r[Field.GDD], 5f, "Degree days"))
     val leaks = Field.LEAK.filter { it in seen }
     if (leaks.isNotEmpty()) {
         val wet = leaks(r, seen); val worst = wet.firstOrNull() ?: leaks[0]; val lost = leaks.count { r.last(it) == 2f }
         add(Tile("leak", "Leaks", if (wet.isNotEmpty()) "Leak" else if (leaks.any { r.last(it) == 0f }) "None" else "-",
-            if (wet.isNotEmpty()) wet.joinToString { leakName(it) } else if (lost > 0) "$lost offline" else "${leaks.size} watched", FloatArray(r.size) { i -> r[worst][i].let { if (it.isNaN()) it else if (it == 1f) 1f else 0f } }, 1f))
+            if (wet.isNotEmpty()) wet.joinToString { leakName(it) } else if (lost > 0) "$lost offline" else "${leaks.size} watched", FloatArray(r.size) { i -> r[worst][i].let { if (it.isNaN()) it else if (it == 1f) 1f else 0f } }, 1f, leakName(worst)) { if (it >= 1f) "leak" else "dry" })
     }
     val relays = Field.RELAY.filter { it in seen }
     if (relays.isNotEmpty()) { val on = relays.filter { r.last(it) >= 1f }
-        add(Tile("relay", "Relays", "${on.size} on", on.joinToString { Names.of("relay", Field.RELAY.indexOf(it) + 1) }.ifEmpty { "of ${relays.size}" }, r[on.firstOrNull() ?: relays[0]], 1f)) }
+        add(Tile("relay", "Relays", "${on.size} on", on.joinToString { Names.of("relay", Field.RELAY.indexOf(it) + 1) }.ifEmpty { "of ${relays.size}" }, r[on.firstOrNull() ?: relays[0]], 1f, Names.of("relay", Field.RELAY.indexOf(on.firstOrNull() ?: relays[0]) + 1)) { if (it >= 1f) "on" else "off" }) }
 }
 
 /** Leak detectors that report water now. */
