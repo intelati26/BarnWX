@@ -14,6 +14,8 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.compose.material3:material3:1.12.0-alpha03")
     implementation("org.xerial:sqlite-jdbc:3.55.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")          // the window's thread as the main one; Android brings its own
     implementation("org.tukaani:xz:1.10")
 }
 

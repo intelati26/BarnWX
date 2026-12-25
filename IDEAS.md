@@ -9,10 +9,12 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out.
 - **One-screen front** with small graphs, and a **month calendar** with summary.
 - **Desktop version**: the same screens in a window.
 - **Records**: station records, counted days and streaks, dry and wet spells.
+- **Live readings**: both versions fetch what is new every 5 minutes while open, and older readings back to a month or to the start of the record.
+- **Widget**: temperature, feels like and today's rain, with a background update.
+- **Missed lows and highs**: marked where a gap in the readings may hide the real one.
 - **Theme**: follow phone, light gray, dark, OLED black.
 
 ## Next
-- **Live fill-in**: fetch only readings newer than the last stored one, just after each 5-minute boundary; a background job keeps the table current. API keys go in app settings or a small backend, never in the APK.
 - **History**: compare days and the same day across years; month and season views.
 
 ## Nearby stations and map (chosen next idea)

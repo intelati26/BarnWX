@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
                 drawn = {
                     logBench("first frame with data at +${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms since process start")
                     reportFullyDrawn()
+                    place.updated()
                 })
         }
     }

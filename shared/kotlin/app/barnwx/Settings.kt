@@ -1,7 +1,7 @@
 package app.barnwx
 
 /**
- * Everything the user can change (so far the theme). A setting is read and written here, and is then
+ * Everything the user can change. A setting is read and written here, and is then
  * part of every backup without more work. Names of secrets must end in "_key" or "_token": those never leave the device.
  */
 object Settings {
@@ -13,6 +13,8 @@ object Settings {
     fun set(db: Sql, name: String, value: String) {
         db.put("settings", "REPLACE", "k" to name, "v" to value)
     }
+
+    fun remove(db: Sql, name: String) = db.exec("DELETE FROM settings WHERE k = ?", name)
 
     /** A setting from a backup: only if this phone has not set it itself. */
     fun restore(db: Sql, name: String, value: String) {

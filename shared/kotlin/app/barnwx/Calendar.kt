@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,11 +46,12 @@ private class Cell(val day: Day, val from: Int, val to: Int, val rainByHour: Flo
 @Composable
 fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int) -> Unit) {
     val c = look()
+    val canAsk = remember(Live.asked) { Live.ready(h.db.sql) }          // with keys, earlier months can be downloaded
     val byDate = remember(h) { h.days.withIndex().associate { it.value.date to it.index } }
     val first = h.days.last().date; val last = h.days.first().date
     val days = remember(h, month) { (1..month.lengthOfMonth()).mapNotNull { byDate[month.atDay(it)]?.let { i -> h.days[i] } } }
     val r by produceState<Readings?>(null, h, month) {
-        value = null
+        if (value?.from != days.minOfOrNull { it.start }) value = null          // another month; an update of this one keeps it on screen
         if (days.isNotEmpty()) value = withContext(Dispatchers.IO) { h.db.readings(days.minOf { it.start }, days.maxOf { it.end }, "month", listOf(Field.TEMP, Field.DEW, Field.SOLAR, Field.RDAY)) }
     }
     val cells = remember(r, days) {
@@ -66,7 +68,7 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Arrow("\u2039", month > YearMonth.from(first)) { go(month.minusMonths(1)) }
+            Arrow("\u2039", month > YearMonth.from(first) || canAsk && month.year > 2010) { go(month.minusMonths(1)) }
             Text(month.format(monthName), color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             Arrow("\u203A", month < YearMonth.from(last)) { go(month.plusMonths(1)) }
         }
@@ -88,8 +90,23 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
                 repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+        if (canAsk) Card { Download(month) }
         if (days.isNotEmpty()) Card { Summary(days, r) }
     }
+}
+
+/** Fetches older readings: back to the month on screen, or the whole record. */
+@Composable
+private fun Download(month: YearMonth) {
+    val c = look(); val running = Live.want != null
+    Text("Download from Ambient", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    if (Live.progress.isNotEmpty()) Text(Live.progress, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+    if (running) TextButton({ Live.want = null }) { Text("Stop") }
+    else FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton({ Live.want = Live.Want(month.atDay(1)) }) { Text("Back to ${month.format(monthName)}") }
+        TextButton({ Live.want = Live.Want(null) }) { Text("Full history") }
+    }
+    Text("Go to an earlier month with the arrow to pick how far back. Days already complete here are skipped.", color = c.soft, fontSize = 12.sp)
 }
 
 @Composable
@@ -109,8 +126,8 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Floa
             if (d != null && d.strikes > 0) Text("\u26A1${d.strikes.toInt()}", color = c.ink, fontSize = 9.sp, lineHeight = 12.sp)
         }
         if (d == null) return@Column
-        Text("${num(d.tmax, 0)}\u00B0", color = c.s2, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
-        Text("${num(d.tmin, 0)}\u00B0", color = c.s1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
+        Text(d.high(), color = c.s2, maxLines = 1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
+        Text(d.low(), color = c.s1, maxLines = 1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
         Text(if (d.rain > 0.01f) "${num(d.rain, 2)}\"" else "", color = c.s3, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
             if (cell == null || r == null) return@Canvas
@@ -134,11 +151,11 @@ private fun Summary(days: List<Day>, r: Readings?) {
     val whole = days.filter { it.whole }
     val rows = buildList {
         add("Days reporting" to "${days.size}")
-        days.maxBy { it.tmax }.let { add("Highest" to on(it.tmax, it, dec = 1)) }
-        days.minBy { it.tmin }.let { add("Lowest" to on(it.tmin, it, dec = 1)) }
+        days.maxBy { it.tmax }.let { add("Highest" to "${it.high(1)} (${it.date.format(short)})") }
+        days.minBy { it.tmin }.let { add("Lowest" to "${it.low(1)} (${it.date.format(short)})") }
         add("Average" to "${num((days.sumOf { it.tmean.toDouble() * it.n } / days.sumOf { it.n }).toFloat(), 1)}\u00B0")
-        whole.maxByOrNull { it.tmin }?.let { add("Warmest low" to on(it.tmin, it)) }
-        whole.minByOrNull { it.tmax }?.let { add("Coolest high" to on(it.tmax, it)) }
+        whole.filter { !it.lowOpen }.maxByOrNull { it.tmin }?.let { add("Warmest low" to on(it.tmin, it)) }
+        whole.filter { !it.highOpen }.minByOrNull { it.tmax }?.let { add("Coolest high" to on(it.tmax, it)) }
         days.filter { !it.dmax.isNaN() }.maxByOrNull { it.dmax }?.let { add("Highest dew point" to on(it.dmax, it)) }
         days.filter { !it.dmin.isNaN() }.minByOrNull { it.dmin }?.let { add("Lowest dew point" to on(it.dmin, it)) }
         r?.let { q -> val dew = q[Field.DEW].filter { !it.isNaN() }; if (dew.isNotEmpty()) add("Average dew point" to "${num(dew.average().toFloat(), 1)}\u00B0") }
@@ -153,6 +170,7 @@ private fun Summary(days: List<Day>, r: Readings?) {
         }
     }
     Text("Month summary", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    if (days.any { it.lowOpen || it.highOpen }) Text("\u2264 or \u2265: readings are missing where the real low or high may have been.", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
     rows.forEach { (k, v) -> Row(Modifier.fillMaxWidth().padding(top = 3.dp)) { Text(k, color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(v, color = c.ink, fontSize = 13.sp) } }
 }
 
@@ -167,8 +185,8 @@ fun MonthList(h: Home, open: (YearMonth) -> Unit) {
             Card(Modifier.clickable { open(month) }) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(month.format(monthName), color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    Text("${num(days.maxOf { it.tmax }, 0)}\u00B0", color = c.s2, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("  ${num(days.minOf { it.tmin }, 0)}\u00B0", color = c.s1, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(days.maxBy { it.tmax }.high(), color = c.s2, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("  ${days.minBy { it.tmin }.low()}", color = c.s1, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
                 val strikes = days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }
                 val gust = days.filter { !it.gust.isNaN() }.maxOfOrNull { it.gust } ?: Float.NaN

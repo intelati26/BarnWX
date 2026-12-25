@@ -13,7 +13,7 @@ Only the fields listed are copied: never the record's passkey, device id or loca
 
 Cleaning: PM of 999.9 (sensor error) and rain events over 30 in are left out. Rain and strikes per day are summed from counter
 increases, because the station can report yesterday's total in the first reading after midnight."""
-import datetime as D, json, math, os, sqlite3, sys
+import bisect, datetime as D, json, math, os, sqlite3, sys
 from config import setting
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else setting('ARCHIVE')
@@ -58,7 +58,28 @@ def vapor(dew_f):
 
 DAILY = '''day INTEGER PRIMARY KEY, start_t INTEGER, end_t INTEGER, n INTEGER, tmin REAL, tmin_t INTEGER, tmax REAL, tmax_t INTEGER, tmean REAL,
  dmin REAL, dmax REAL, rhmin REAL, rhmax REAL, vp REAL, gust REAL, gust_t INTEGER, wmean REAL, wdir REAL, pmin REAL, pmax REAL, dp3 REAL, dp3_t INTEGER,
- rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER'''
+ rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER, low_open INTEGER, high_open INTEGER'''
+DAILY_VERSION = '2'      # raise with DAILY in Store.kt when the daily table changes
+# minutes missing -> how far (F) the temperature can stray beyond the readings beside a gap; the same table as Daily.kt
+STRAY = [(60, 2.0), (120, 3.0), (240, 5.9), (480, 11.5)]
+
+
+def stray(m):
+    if m > STRAY[-1][0]: return math.inf
+    for (a, x), (b, y) in zip(STRAY, STRAY[1:]):
+        if m <= b: return x + (y - x) * max(0, m - a) / (b - a)
+
+
+def missed(before, day, after, start, end):
+    """Whether the real low, and high, may lie in a gap (see open() in Daily.kt). Each reading is (time, temperature)."""
+    lo, hi = min(v for _, v in day), max(v for _, v in day)
+    low = high = before is None and day[0][0] - start >= 3600
+    seq = ([before] if before else []) + day + ([after] if after else [])
+    for (t0, a), (t1, b) in zip(seq, seq[1:]):
+        if min(t1, end) - max(t0 + 300, start) < 3600: continue
+        s = stray((t1 - t0 - 300) / 60)
+        low |= min(a, b) - s < lo; high |= max(a, b) + s > hi
+    return int(low), int(high)
 
 
 def main():
@@ -80,6 +101,7 @@ def main():
     o.execute('create table meta (k TEXT PRIMARY KEY, v TEXT)')
     zone = os.environ.get('TZ') or os.path.realpath('/etc/localtime').split('zoneinfo/')[-1]
     o.execute("insert into meta values ('zone', ?)", (zone,))
+    o.execute("insert into meta values ('daily', ?)", (DAILY_VERSION,))
     o.execute('create table airport (station TEXT, t INTEGER, temp REAL, dew REAL, rh REAL, wind REAL, gust REAL, pres REAL, PRIMARY KEY (station, t)) WITHOUT ROWID')
     o.executemany('insert into airport values (?,?,?,?,?,?,?,?)', airport)
 
@@ -102,6 +124,7 @@ def main():
                 a['last_wet'] = t; a['wet'] = max(a['wet'], (t - a['spell']) // 60 + 5)
         if r[IX['lday']] is not None: a['lt'] = True
 
+    temps = [(t, val(r, 'temp')) for t, r in rows if r[IX['temp']] is not None]; at = [t for t, _ in temps]
     out = []
     for day, a in sorted(days.items()):
         s = lambda c: [(val(r, c), t) for t, r in a['r'] if r[IX[c]] is not None]
@@ -119,12 +142,14 @@ def main():
                 if p is not None and (best[0] is None or abs(q - p) > abs(best[0])): best = (q - p, t)
             return best
         P = v('pres'); d3 = change(pres_at, 'pres', 10800); d24 = change(temp_at, 'temp', 86400)
+        s0, e0 = mid(day), mid(day + D.timedelta(days=1)); i, j = bisect.bisect_left(at, s0), bisect.bisect_left(at, e0)
+        gaps = missed(temps[i - 1] if i else None, temps[i:j], temps[j] if j < len(temps) else None, s0, e0)
         mn = lambda q, f: f(q) if q else None
         out.append((day.year * 10000 + day.month * 100 + day.day, mid(day), mid(day + D.timedelta(days=1)), len(T), lo[0], lo[1], hi[0], hi[1], sum(q for q, _ in T) / len(T),
                     mn(v('dew'), min), mn(v('dew'), max), mn(v('rh'), min), mn(v('rh'), max), sum(vapor(q) for q in v('dew')) / len(v('dew')), g[0], g[1],
                     sum(v('wind')) / len(v('wind')), math.degrees(math.atan2(x, y)) % 360 if ws else None, mn(P, min), mn(P, max), *d3,
-                    round(a['rain'], 2), a['wet'], mn(v('solar'), max), mn(v('uv'), max), int(a['strikes']) if a['lt'] else None, a['near'], *d24))
-    o.executemany(f"insert into daily values ({','.join('?' * 30)})", out)
+                    round(a['rain'], 2), a['wet'], mn(v('solar'), max), mn(v('uv'), max), int(a['strikes']) if a['lt'] else None, a['near'], *d24, *gaps))
+    o.executemany(f"insert into daily values ({','.join('?' * 32)})", out)
     o.commit(); o.execute('vacuum'); o.close(); os.replace(tmp, OUT)
     print(len(rows), 'readings,', len(out), 'days,', len(airport), 'airport rows kept ->', os.path.getsize(OUT) // 1024, 'KB')
 

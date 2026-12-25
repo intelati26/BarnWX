@@ -2,6 +2,8 @@ package app.barnwx
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.Alignment
@@ -18,7 +20,7 @@ import java.time.LocalDate
 
 private fun backupName() = "barnwx-${LocalDate.now(zone)}.csv.xz"
 
-/** Settings: theme, backup and restore. [changed] is called after an import added readings. */
+/** Settings: theme, live readings, backup and restore. [changed] is called after an import added readings. */
 @Composable
 fun DataScreen(db: Db, readings: Long, changed: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -51,6 +53,7 @@ fun DataScreen(db: Db, readings: Long, changed: () -> Unit) {
                 Text("  $name", color = c.ink, fontSize = 15.sp)
             }
         }
+        Keys(db)
         Text("Your data", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Text("$readings readings stored on this $deviceName. Keep a backup somewhere else. A backup holds the readings and your settings, never API keys.", color = c.soft, fontSize = 13.sp)
         files.share?.let { share ->
@@ -60,5 +63,27 @@ fun DataScreen(db: Db, readings: Long, changed: () -> Unit) {
         Button(onClick = { files.open() }, enabled = !busy) { Text("Import a backup") }
         Text("Import adds readings that are missing and never changes stored ones.", color = c.soft, fontSize = 12.sp)
         if (said.isNotEmpty()) Text(said, color = c.ink, fontSize = 14.sp)
+    }
+}
+
+/** The Ambient keys and what the last update did. */
+@Composable
+private fun Keys(db: Db) {
+    val c = look()
+    val ready = remember(Live.asked) { Live.ready(db.sql) }
+    Text("Live readings", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    if (ready) {
+        Text(if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" }, color = c.ink, fontSize = 14.sp)
+        Text("While the app is open it looks for new readings every 5 minutes, and fills in whatever it missed. The keys stay on this $deviceName.", color = c.soft, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { Live.asked++ }, enabled = !Live.busy) { Text("Update now") }
+            Button(onClick = { Live.forgetKeys(db.sql) }, enabled = !Live.busy) { Text("Remove keys") }
+        }
+    } else {
+        var api by remember { mutableStateOf("") }; var app by remember { mutableStateOf("") }
+        Text("Add both keys from your account page at ambientweather.net to keep the readings current. They stay on this $deviceName and are sent only to Ambient.", color = c.soft, fontSize = 13.sp)
+        OutlinedTextField(api, { api = it }, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(app, { app = it }, Modifier.fillMaxWidth(), label = { Text("Application key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+        Button(onClick = { Live.setKeys(db.sql, api, app) }, enabled = api.isNotBlank() && app.isNotBlank()) { Text("Save keys") }
     }
 }

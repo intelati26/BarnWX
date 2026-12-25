@@ -49,7 +49,10 @@ class ComputerPlace : Place {
     override val scratch = File(dir, "seed.tmp.db")
     override val stamp = from?.lastModified()?.toString()
     override fun seed(to: File) { from!!.copyTo(to, overwrite = true) }
-    override fun connect(f: File): Sql = ComputerSql(DriverManager.getConnection("jdbc:sqlite:${f.path}"))
+    override fun connect(f: File): Sql {
+        f.createNewFile(); f.setReadable(false, false); f.setReadable(true, true)          // it can hold the API keys: for this user only
+        return ComputerSql(DriverManager.getConnection("jdbc:sqlite:${f.path}"))
+    }
 }
 
 /** One connection, one user at a time. */

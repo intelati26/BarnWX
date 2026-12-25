@@ -27,6 +27,41 @@ object Daily {
         }
     }
 
+    /**
+     * How far (F) the temperature can stray beyond the readings on both sides of a gap, by minutes missing: 99% of gaps cut into this
+     * station's complete days stayed within it. A shorter gap than the first hardly ever hides a low or high; a longer one than the last always may.
+     */
+    private val STRAY = listOf(60.0 to 2.0, 120.0 to 3.0, 240.0 to 5.9, 480.0 to 11.5)
+    private fun stray(minutes: Double): Double {
+        val j = STRAY.indexOfFirst { minutes <= it.first }
+        if (j < 0) return Double.POSITIVE_INFINITY
+        if (j == 0) return STRAY[0].second
+        val (a, x) = STRAY[j - 1]; val (b, y) = STRAY[j]
+        return x + (y - x) * (minutes - a) / (b - a)
+    }
+
+    /**
+     * Whether the day's low, and its high, may lie in a gap: an hour or more of it missing, with a reading beside the gap close enough to the
+     * low or high found. The end of the newest day is not a gap yet. The very first day has nothing before it, so its start counts as one.
+     */
+    private fun open(db: Sql, times: List<Long>, temps: List<Double>, start: Long, end: Long): Pair<Boolean, Boolean> {
+        fun beside(where: String, t: Long) = db.query("SELECT t, temp FROM obs WHERE t $where ? AND temp IS NOT NULL ORDER BY t ${if (where == "<") "DESC" else "ASC"} LIMIT 1", t) {
+            if (it.next()) it.getLong(0) to it.getInt(1) / Field.TEMP.scale.toDouble() else null
+        }
+        val all = listOfNotNull(beside("<", start)) + times.zip(temps) + listOfNotNull(beside(">=", end))
+        val low = temps.min(); val high = temps.max()
+        var l = false; var h = false
+        if (all[0].first >= start && all[0].first - start >= 3600) { l = true; h = true }
+        for (i in 1 until all.size) {
+            val (t0, a) = all[i - 1]; val (t1, b) = all[i]
+            if (min(t1, end) - max(t0 + 300, start) < 3600) continue
+            val s = stray((t1 - t0 - 300) / 60.0)
+            if (min(a, b) - s < low) l = true
+            if (max(a, b) + s > high) h = true
+        }
+        return l to h
+    }
+
     private class Raw(val t: LongArray, val v: Array<IntArray?>) {
         fun has(f: Field, i: Int) = v[f.ordinal]!![i] != Int.MIN_VALUE
         fun raw(f: Field, i: Int) = v[f.ordinal]!![i]
@@ -114,6 +149,7 @@ object Daily {
             val vapor = if (dew.isEmpty()) null else dew.sumOf { val c = (r[Field.DEW, it] - 32) / 1.8; 6.112 * exp(17.67 * c / (c + 243.5)) } / dew.size
             val lo = first(temps, Field.TEMP, -1)!!; val hi = first(temps, Field.TEMP, 1)!!
             val gust = first(rows(Field.GUST), Field.GUST, 1)
+            val (lowOpen, highOpen) = open(db, temps.map { r.t[it] }, temps.map { r[Field.TEMP, it] }, start, end)
             val d3 = change(presAt, Field.PRES, 10800); val d24 = change(tempAt, Field.TEMP, 86400)
 
             db.put("daily", "REPLACE",
@@ -124,7 +160,7 @@ object Daily {
                 "wdir" to (if (blown) (Math.toDegrees(atan2(x, y)) + 360) % 360 else null),
                 "pmin" to low(Field.PRES), "pmax" to high(Field.PRES), "dp3" to d3.first, "dp3_t" to d3.second,
                 "rain" to (Math.round(rain * 100) / 100.0), "wet" to wet, "solar" to high(Field.SOLAR), "uv" to high(Field.UV),
-                "strikes" to (if (lightning) strikes.toInt() else null), "near" to near, "d24" to d24.first, "d24_t" to d24.second)
+                "strikes" to (if (lightning) strikes.toInt() else null), "near" to near, "d24" to d24.first, "d24_t" to d24.second, "low_open" to (if (lowOpen) 1 else 0), "high_open" to (if (highOpen) 1 else 0))
         }
     }
 }

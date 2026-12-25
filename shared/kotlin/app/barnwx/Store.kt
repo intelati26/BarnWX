@@ -23,12 +23,15 @@ object Store {
         check(tmp.renameTo(to)) { "could not put the database in place" }
     }
 
+    /** Raised when the daily table changes; also in prep_db.py. */
+    private const val DAILY = "2"
+
     // The same tables tools/prep_db.py makes, for a start without a packaged database (a backup can then fill them).
     private val TABLES = listOf(
         "obs (t INTEGER PRIMARY KEY, ${Field.entries.joinToString(", ") { "${it.col} INTEGER" }})",
         "daily (day INTEGER PRIMARY KEY, start_t INTEGER, end_t INTEGER, n INTEGER, tmin REAL, tmin_t INTEGER, tmax REAL, tmax_t INTEGER, tmean REAL, " +
             "dmin REAL, dmax REAL, rhmin REAL, rhmax REAL, vp REAL, gust REAL, gust_t INTEGER, wmean REAL, wdir REAL, pmin REAL, pmax REAL, dp3 REAL, dp3_t INTEGER, " +
-            "rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER)",
+            "rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER, low_open INTEGER, high_open INTEGER)",
         "airport (station TEXT, t INTEGER, temp REAL, dew REAL, rh REAL, wind REAL, gust REAL, pres REAL, PRIMARY KEY (station, t)) WITHOUT ROWID",
         "meta (k TEXT PRIMARY KEY, v TEXT)", "settings (k TEXT PRIMARY KEY, v TEXT)")
 
@@ -37,6 +40,7 @@ object Store {
         val fresh = !f.exists()
         if (fresh && stamp != null) unpack(place, f)
         val db = place.connect(f)
+        if (!fresh && meta(db, "daily") != DAILY) db.exec("DROP TABLE IF EXISTS daily")      // an older version's; redone below
         TABLES.forEach { db.exec("CREATE TABLE IF NOT EXISTS $it") }
         if (!fresh) addColumns(db)
         if (!fresh && stamp != null && meta(db, "seed") != stamp) {
@@ -57,8 +61,8 @@ object Store {
             }
         }
         if (stamp != null) setMeta(db, "seed", stamp)
-        // days are cut in the device's time zone; redo them all if it is not the one they were cut in
-        if (meta(db, "zone") != zone.id) {
+        // days are cut in the device's time zone; redo them all if it is not the one they were cut in, or if the daily table has gained something
+        if (meta(db, "zone") != zone.id || meta(db, "daily") != DAILY) {
             db.transaction {
                 db.exec("DELETE FROM daily")
                 val span = db.query("SELECT MIN(t), MAX(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) to it.getLong(1) }
@@ -66,9 +70,9 @@ object Store {
                     val first = Daily.dayOf(span.first, zone); val last = Daily.dayOf(span.second, zone)
                     Daily.rebuild(db, generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList(), zone)
                 }
-                setMeta(db, "zone", zone.id)
+                setMeta(db, "zone", zone.id); setMeta(db, "daily", DAILY)
             }
-            logBench("daily table redone for time zone ${zone.id}")
+            logBench("daily table redone, time zone ${zone.id}")
         }
         return db
     }
@@ -83,10 +87,28 @@ object Store {
     private fun change(db: Sql, add: ((Long) -> Unit) -> Unit): Int = db.transaction {
         var n = 0
         val days = TreeSet<LocalDate>()
-        // the day itself, and the next one: its 24-hour change and counters look back into this one
-        add { t -> n++; val d = Daily.dayOf(t, zone); days.add(d); days.add(d.plusDays(1)) }
+        add { t -> n++; days.add(Daily.dayOf(t, zone)) }
+        // and the nearest days with readings, past any outage: the next one's 24-hour change and counters look back into this one,
+        // and both may have a gap that reaches this day
+        days.toList().forEach { d ->
+            val end = d.plusDays(1).atStartOfDay(zone).toEpochSecond()
+            val start = d.atStartOfDay(zone).toEpochSecond()
+            db.query("SELECT MAX(t) FROM obs WHERE t < ?", start) { it.next(); if (it.isNull(0)) null else it.getLong(0) }?.let { days.add(Daily.dayOf(it, zone)) }
+            db.query("SELECT MIN(t) FROM obs WHERE t >= ?", end) { it.next(); if (it.isNull(0)) null else it.getLong(0) }?.let { days.add(Daily.dayOf(it, zone)) }
+        }
         Daily.rebuild(db, days.toList(), zone)
         n
+    }
+
+    /** Stores the readings of an update that are not already there; returns how many were new. */
+    fun add(db: Sql, rows: List<Pair<Long, Array<Long?>>>): Int = change(db) { touched ->
+        db.insert("INSERT OR IGNORE INTO obs (t,${Field.entries.joinToString(",") { it.col }}) VALUES (?${",?".repeat(Field.entries.size)})").use { st ->
+            for ((t, v) in rows) {
+                st.clear(); st.bind(1, t)
+                v.forEachIndexed { i, x -> if (x != null) st.bind(i + 2, x) }
+                if (st.run()) touched(t)
+            }
+        }
     }
 
     /** Writes every reading to [out]; returns how many. */

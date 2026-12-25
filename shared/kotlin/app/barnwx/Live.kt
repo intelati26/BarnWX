@@ -1,0 +1,226 @@
+package app.barnwx
+
+import androidx.compose.runtime.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.*
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlin.random.Random
+
+/**
+ * Readings from Ambient Weather, the same way on every device: everything after the last stored reading (the previous week if there is none),
+ * oldest first, a day per request; and older ones back to a chosen month or to the start of the record when asked.
+ * Each page is stored before the next is asked for, so an interrupted catch-up carries on where it stopped and leaves no hole.
+ */
+object Live {
+    const val API_KEY = "ambient_api_key"
+    const val APP_KEY = "ambient_app_key"
+    private const val STATION = "ambient_station_key"          // the station's hardware address; named so that it stays out of backups too
+    private const val PAGE = 288                               // the most the service returns: one day of 5-minute readings
+    private const val WINDOW = 287 * 300L                      // a little under a page, so no reading falls between two pages
+    private const val WEEK = 7 * 86400L
+
+    /** What the last update did, for the screen. */
+    var said by mutableStateOf("")
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    var failed by mutableStateOf(false)
+        private set
+
+    /** Bumped to look again at once: the keys changed, or the user asked. */
+    var asked by mutableIntStateOf(0)
+
+    /** A download of older readings: back to a day, or to the start of the record. */
+    class Want(val back: LocalDate?)
+    var want by mutableStateOf<Want?>(null)
+    var progress by mutableStateOf("")
+        private set
+
+    private class Refused(m: String) : IOException(m)
+
+    private fun key(db: Sql, name: String) = Settings.get(db, name)?.ifBlank { null } ?: System.getenv(name.uppercase())?.ifBlank { null }
+    fun ready(db: Sql) = key(db, API_KEY) != null && key(db, APP_KEY) != null
+
+    fun setKeys(db: Sql, api: String, app: String) {
+        Settings.set(db, API_KEY, api.trim()); Settings.set(db, APP_KEY, app.trim()); Settings.remove(db, STATION); asked++
+    }
+    fun forgetKeys(db: Sql) { listOf(API_KEY, APP_KEY, STATION).forEach { Settings.remove(db, it) }; said = ""; failed = false; asked++ }
+
+    /** Updates now and just after every 5-minute mark, while the app can be seen. [changed] is called when readings were added. */
+    @Composable
+    fun Keep(db: Sql, changed: () -> Unit) {
+        val owner = LocalLifecycleOwner.current
+        val tell by rememberUpdatedState(changed)
+        LaunchedEffect(db, asked, owner) {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (withContext(Dispatchers.IO) { ready(db) }) {
+                    busy = true
+                    val now = System.currentTimeMillis() / 1000
+                    try {
+                        val n = refresh(db, now) { tell() }
+                        said = "Checked at ${clockTime(now)}: " + if (n == 0) "nothing new" else if (n == 1) "1 new reading" else "$n new readings"
+                        failed = false
+                    } catch (e: IOException) {
+                        said = "Update failed at ${clockTime(now)}: ${e.message}"; failed = true
+                        if (e is Refused) return@repeatOnLifecycle           // asking again with the same keys cannot help
+                    } finally { busy = false }
+                    // a reading shows up within a minute of its mark; the random part keeps two devices from asking at the same moment
+                    val at = System.currentTimeMillis()
+                    delay(300_000 - at % 300_000 + 60_000 + Random.nextLong(45_000))
+                }
+            }
+        }
+    }
+
+    /** Runs the download the user asked for. It lives beside the screens, so it goes on whichever one is open. */
+    @Composable
+    fun Download(db: Sql, changed: () -> Unit) {
+        val tell by rememberUpdatedState(changed)
+        LaunchedEffect(db, want) {
+            val w = want ?: return@LaunchedEffect
+            try { progress = history(db, w.back) { tell() } } catch (e: IOException) { progress = "$progress. Stopped: ${e.message}. Start it again to carry on." }
+            finally { tell() }                                  // also after Stop
+            want = null
+        }
+    }
+
+    private fun day(t: Long): String = Daily.dayOf(t, zone).format(DateTimeFormatter.ofPattern("d MMM yyyy"))
+
+    /**
+     * Walks back from now, asking only for days that are not complete here. Ambient gives the same empty answer for an outage as for the time
+     * before the station existed, so the start of the record is found by looking past the silence: after 7 empty days in a row, one day in
+     * every 14 for another year. Anything found means it was an outage, and the walk goes on.
+     */
+    private suspend fun history(db: Sql, back: LocalDate?, changed: () -> Unit): String {
+        val station = station(db)
+        val (have, fetched) = withContext(Dispatchers.IO) {
+            db.exec("CREATE TABLE IF NOT EXISTS fetched (block INTEGER PRIMARY KEY, n INTEGER)")          // how many readings Ambient had for it
+            db.query("SELECT t / $WINDOW, COUNT(*) FROM obs GROUP BY 1") { c -> buildMap { while (c.next()) put(c.getLong(0), c.getInt(1)) } } to
+                db.query("SELECT block, n FROM fetched") { c -> buildMap { while (c.next()) put(c.getLong(0), c.getInt(1)) } }
+        }
+        val now = System.currentTimeMillis() / 1000
+        val last = (back?.atStartOfDay(zone)?.toEpochSecond() ?: 1_262_304_000L) / WINDOW
+        var known = have.keys.minOrNull() ?: Long.MAX_VALUE     // there are readings at least this far back
+        var added = 0; var shown = 0; var empty = 0
+        var b = now / WINDOW
+        progress = "Looking for missing days"
+
+        /** Asks for one block and stores it; false if Ambient has nothing there. */
+        suspend fun ask(block: Long): Boolean {
+            val rows = page(db, station, (block + 1) * WINDOW - 1)
+            if (rows.isEmpty()) return false
+            added += withContext(Dispatchers.IO) {
+                Store.add(db, rows).also {                            // an outage inside it need not be asked about again
+                    if ((block + 1) * WINDOW < now - 3600) db.put("fetched", "REPLACE", "block" to block, "n" to rows.count { (t, _) -> t / WINDOW == block })
+                }
+            }
+            return true
+        }
+
+        while (b >= last) {
+            val held = have[b] ?: 0
+            if (held > 0 && held >= (fetched[b] ?: 285)) { empty = 0; b--; continue }
+            if (ask(b)) empty = 0 else if (b !in have) empty++
+            progress = "Back to ${day(b * WINDOW)}, $added readings added"
+            if (added - shown >= 2000) { shown = added; changed() }
+            if (empty >= 7 && b <= known) {
+                progress = "Nothing for a week before ${day((b + 7) * WINDOW)}; looking further back"
+                val older = (1L..26L).map { b - 14 * it }.firstOrNull { it >= last && ask(it) }
+                if (older == null) return "Done: $added readings added. " + (withContext(Dispatchers.IO) { oldest(db) }?.let { "Ambient has nothing before ${day(it)}." } ?: "Ambient has no readings for this station.")
+                known = older; empty = 0
+            }
+            b--
+        }
+        return "Done: $added readings added, back to ${day(last * WINDOW + WINDOW)}."
+    }
+
+    private fun oldest(db: Sql) = db.query("SELECT MIN(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) }
+
+    private suspend fun page(db: Sql, station: String, to: Long) =
+        parse(get(db, "/" + URLEncoder.encode(station, "UTF-8"), "limit" to "$PAGE", "endDate" to "${to * 1000}"))
+
+    private suspend fun station(db: Sql) = withContext(Dispatchers.IO) { Settings.get(db, STATION) } ?: findStation(db).also { withContext(Dispatchers.IO) { Settings.set(db, STATION, it) } }
+
+    private val one = Mutex()
+
+    /** Stores everything newer than the last reading and returns how many there were; one caller at a time. */
+    suspend fun refresh(db: Sql, now: Long = System.currentTimeMillis() / 1000, stored: () -> Unit = {}): Int = one.withLock { update(db, now, stored) }
+
+    private suspend fun update(db: Sql, now: Long, stored: () -> Unit): Int {
+        val station = station(db)
+        var from = withContext(Dispatchers.IO) { db.query("SELECT MAX(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) } } ?: (now - WEEK)
+        var added = 0
+        while (from < now) {
+            val to = minOf(from + WINDOW, now)
+            val rows = page(db, station, to)
+            val n = withContext(Dispatchers.IO) { Store.add(db, rows) }
+            if (n > 0) { added += n; stored() }
+            from = to                                          // also past an outage, where a page brings nothing new
+        }
+        return added
+    }
+
+    private suspend fun findStation(db: Sql): String {
+        val all = get(db, "").map { it.jsonObject }
+        if (all.size != 1) throw Refused(if (all.isEmpty()) "these keys have no station" else "these keys have ${all.size} stations; only one is supported")
+        return all[0]["macAddress"]?.jsonPrimitive?.contentOrNull ?: throw IOException("Ambient sent something unexpected")
+    }
+
+    private val gate = Mutex()
+
+    /** One request at a time. Messages are written here, because Java's own can hold the address, and the address holds the keys. */
+    private suspend fun get(db: Sql, path: String, vararg more: Pair<String, String>): JsonArray = gate.withLock { withContext(Dispatchers.IO) { request(db, path, *more) } }
+
+    private suspend fun request(db: Sql, path: String, vararg more: Pair<String, String>): JsonArray {
+        val test = db.query("SELECT v FROM meta WHERE k = 'ambient_server'") { if (it.next()) it.getString(0) else null }       // set only by tests
+        val base = test ?: "https://rt.ambientweather.net"
+        val query = (listOf("apiKey" to key(db, API_KEY).orEmpty(), "applicationKey" to key(db, APP_KEY).orEmpty()) + more).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+        var tries = 0
+        while (true) {
+            delay(if (test == null) 1200 else 20)                                        // the service allows one request a second per key
+            val (code, text) = try {
+                val c = URI("$base/v1/devices$path?$query").toURL().openConnection() as HttpURLConnection
+                try {
+                    c.connectTimeout = 15_000; c.readTimeout = 30_000; c.instanceFollowRedirects = false
+                    c.setRequestProperty("User-Agent", "weather-app"); c.setRequestProperty("Accept", "application/json")
+                    c.responseCode.let { it to if (it == 200) c.inputStream.bufferedReader().use { r -> r.readText() } else "" }
+                } finally { c.disconnect() }
+            } catch (e: IOException) { throw IOException("no connection to Ambient") }
+            if (code == 200) try { return Json.parseToJsonElement(text).jsonArray } catch (e: IllegalArgumentException) { throw IOException("Ambient sent something unexpected") }
+            if (code == 401 || code == 403) throw Refused("Ambient refused the keys")
+            if (++tries == 3) throw IOException(if (code == 429) "Ambient is limiting requests" else "Ambient answered with error $code")
+            delay(3000L * tries + Random.nextLong(2000))       // most likely another device asked in the same second
+        }
+    }
+
+    /** Time and whole-number values in Field order. The same rules as convert() in tools/prep_db.py: change one, change the other. */
+    fun parse(rows: JsonArray): List<Pair<Long, Array<Long?>>> = rows.mapNotNull { row ->
+        val d = row as? JsonObject ?: return@mapNotNull null
+        fun v(name: String) = (d[name] as? JsonPrimitive)?.doubleOrNull
+        val t = v("dateutc")?.let { (it / 1000).toLong() } ?: return@mapNotNull null
+        t to Array(Field.entries.size) { i ->
+            val f = Field.entries[i]
+            var x = v(f.ambient)
+            if (x != null) when (f) {
+                Field.PRES, Field.PABS -> x *= 33.8639          // inches of mercury to hPa
+                Field.PM25, Field.PM25D, Field.PM25IN, Field.PM10IN -> if (x >= 999) x = null       // sensor error
+                Field.AQI -> if ((v("pm25") ?: 0.0) >= 999) x = null
+                Field.REVENT -> if (x > 30) x = null
+                else -> {}
+            }
+            x?.let { Math.rint(it * f.scale).toLong() }
+        }
+    }
+}

@@ -44,6 +44,8 @@ interface Place {
     val stamp: String?
     fun seed(to: File)
     fun connect(f: File): Sql
+    /** Called when readings were added, for whatever shows them outside the app. */
+    fun updated() {}
 }
 
 /** The platform's file windows. [share] writes a file by that name, hands it to other apps and returns the count written; null where there is no such thing. */

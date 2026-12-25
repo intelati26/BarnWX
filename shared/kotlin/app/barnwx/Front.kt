@@ -45,7 +45,7 @@ fun Front(h: Home, open: (String) -> Unit) {
         }
         val ago = if (age < 60) "$age min ago" else if (age < 2880) "${age / 60} h ${age % 60} min ago" else "${age / 1440} days ago"
         val today = h.spans.firstOrNull { it.first == "today" }?.second
-        Text((today?.let { "Today ${num(it.lo, 0)}\u00B0 to ${num(it.hi, 0)}\u00B0 \u00B7 " } ?: "") + "read $ago", color = c.soft, fontSize = 12.sp,
+        Text((today?.let { "Today ${num(it.lo, 0)}\u00B0 to ${num(it.hi, 0)}\u00B0 \u00B7 " } ?: "") + "read $ago" + if (Live.busy) " \u00B7 updating" else if (Live.failed) " \u00B7 update failed, see Settings" else "", color = c.soft, fontSize = 12.sp,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
         Card(Modifier.clickable { open("Temperature") }) {
             Spark(r, listOf(r[Field.DEW] to c.s3, r[Field.TEMP] to c.s1), 5f, Modifier.fillMaxWidth().height(if (wide) 150.dp else 96.dp))

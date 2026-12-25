@@ -36,8 +36,8 @@ class DayContext(private val days: List<Day>) {
     private fun record(i: Int): String? {
         val d = days[i]
         if (!d.whole) return null
-        class R(val text: String, val v: (Day) -> Float, val sign: Int)
-        return listOf(R("coldest high", { it.tmax }, -1), R("warmest high", { it.tmax }, 1), R("coldest low", { it.tmin }, -1), R("warmest low", { it.tmin }, 1)).mapNotNull { q ->
+        class R(val text: String, val v: (Day) -> Float, val sign: Int, val unsure: Boolean = false)
+        return listOf(R("coldest high", { it.tmax }, -1, d.highOpen), R("warmest high", { it.tmax }, 1), R("coldest low", { it.tmin }, -1), R("warmest low", { it.tmin }, 1, d.lowOpen)).filter { !it.unsure }.mapNotNull { q ->
             var j = i + 1
             while (j < days.size && !(days[j].whole && (q.v(days[j]) - q.v(d)) * q.sign >= 0)) j++
             val back = if (j < days.size) (d.date.toEpochDay() - days[j].date.toEpochDay()).toInt() else if (days.size - i > 180) Int.MAX_VALUE else 0
@@ -53,7 +53,8 @@ class DayContext(private val days: List<Day>) {
             val rank = list.indexOfFirst { if (d.d24 < 0) it >= d.d24 else it <= d.d24 } + 1
             out += "24-hour change ${signed(d.d24, 1)}\u00B0 (${clockTime(d.d24T)}), ${ordinal(rank)} largest ${if (d.d24 < 0) "fall" else "rise"}"
         }
-        yearBefore(d)?.let { out += "A year earlier: ${num(it.tmax, 0)}\u00B0 / ${num(it.tmin, 0)}\u00B0" }
+        if (d.lowOpen || d.highOpen) out += "Readings are missing where the " + (if (!d.highOpen) "low may have been lower" else if (!d.lowOpen) "high may have been higher" else "low or high may have been")
+        yearBefore(d)?.let { out += "A year earlier: ${it.high()} / ${it.low()}" }
         return out
     }
     private fun ordinal(n: Int) = "$n" + if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
@@ -82,7 +83,7 @@ fun DayCard(d: Day, index: Int, ctx: DayContext, pts: Readings?, open: () -> Uni
             if (d.midnightHigh && d.whole) Text("high at midnight", color = c.ink, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.grid).padding(horizontal = 6.dp, vertical = 2.dp))
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Extreme("High", d.tmax, d.tmaxT, Modifier.width(80.dp)); Extreme("Low", d.tmin, d.tminT, Modifier.width(80.dp))
+            Extreme("High", d.high(1), d.tmaxT, Modifier.width(80.dp)); Extreme("Low", d.low(1), d.tminT, Modifier.width(80.dp))
             Spark(pts, d, Modifier.weight(1f).height(54.dp))
         }
         Text("Mean ${num(d.tmean, 1)}\u00B0" + if (before != null && d.whole && before.whole) ", ${signed(d.tmean - before.tmean, 1)}\u00B0 from the day before" else "", color = c.soft, fontSize = 12.sp)
@@ -94,9 +95,9 @@ fun DayCard(d: Day, index: Int, ctx: DayContext, pts: Readings?, open: () -> Uni
 }
 
 @Composable
-private fun Extreme(label: String, v: Float, t: Long, modifier: Modifier) {
+private fun Extreme(label: String, v: String, t: Long, modifier: Modifier) {
     val c = look()
-    Column(modifier) { Text("$label ${clockTime(t)}", color = c.soft, fontSize = 10.sp, maxLines = 1); Text("${num(v, 1)}\u00B0", color = c.ink, fontSize = 22.sp) }
+    Column(modifier) { Text("$label ${clockTime(t)}", color = c.soft, fontSize = 10.sp, maxLines = 1); Text(v, color = c.ink, fontSize = 22.sp, maxLines = 1) }
 }
 
 /** The day's temperature (blue) and dew point (green), midnight to midnight. */

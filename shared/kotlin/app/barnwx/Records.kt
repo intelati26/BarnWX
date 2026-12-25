@@ -39,16 +39,16 @@ fun runs(newestFirst: List<Day>, passes: (Day) -> Boolean?): List<Run> {
 }
 
 /** What days can be counted by. [high] and [low] ends of a day can only move one way as it goes on, so part of a day can already settle them. */
-private class Measure(val key: String, val name: String, val of: (Day) -> Float, val settled: (above: Boolean, passed: Boolean) -> Boolean)
+private class Measure(val key: String, val name: String, val of: (Day) -> Float, val sure: (Day) -> Boolean, val settled: (above: Boolean, passed: Boolean) -> Boolean)
 private val measures = listOf(
-    Measure("high", "High", { it.tmax }, { above, passed -> above == passed }),
-    Measure("low", "Low", { it.tmin }, { above, passed -> above != passed }),
-    Measure("mean", "Mean", { it.tmean }, { _, _ -> false }),
+    Measure("high", "High", { it.tmax }, { it.whole && !it.highOpen }, { above, passed -> above == passed }),
+    Measure("low", "Low", { it.tmin }, { it.whole && !it.lowOpen }, { above, passed -> above != passed }),
+    Measure("mean", "Mean", { it.tmean }, { it.whole }, { _, _ -> false }),
 )
 
 private fun Measure.test(d: Day, above: Boolean, limit: Int): Boolean? {
     val v = of(d); val ok = if (above) v >= limit else v <= limit
-    return if (d.whole || settled(above, ok)) ok else null
+    return if (sure(d) || settled(above, ok)) ok else null
 }
 
 /** Dry: no rain at all. A wet reading settles the day; a dry one needs the whole day. */
@@ -97,10 +97,10 @@ private fun Extremes(h: Home, go: (LocalDate) -> Unit) {
         buildList {
             fun put(name: String, days: List<Day>, sign: Int, of: (Day) -> Float, text: (Float) -> String) { top(days, sign, of)?.let { add(Triple(name, text(of(it)), it.date)) } }
             val deg = { v: Float -> "${num(v, 1)}\u00B0" }
-            put("Highest temperature", h.days, 1, { it.tmax }, deg)
-            put("Lowest temperature", h.days, -1, { it.tmin }, deg)
-            put("Warmest low", whole, 1, { it.tmin }, deg)
-            put("Coolest high", whole, -1, { it.tmax }, deg)
+            top(h.days, 1) { it.tmax }?.let { add(Triple("Highest temperature", it.high(1), it.date)) }
+            top(h.days, -1) { it.tmin }?.let { add(Triple("Lowest temperature", it.low(1), it.date)) }
+            put("Warmest low", whole.filter { !it.lowOpen }, 1, { it.tmin }, deg)
+            put("Coolest high", whole.filter { !it.highOpen }, -1, { it.tmax }, deg)
             put("Widest day", h.days, 1, { it.tmax - it.tmin }, deg)
             put("Largest 24-hour rise", h.days.filter { it.d24 > 0 }, 1, { it.d24 }, deg)
             put("Largest 24-hour fall", h.days.filter { it.d24 < 0 }, -1, { it.d24 }, deg)
@@ -172,6 +172,6 @@ private fun ThisDate(h: Home, go: (LocalDate) -> Unit) {
     val today = h.days.first().date
     Title(today.format(short), "in each stored year")
     h.days.filter { it.date.monthValue == today.monthValue && it.date.dayOfMonth == today.dayOfMonth }.forEach { d ->
-        Line("${d.date.year}" + if (d.whole) "" else if (d.date == today) ", so far" else ", part of the day", "${num(d.tmax, 0)}\u00B0 / ${num(d.tmin, 0)}\u00B0" + if (d.rain > 0) ", ${num(d.rain, 2)} in" else "", d.date, go)
+        Line("${d.date.year}" + if (d.whole) "" else if (d.date == today) ", so far" else ", part of the day", "${d.high()} / ${d.low()}" + if (d.rain > 0) ", ${num(d.rain, 2)} in" else "", d.date, go)
     }
 }

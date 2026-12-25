@@ -65,7 +65,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         var version by remember { mutableIntStateOf(0) }          // bumped when an import adds readings
         LaunchedEffect(version) {
             home = withContext(Dispatchers.IO) {
-                val d = db ?: Db(place).also { db = it }
+                val d = db ?: Db.shared(place).also { db = it }
                 themeChoice = Settings.get(d.sql, "theme") ?: "auto"
                 d.lastTime()?.let { last ->
                     val days = d.days()
@@ -76,13 +76,15 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         }
         var told by remember { mutableStateOf(false) }
         LaunchedEffect(home != null) { if (home != null && !told) withFrameNanos { told = true; drawn() } }
+        val added = { version++; place.updated() }
+        db?.let { d -> if (loaded) { Live.Keep(d.sql, added); Live.Download(d.sql, added) } }
         Box(Modifier.fillMaxSize().background(look().page).statusBarsPadding()) {
             val h = home; val d = db
             when {
-                h != null -> App(h, bench) { version++ }
+                h != null -> App(h, bench, added)
                 d != null && loaded -> Column(Modifier.verticalScroll(rememberScrollState())) {          // nothing is stored yet
-                    Text("No readings yet. Import a backup to start.", color = look().ink, modifier = Modifier.padding(16.dp))
-                    DataScreen(d, 0) { version++ }
+                    Text("No readings yet. Import a backup or add your Ambient keys to start.", color = look().ink, modifier = Modifier.padding(16.dp))
+                    DataScreen(d, 0, added)
                 }
                 else -> Text("Reading stored data", color = look().soft, modifier = Modifier.padding(16.dp))
             }
@@ -94,15 +96,16 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
 private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(if (bench) "Days" else "Now") }
     var group by rememberSaveable { mutableStateOf<String?>(null) }       // the front tile opened, if any
-    var open by rememberSaveable { mutableStateOf<Int?>(null) }           // the day shown in full, as an index into h.days
+    var open by rememberSaveable { mutableStateOf<Int?>(null) }           // the day shown in full, as its number: an update can add a day in front
     val graphs = rememberLazyGridState(); val days = rememberLazyGridState()
     var view by rememberSaveable { mutableStateOf(if (bench) "List" else "Calendar") }   // within the Days tab
     var month by rememberSaveable { mutableStateOf(YearMonth.from(h.days.first().date).toString()) }
-    val cursor = remember(h, group, page) { mutableStateOf<Long?>(null) }
-    val i = open; val g = group
-    if (i != null) {
+    val cursor = remember(group, page) { mutableStateOf<Long?>(null) }
+    val i = h.days.indexOfFirst { it.day == open }; val g = group
+    val show = { at: Int -> open = h.days[at].day }
+    if (i >= 0) {
         Back { open = null }
-        DayScreen(h, i, { open = it }) { open = null }
+        DayScreen(h, i, show) { open = null }
         return
     }
     if (g != null) Back { group = null } else if (page != "Now") Back { page = "Now" }
@@ -125,10 +128,10 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             page == "Days" -> Column {
                 Row { listOf("Calendar", "Months", "List", "Records").forEach { name -> Tab(name, selected = view == name) { view = name } } }
                 when (view) {
-                    "List" -> DayList(h, days, bench) { open = it }
-                    "Records" -> Records(h) { open = it }
+                    "List" -> DayList(h, days, bench, show)
+                    "Records" -> Records(h, show)
                     "Months" -> MonthList(h) { month = it.toString(); view = "Calendar" }
-                    else -> MonthCalendar(h, YearMonth.parse(month), { month = it.toString() }) { open = it }
+                    else -> MonthCalendar(h, YearMonth.parse(month), { month = it.toString() }, show)
                 }
             }
             page == "Settings" -> Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) { DataScreen(h.db, h.count, changed) }
@@ -187,8 +190,8 @@ private fun DayList(h: Home, state: LazyGridState, bench: Boolean, open: (Int) -
 @Composable
 private fun DayScreen(h: Home, i: Int, go: (Int) -> Unit, close: () -> Unit) {
     val d = h.days[i]
-    val cursor = remember(i) { mutableStateOf<Long?>(null) }
-    val r by produceState<Readings?>(null, i) { value = withContext(Dispatchers.IO) { h.db.readings(d.start, d.end, "one day, every sensor") } }
+    val cursor = remember(d.day) { mutableStateOf<Long?>(null) }
+    val r by produceState<Readings?>(null, d.day, h) { value = withContext(Dispatchers.IO) { h.db.readings(d.start, d.end, "one day, every sensor") } }
     val list = rememberLazyGridState()
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

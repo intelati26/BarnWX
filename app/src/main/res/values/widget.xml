@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="w_card">#F2F4F4F4</color>
+    <color name="w_ink">#1B1B1B</color>
+    <color name="w_soft">#5A5A5A</color>
+    <string name="widget_about">Temperature, feels like and today\'s rain</string>
+</resources>
