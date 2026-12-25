@@ -179,6 +179,7 @@ object Study {
     }
 
     /** Where the wind blew from: the share of readings from each of 16 directions in each class of speed, in percent. Calm readings have no direction. */
+    const val CALM = 2.3f          // mph, or less: 2 knots, what the airport stations (ASOS) report as calm
     val speeds = listOf(5f, 10f, 15f)
     class Rose(val share: Array<FloatArray>, val calm: Float, val n: Int, val mean: Float)
     fun rose(db: Sql, months: Set<Int>, hours: IntRange?): Rose {
@@ -192,7 +193,7 @@ object Study {
     fun rose(r: Readings): Rose { val g = Winds(); val w = r[Field.WIND]; val d = r[Field.DIR]; for (i in 0 until r.size) if (!w[i].isNaN()) g.add(w[i], d[i]); return g.rose() }
     private class Winds {
         val c = Array(16) { IntArray(speeds.size + 1) }; var calm = 0; var n = 0; var sum = 0.0
-        fun add(w: Float, dir: Float) { if (w > 0 && dir.isNaN()) return; n++; sum += w; if (w <= 0f) calm++ else c[(dir / 22.5f).roundToInt() % 16][speeds.count { w >= it }]++ }
+        fun add(w: Float, dir: Float) { if (w > CALM && dir.isNaN()) return; n++; sum += w; if (w <= CALM) calm++ else c[(dir / 22.5f).roundToInt() % 16][speeds.count { w >= it }]++ }
         fun rose() = Rose(Array(16) { d -> FloatArray(speeds.size + 1) { 100f * c[d][it] / max(1, n) } }, 100f * calm / max(1, n), n, (sum / max(1, n)).toFloat())
     }
 }

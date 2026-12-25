@@ -414,7 +414,7 @@ fun DayWind(r: Readings, title: String) {
 private fun RoseView(r: Study.Rose, tall: Int = 300, more: String? = null) {
     val c = look(); val m = rememberTextMeasurer(); var at by remember(r) { mutableStateOf<Int?>(null) }
     if (r.n == 0) { Text("No wind readings then", color = c.soft, fontSize = 13.sp); return }
-    val sum = FloatArray(16) { r.share[it].sum() }; if (sum.max() == 0f) { Head("Calm"); Small("No wind in any of ${"%,d".format(java.util.Locale.US, r.n)} readings."); return }
+    val sum = FloatArray(16) { r.share[it].sum() }; if (sum.max() == 0f) { Head("Calm"); Small("${Study.CALM} mph or less in all ${"%,d".format(java.util.Locale.US, r.n)} readings."); return }
     val best = sum.indices.maxBy { sum[it] }; val i = at ?: best; val names = (0 until 16).map { compass(it * 22.5f) }
     val shades = listOf(0.3f, 0.55f, 0.8f, 1f).map { c.s1.copy(alpha = it) }; val classes = listOf("under 5", "5 to 10", "10 to 15", "15 or more")
     Head(if (at == null) "Mostly from the ${names[best]}" else "From the ${names[i]}", "${num(sum[i], 1)}% of readings")
@@ -429,6 +429,6 @@ private fun RoseView(r: Study.Rose, tall: Int = 300, more: String? = null) {
         for (t in ticks(0f, sum.max()).drop(1)) { val s = m.measure(num(t, 0) + "%", style); val a = Math.toRadians(11.25); val q = hole + t * px; drawText(s, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - s.size.width / 2, mid.y - (cos(a) * q).toFloat() - s.size.height / 2)) }
         listOf("calm", num(r.calm, 0) + "%").forEachIndexed { k, s -> val t = m.measure(s, style.copy(color = c.ink)); drawText(t, topLeft = Offset(mid.x - t.size.width / 2, mid.y + (k - 1) * t.size.height)) }
     }
-    Small("${"%,d".format(java.util.Locale.US, r.n)} readings, average ${num(r.mean, 1)} mph. Each wedge points to where the wind comes from; its length is how often. Tap one to read it.")
+    Small("${"%,d".format(java.util.Locale.US, r.n)} readings, average ${num(r.mean, 1)} mph. Each wedge points to where the wind comes from; its length is how often. Tap one to read it. Calm is ${Study.CALM} mph or less, as at airports, and has no direction.")
     more?.let { Small(it) }
 }
