@@ -9,6 +9,7 @@ dist/
 *.local.md
 tools/local.cfg
 *.png
+!desktop/src/main/resources/icon.png
 
 # signing keys never belong in the repo
 *.jks
