@@ -62,6 +62,8 @@ class Day(
 /** The stored readings (see Store), with every query timed into the log (tag BENCH). */
 class Db private constructor(place: Place) {
     val sql: Sql
+    /** Where it lives; what can be fetched again is kept beside it. */
+    val folder: java.io.File = place.db.absoluteFile.parentFile
 
     init {
         val t0 = System.nanoTime()

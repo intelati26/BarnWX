@@ -182,7 +182,7 @@ private fun Pick(text: String, on: Boolean, go: () -> Unit) {
 
 /** A step at a tap, and one after another while it is held. */
 @Composable
-private fun Hold(text: String, says: String, step: () -> Unit) {
+internal fun Hold(text: String, says: String, step: () -> Unit) {
     val go by rememberUpdatedState(step); val scope = rememberCoroutineScope()
     Text(text, color = look().soft, fontSize = 20.sp, modifier = Modifier.semantics { role = Role.Button; contentDescription = says; onClick { go(); true } }.pointerInput(Unit) {
         var ran = false
@@ -192,7 +192,7 @@ private fun Hold(text: String, says: String, step: () -> Unit) {
 
 /** The number itself: a tap on it and it can be typed; the counts follow as it is. */
 @Composable
-private fun Degrees(limit: Int, state: MutableState<TextFieldValue?>, set: (Int) -> Unit) {
+internal fun Degrees(limit: Int, state: MutableState<TextFieldValue?>, set: (Int) -> Unit) {
     val c = look(); val style = TextStyle(color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
     var typing by state
     val now = typing

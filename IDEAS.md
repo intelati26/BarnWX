@@ -67,7 +67,7 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 - The next 24 hours belong in simplemodelviewer: the same score from the National Blend's high, low and dew point, corrected by how the station usually differs from it.
 
 ## Later
-- Degree days, wind rose and a climograph (from StationComparisonScripts).
+- A climograph (from StationComparisonScripts); degree days and the wind rose are on the Explore page.
 - Vapor pressure beside humidity on the graphs (the day cards have it).
 - A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
 - Celsius, millimeters and km/h.

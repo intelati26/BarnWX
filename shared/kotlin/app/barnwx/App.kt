@@ -62,7 +62,7 @@ fun rained(days: List<Day>): Float = days.filter { !it.rain.isNaN() }.let { d ->
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(themeChoice, Names, Unused, Climate, Area, Live, Today, Alerts) }
+fun prepare() { listOf<Any?>(themeChoice, Names, Unused, Climate, Nearby, Area, Live, Today, Alerts) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -134,20 +134,25 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
         when {
             g != null -> PageGrid(Columns) {
                 items(panels(h.seen, Daily.dayOf(h.now.t.last(), zone)).filter { g in it.tiles && !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.id }) { p -> PanelCard(p, h, cursor) }
+                if (g == "wind") rose(h.now, "Wind, past 24 hours")
                 if (g == "temp" && h.spans.isNotEmpty()) item { Card { Ranges(h) } }
             }
             page == "Graphs" -> PageGrid(Columns, state = graphs) {
-                items(panels(h.seen, Daily.dayOf(h.now.t.last(), zone)).filter { !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.id }, contentType = { "panel" }) { p -> PanelCard(p, h, cursor) }
+                val (first, rest) = aroundWind(panels(h.seen, Daily.dayOf(h.now.t.last(), zone)).filter { !(it.hideWhenEmpty && it.empty(h.now)) })
+                items(first, key = { it.id }, contentType = { "panel" }) { p -> PanelCard(p, h, cursor) }
+                if (first.isNotEmpty()) rose(h.now, "Wind, past 24 hours")
+                items(rest, key = { it.id }, contentType = { "panel" }) { p -> PanelCard(p, h, cursor) }
                 item(key = "others") { Card { Others(h.now, h.seen) } }
                 item(key = "batteries") { Card { Batteries(h.now, h.seen) } }
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
-                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "Months", "Years", "List", "Records") + if (Area.on) listOf("Area") else emptyList()).forEach { name -> Tab(name, selected = view == name) { view = name } } }
+                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "Months", "Years", "List", "Records", "Explore") + if (Area.on) listOf("Area") else emptyList()).forEach { name -> Tab(name, selected = view == name) { view = name } } }
                 when (view) {
                     "List" -> DayList(h, days, bench, show)
                     "Records" -> Records(h, show)
                     "Area" -> if (Area.on) Compare(h, show) else view = "Calendar"
+                    "Explore" -> Explore(h, show)
                     "Years" -> Years(h, show)
                     "Months" -> MonthList(h) { month = it.toString(); view = "Calendar" }
                     else -> MonthCalendar(h, YearMonth.parse(month), { month = it.toString() }, show)
@@ -179,8 +184,15 @@ private fun PanelCard(p: Panel, h: Home, cursor: MutableState<Long?>) {
     Card { PanelView(p, h.now, cursor); if (p.id == "rain" && h.days.any { !it.rain.isNaN() }) Text("${h.rain} in", color = look().soft, fontSize = 12.sp); if (p.id == "d24") h.ctx.rare(h.now)?.let { Text(it, color = look().soft, fontSize = 12.sp) } }
 }
 
+/** The graphs up to the last of the wind's own, and the ones after: the wind rose goes between. */
+private fun aroundWind(all: List<Panel>) = (all.indexOfLast { it.id == "wind" || it.id == "dir" } + 1).let { all.take(it) to all.drop(it) }
+/** The wind rose of these readings, if the station has a wind vane. */
+private fun LazyGridScope.rose(r: Readings, title: String) { if (Field.DIR in r.seen && Field.WIND in r.seen) item(key = "rose") { Card { DayWind(r, title) } } }
+
 private fun LazyGridScope.panelItems(r: Readings, ctx: DayContext, seen: Set<Field>, cursor: MutableState<Long?>) {
-    items(panels(seen, Daily.dayOf(r.from, zone)).filter { !(it.hideWhenEmpty && it.empty(r)) }, key = { it.id }, contentType = { "panel" }) { p -> Card { PanelView(p, r, cursor); if (p.id == "d24") ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } } }
+    val (first, rest) = aroundWind(panels(seen, Daily.dayOf(r.from, zone)).filter { !(it.hideWhenEmpty && it.empty(r)) })
+    fun put(some: List<Panel>) = items(some, key = { it.id }, contentType = { "panel" }) { p -> Card { PanelView(p, r, cursor); if (p.id == "d24") ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } } }
+    put(first); if (first.isNotEmpty()) rose(r, "Wind through the day"); put(rest)
     item(key = "others") { Card { Others(r, seen) } }
     item(key = "batteries") { Card { Batteries(r, seen) } }
 }
