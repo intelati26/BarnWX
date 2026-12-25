@@ -45,7 +45,7 @@ class Week(val date: LocalDate, val level: Int)
 object Drought {
     private const val COUNTY = "drought_county_key"
     private const val SINCE = "2020-10-15"                    // the archive's first whole day
-    const val BACK = 120                                       // days: longer ago hardly matters to the soil now
+    const val BACK = Rarity.DAYS
     private const val RAIN = "MultiSensor_QPE_24H_Pass2_00.00"
     private val one = Mutex(); private var dir: File? = null
     var weeks by mutableStateOf(emptyList<Week>())
@@ -121,19 +121,20 @@ object Drought {
 // the Drought Monitor's own colors
 internal val dmShades = listOf(Color(0xFFFFFF00), Color(0xFFFCD37F), Color(0xFFFFAA00), Color(0xFFE60000), Color(0xFF730000))
 internal val dmWords = listOf("Not dry", "Abnormally dry (D0)", "Moderate drought (D1)", "Severe drought (D2)", "Extreme drought (D3)", "Exceptional drought (D4)")
-// the soil model has the same steps, but is not the Drought Monitor and must not sound like it
-private val dry = listOf("Not unusually dry", "Drier than usual", "Dry: 1 year in 5", "Very dry: 1 year in 10", "Very dry: 1 year in 20", "Driest: 1 year in 50")
+/** A share of years in words: "Drier than 82% of years". */
+private fun rank(share: Float, less: String, more: String) = if (share.isNaN()) "Too few days to say" else if (share < 50) "$less than ${num(100 - share, 0)}% of years" else "$more than ${num(share, 0)}% of years"
+/** The windows compared, in days; the first is the one shown large and over the year. */
+private val windows = listOf(Rarity.DAYS, 91, 182, 364)
 private val dayYear = DateTimeFormatter.ofPattern("d MMM yyyy"); private val justDay = DateTimeFormatter.ofPattern("d MMM")
 private const val YEAR = 365
 
-/** Drought at the station: what the Drought Monitor says of the county, and what the station's own rain and heat say of the soil. */
+/** Drought at the station: what the Drought Monitor says of the county, and how rare the station's last weeks of rain and heat are for the date. */
 @Composable
 fun DroughtPage(h: Home) {
     val c = look(); val scope = rememberCoroutineScope(); val mine = remember(h) { Past.mine(h.days) }; var ready by remember { mutableStateOf(false) }
     LaunchedEffect(h) { Nearby.load(h.db); Drought.load(h.db); ready = true; Drought.freshen(h.db); Nearby.sites.firstOrNull { it.first in Nearby.records }?.let { Nearby.freshen(it.first) } }
     val near = Nearby.sites.firstNotNullOfOrNull { Nearby.records[it.first] }; val radar = Drought.radar; val weeks = Drought.weeks
-    val worked = figured(mine, near, radar) { near?.let { n -> Climate.sites().firstOrNull { it.id == n.id }?.let { at -> Soil.Ground.entries.mapNotNull { g -> Soil.run(mine, n, at.lat, radar, g.holds)?.let { g to it } }.toMap() } }.orEmpty() to true }
-    var ground by remember(h) { mutableStateOf(Soil.ground(h.db.sql)) }; val runs = worked?.first.orEmpty(); val run = ground?.let { runs[it] }; val any = run ?: runs.values.firstOrNull()
+    val worked = figured(mine, near, radar) { (if (near == null) emptyList() else windows.mapNotNull { n -> Rarity.run(mine, near, radar, n) }) to true }; val runs = worked?.first.orEmpty(); val run = runs.firstOrNull()
     @Composable fun act(text: String, go: suspend () -> Unit) { val free = Drought.busy.isEmpty() && Nearby.busy == null; Text(text, color = if (free) c.s1 else c.soft, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable(free) { scope.launch { go() } }.padding(vertical = 10.dp)) }
     var map by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }          // the week whose map is open; -1 for the newest
     map?.let { m -> DroughtMapPage(h, if (m < 0) null else LocalDate.ofEpochDay(m)) { map = null }; return }
@@ -156,83 +157,74 @@ fun DroughtPage(h: Home) {
             act("Open the map") { map = -1 }
         }
         Card {
-            Head("Your soil, by a simple model", any?.let { it.date(it.water.size - 1).format(justDay) } ?: "")
+            Head("Last six weeks", run?.let { "to ${it.date(it.size - 1).format(justDay)}" } ?: "")
             if (near == null) {
                 val s = Nearby.sites.firstOrNull()
                 if (s == null) Small("No long-term station is known near you. Choose one in Settings, under Climate average.")
-                else { Small("To know what is dry for the date it needs a long record. ${s.second}: about 1 MB from ACIS, the climate service behind NOAA's stations, which is told the station, not where you are."); Nearby.said?.takeIf { it.first == s.first }?.let { Small(it.second) }; act(if (Nearby.busy == s.first) "Downloading" else "Download") { Nearby.fetch(s.first) } }
+                else { Small("To say how rare your rain and heat are for the date it needs a long record. ${s.second}: about 1 MB from ACIS, the climate service behind NOAA's stations, which is told the station, not where you are."); Nearby.said?.takeIf { it.first == s.first }?.let { Small(it.second) }; act(if (Nearby.busy == s.first) "Downloading" else "Download") { Nearby.fetch(s.first) } }
             } else if (worked == null) Wait()
-            else if (any == null) Small("The record of the nearest long-term station is too short to say what is usual.")
+            else if (run == null) Small("The record of the nearest long-term station is too short to say what is usual.")
             else {
-                val i = any.water.size - 1
-                Small("What is your ground?" + if (run == null) " The answer depends on it, so here is each kind until you pick one." else "")
-                Scroller { Soil.Ground.entries.forEach { g -> Choice(g.label, g == ground) { ground = g; Soil.ground(h.db.sql, g) } } }
-                if (run != null) { Status("${num(run.water[i], 1)} of ${num(run.full, 0)} in of water, if your ground holds that much", Soil.level(run.share[i]), dry); Small("Over the last 30 days, as dry or drier in ${num(run.share[i], 0)}% of ${run.years} years around this date.") }
-                Cells("Ground", "Holds", "As dry or drier", head = true)
-                runs.forEach { (g, x) -> Cells(g.label, "${num(x.full, 0)} in", "${num(x.share[i], 0)}% of years") }
-                val levels = runs.values.map { Soil.level(it.share[i]) }
-                if (levels.max() - levels.min() >= 2) Text("These disagree right now, so the kind of ground decides the answer. Go by the soil itself.", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-                if (run != null) Water(run)
-                Small("An estimate, not a measurement: a shovel or a soil sensor knows better. Rain fills the ground, heat and sun dry it. Your station's highs, lows and rain; where they are missing, radar rain and then ${near.name}" + (if (run != null) ". Gray: four years in five there" else "") + ". It knows nothing of your crop or slope. To look up your ground: \"available water supply\" in the USDA's Web Soil Survey.")
-                val guess = (maxOf(0, i - Drought.BACK + 1)..i).count { any.guessed[it] }; if (guess > 0) Small("No rain is known for $guess of the last ${Drought.BACK} days; they count as dry.")
+                val i = run.size - 1
+                Status("${num(run.rain.value[i], 2)} in of rain", Rarity.level(run.rain.share[i]), rank(run.rain.share[i], "Drier", "Wetter"))
+                Status("${num(run.temp.value[i], 1)}\u00B0 mean temperature", -1, rank(run.temp.share[i], "Cooler", "Warmer"))
+                if (run.rain.share[i] <= 20 && run.temp.share[i] >= 80) Text("Dry and hot together: the ground loses water faster than the rain alone tells.", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                Ranks(run)
+                Cells("Ending ${run.date(i).format(justDay)}", "Rain", "Rain rank", "Heat rank", head = true)
+                fun share(v: Float) = if (v.isNaN()) "-" else "${num(v, 0)}%"
+                runs.forEach { x -> val k = x.size - 1; Cells("${(x.rain.days) / 7} weeks", "${num(x.rain.value[k], 1)} in", share(x.rain.share[k]), share(x.temp.share[k])) }
+                Cells("6 weeks at the long-term station", "${num(run.nearRain.value[i], 1)} in", share(run.nearRain.share[i]), share(run.nearTemp.share[i]))
+                Small("Rank: the share of years since 1961 with less rain, or cooler, in the same weeks at ${near.name}; 50% is the middle. Six weeks shows a dry spell early; the longer ones are closer to what the Drought Monitor calls drought. Your station's readings, then radar rain, then that station's. If the last line is far from your own, the difference may be the place or a sensor, not the weather.")
+                val none = (maxOf(0, i - Drought.BACK + 1)..i).count { run.unknown[it] }; if (none > 0) Small("No rain is known for $none of the last ${Drought.BACK} days; they are left out, so the total may be short.")
                 val gone = remember(mine, radar) { Drought.missing(mine) }
                 if (gone.isNotEmpty()) { Small("Your gauge has no whole day of rain for ${gone.size} of the last ${Drought.BACK} days. NOAA's radar rain, corrected by gauges, can stand in: about ${num(gone.size * 4.5f, 0)} MB, better on Wi-Fi. Keep this page open."); act("Get radar rain for ${gone.size} days") { Drought.fill(h.db, gone) } }
             }
         }
-        if (any != null) Card { Rains(any, near!!) }
         if (weeks.isNotEmpty()) Card { History(weeks, run) { map = it.toEpochDay() } }
     }
 }
 
 @Composable
-private fun Status(what: String, level: Int, names: List<String> = dmWords) {
+private fun Status(what: String, level: Int, name: String = dmWords[level]) {
     val c = look()
     Row(Modifier.padding(top = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Canvas(Modifier.size(14.dp)) { if (level > 0) drawRect(dmShades[level - 1]); drawRect(c.soft, style = Stroke(1.dp.toPx())) }
-        Text("  ${names[level]}", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        if (level >= 0) Canvas(Modifier.size(14.dp)) { if (level > 0) drawRect(dmShades[level - 1]); drawRect(c.soft, style = Stroke(1.dp.toPx())) }
+        Text((if (level >= 0) "  " else "") + name, color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     }
     Text(what, color = c.ink, fontSize = 14.sp)
 }
 
-/** A year of the bucket's 30-day mean over what is usual. */
+/** A year of both ranks, day by day. */
 @Composable
-private fun Water(run: Soil.Run) {
-    val c = look(); val at = remember(run) { mutableStateOf<Int?>(null) }; val n = minOf(YEAR, run.water.size); val a = run.water.size - n; val i = a + (at.value ?: (n - 1))
-    Marks { Tag(c.s1, run.date(i).format(dayYear), "${num(run.mean[i], 1)} in"); Tag(c.mute, "usual", "${num(run.low[i], 1)} to ${num(run.high[i], 1)}"); Text(dry[Soil.level(run.share[i])], color = c.soft, fontSize = 12.sp) }
-    Frame(n, listOf(0f, run.full), (0 until n).filter { run.date(a + it).dayOfMonth == 1 }.map { it to run.date(a + it).format(DateTimeFormatter.ofPattern("MMM")) }, at, "", true, 190) { x, y, w ->
-        for (k in 0 until n) drawRect(c.mute.copy(alpha = 0.35f), Offset(x(k) - w / 2, y(run.high[a + k])), Size(w + 0.5f, y(run.low[a + k]) - y(run.high[a + k])))
-        curve(run.mid.copyOfRange(a, a + n), c.soft, 1f, x, y); curve(run.mean.copyOfRange(a, a + n), c.s1, 2f, x, y)
+private fun Ranks(run: Rarity.Run) {
+    val c = look(); val at = remember(run) { mutableStateOf<Int?>(null) }; val n = minOf(YEAR, run.size); val a = run.size - n; val i = a + (at.value ?: (n - 1))
+    Marks { Tag(c.s1, "Rain", "${num(run.rain.share[i], 0)}%"); Tag(c.s2, "Temperature", "${num(run.temp.share[i], 0)}%"); Text("six weeks to ${run.date(i).format(dayYear)}", color = c.soft, fontSize = 12.sp) }
+    Frame(n, listOf(0f, 100f), (0 until n).filter { run.date(a + it).dayOfMonth == 1 }.map { it to run.date(a + it).format(DateTimeFormatter.ofPattern("MMM")) }, at, "%", true, 190) { x, y, _ ->
+        drawLine(c.soft, Offset(x(0), y(50f)), Offset(x(n - 1), y(50f)), 1.dp.toPx())
+        curve(run.temp.share.copyOfRange(a, a + n), c.s2, 2f, x, y); curve(run.rain.share.copyOfRange(a, a + n), c.s1, 2f, x, y)
     }
-}
-
-/** Rain over the last month, season and year against the same dates of 1991-2020. */
-@Composable
-private fun Rains(run: Soil.Run, near: Past) {
-    val end = run.date(run.water.size - 1); Head("Rain", "to ${end.format(justDay)}"); Cells("", "Now", "1991\u20132020", "Share", head = true)
-    val rows = figured(run, near) { listOf(30, 90, 180, 365).map { n -> val from = end.minusDays(n - 1L); val i = run.water.size; Triple(n, (maxOf(0, i - n) until i).sumOf { run.rain[it].toDouble() }.toFloat(), usualTotal(near, near.rain, from, end)) } }
-    rows?.forEach { (n, now, usual) -> Cells("$n days", "${num(now, 1)} in", if (usual.isNaN()) "-" else "${num(usual, 1)} in", if (usual.isNaN() || usual < 0.05f) "-" else "${num(100 * now / usual, 0)}%") }
-    Small("Now: your gauge, then radar, then ${near.name}, whose 1991\u20132020 average is beside it.")
 }
 
 /** Every week since 2000 as a square: a row a year. */
 @Composable
-private fun History(weeks: List<Week>, run: Soil.Run?, open: (LocalDate) -> Unit) {
-    val c = look(); val m = rememberTextMeasurer(); var soil by remember { mutableStateOf(false) }; var picked by remember { mutableStateOf<LocalDate?>(null) }
-    val model = remember(weeks, run) { if (run == null) emptyMap() else weeks.mapNotNull { w -> run.index(w.date)?.let { w.date to Soil.level(run.share[it]) } }.toMap() }; val own = soil && run != null
+private fun History(weeks: List<Week>, run: Rarity.Run?, open: (LocalDate) -> Unit) {
+    val c = look(); val m = rememberTextMeasurer(); var rain by remember { mutableStateOf(false) }; var picked by remember { mutableStateOf<LocalDate?>(null) }
+    val model = remember(weeks, run) { if (run == null) emptyMap() else weeks.mapNotNull { w -> run.index(w.date)?.let { i -> run.rain.share[i].takeIf { !it.isNaN() }?.let { w.date to it } } }.toMap() }; val own = rain && run != null
     Head("Week by week since ${weeks.first().date.year}")
-    if (run != null) Scroller { Choice("Drought Monitor", !own) { soil = false }; Choice("Soil model", own) { soil = true } }
+    if (run != null) Scroller { Choice("Drought Monitor", !own) { rain = false }; Choice("Six weeks of rain", own) { rain = true } }
     val by = remember(weeks) { weeks.associateBy { it.date.year to (it.date.dayOfYear - 1) / 7 } }; val years = weeks.last().date.year - weeks.first().date.year + 1; val top = weeks.last().date.year
     val p = picked?.let { d -> weeks.firstOrNull { it.date == d } } ?: weeks.last()
-    Small("${p.date.format(dayYear)}: ${dmWords[p.level]}" + (model[p.date]?.let { ". Soil model: ${dry[it].replaceFirstChar(Char::lowercase)}" } ?: "")); val style = TextStyle(fontSize = 9.sp, color = c.soft)
+    Small("${p.date.format(dayYear)}: ${dmWords[p.level]}" + (model[p.date]?.let { ". Six weeks of rain: ${rank(it, "drier", "wetter")}" } ?: "")); val style = TextStyle(fontSize = 9.sp, color = c.soft)
     Canvas(Modifier.fillMaxWidth().padding(vertical = 6.dp).height((years * 13).dp).pointerInput(weeks) { val left = 30.dp.toPx(); detectTapGestures { o -> by[(top - (o.y / 13.dp.toPx()).toInt()) to ((o.x - left) / ((size.width - left) / 53)).toInt()]?.let { picked = it.date } } }) {
         val left = 30.dp.toPx(); val w = (size.width - left) / 53; val t = 13.dp.toPx()
         for (k in 0 until years) { val s = m.measure("${top - k}", style); drawText(s, topLeft = Offset(0f, k * t + (t - s.size.height) / 2)); drawLine(c.grid, Offset(left, (k + 1) * t), Offset(size.width, (k + 1) * t), 0.5.dp.toPx()) }
-        by.forEach { (at, x) -> val l = if (own) model[x.date] ?: 0 else x.level; val o = Offset(left + at.second * w, (top - at.first) * t + 1); if (l > 0) drawRect(dmShades[l - 1], o, Size(w + 0.3f, t - 2)); if (x.date == p.date) drawRect(c.ink, o, Size(w, t - 2), style = Stroke(1.5.dp.toPx())) }
+        by.forEach { (at, x) -> val l = if (own) model[x.date]?.let(Rarity::level) ?: 0 else x.level; val o = Offset(left + at.second * w, (top - at.first) * t + 1); if (l > 0) drawRect(dmShades[l - 1], o, Size(w + 0.3f, t - 2)); if (x.date == p.date) drawRect(c.ink, o, Size(w, t - 2), style = Stroke(1.5.dp.toPx())) }
     }
-    Marks { dmShades.forEachIndexed { k, col -> Tag(col, "D$k", "", true) } }; Small("January on the left, December on the right. Tap a week to read it.")
+    val names = listOf("Driest 30%", "20%", "10%", "5%", "2%")
+    Marks { dmShades.forEachIndexed { k, col -> Tag(col, if (own) names[k] else "D$k", "", true) } }; Small("January on the left, December on the right. Tap a week to read it.")
     Text("Map and discussion of ${p.date.format(dayYear)}", color = c.s1, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { open(p.date) }.padding(vertical = 10.dp))
-    val levels = weeks.map { if (own) model[it.date] ?: 0 else it.level }
+    val levels = weeks.map { if (own) model[it.date]?.let(Rarity::level) ?: 0 else it.level }
     Cells("", "Weeks", "Share", "Longest", head = true)
-    for (l in 1..5) { val n = levels.count { it >= l }; var most = 0; var now = 0; levels.forEach { if (it >= l) { now++; most = maxOf(most, now) } else now = 0 }; Cells("D${l - 1}" + if (l < 5) " or worse" else "", "$n", "${num(100f * n / levels.size, 0)}%", if (most == 0) "-" else "$most weeks") }
-    if (model.size > 100) Small("The two are within one class of each other in ${num(100f * weeks.count { w -> model[w.date]?.let { kotlin.math.abs(it - w.level) <= 1 } == true } / model.size, 0)}% of the weeks.")
+    for (l in 1..5) { val n = levels.count { it >= l }; var most = 0; var now = 0; levels.forEach { if (it >= l) { now++; most = maxOf(most, now) } else now = 0 }; Cells(if (own) (if (l == 1) names[0] else "Driest ${names[l - 1]}") else "D${l - 1}" + if (l < 5) " or worse" else "", "$n", "${num(100f * n / levels.size, 0)}%", if (most == 0) "-" else "$most weeks") }
+    if (model.size > 100) Small("The two are within one class of each other in ${num(100f * weeks.count { w -> model[w.date]?.let { kotlin.math.abs(Rarity.level(it) - w.level) <= 1 } == true } / model.size, 0)}% of the weeks.")
 }
