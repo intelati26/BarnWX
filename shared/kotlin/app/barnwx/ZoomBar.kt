@@ -51,7 +51,8 @@ fun ZoomBar(h: Home, z: Zoom, picked: Long?, ready: Boolean, set: (Zoom) -> Unit
 private fun FromTo(h: Home, from: ZonedDateTime, to: ZonedDateTime, close: () -> Unit, show: (Long, Long) -> Unit) {
     val first = h.days.lastOrNull()?.date; val end = Instant.ofEpochSecond(h.now.t.last()).atZone(zone).toLocalDate()
     // the calendar counts its days in UTC
-    fun date(utc: Long) = Instant.ofEpochMilli(utc).atZone(ZoneOffset.UTC).toLocalDate(); fun utc(d: LocalDate) = d.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+    fun date(utc: Long) = Instant.ofEpochMilli(utc).atZone(ZoneOffset.UTC).toLocalDate()
+    fun utc(d: LocalDate) = d.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
     val years = minOf(first?.year ?: 2000, from.year)..end.year
     val days = rememberDateRangePickerState(initialSelectedStartDateMillis = utc(from.toLocalDate()), initialSelectedEndDateMillis = utc(minOf(to.toLocalDate(), end)), yearRange = years,
         selectableDates = remember(first, end) { object : SelectableDates { override fun isSelectableDate(utcTimeMillis: Long) = date(utcTimeMillis).let { it <= end && (first == null || it >= first) } } })
