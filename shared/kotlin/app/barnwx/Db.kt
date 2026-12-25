@@ -35,6 +35,8 @@ class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Ar
             if (x.isNaN()) Float.NaN else { val d = if (prev.isNaN()) 0f else if (x < prev || Daily.restarted(at, t[i], zone)) x else x - prev; prev = x; at = t[i]; d }
         }
     }
+    /** Water in the air, hPa, from the dew point: the same formula as the day's mean in Daily.kt. Unlike humidity it does not swing with the temperature. */
+    val vapor: FloatArray by lazy { val d = get(Field.DEW); FloatArray(size) { val c = (d[it] - 32) / 1.8f; if (d[it].isNaN()) Float.NaN else 6.112f * kotlin.math.exp(17.67f * c / (c + 243.5f)) } }
     val strikes: FloatArray by lazy { increments(Field.LDAY) }
     val strikeDist: FloatArray by lazy { val d = get(Field.LDIST); FloatArray(size) { if (strikes[it] > 0f) d[it] else Float.NaN } }
     val rainTotal: FloatArray by lazy { var s = 0f; val r = increments(Field.RDAY); FloatArray(size) { if (r[it].isNaN()) Float.NaN else { s += r[it]; s } } }

@@ -18,6 +18,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -28,6 +31,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +74,21 @@ private fun path(all: List<Ring>, area: Boolean) = Path().apply { if (area) fill
 private fun pieces(all: List<Ring>) = all.groupBy { ((it.left + it.right) / 1000).toInt() to ((it.top + it.bottom) / 1000).toInt() }.values.map { g -> Piece(path(g, false), g.minOf { it.left }, g.minOf { it.top }, g.maxOf { it.right }, g.maxOf { it.bottom }) }
 /** The areas ready to draw: near, and thinned for the whole country. */
 private class Drawn(val map: DroughtMap) { val near = map.areas.map { path(it, true) }; val far = map.areas.map { a -> path(a.mapNotNull { it.thin(3f) }, true) } }
+/** Where the class changed between two weeks: pictures of squares, 10 km for all of it and 4 km over that for the lower 48. */
+private class Shift(val then: DroughtMap, val now: DroughtMap) {
+    class Part(val left: Int, val top: Int, val cols: Int, val rows: Int, val cell: Int, val image: ImageBitmap)
+    private fun part(left: Int, top: Int, cols: Int, rows: Int, cell: Int): Part { val a = then.grid(left.toFloat(), top.toFloat(), cols, rows, cell.toFloat()); val b = now.grid(left.toFloat(), top.toFloat(), cols, rows, cell.toFloat())
+        val image = ImageBitmap(cols, rows); val to = androidx.compose.ui.graphics.Canvas(image); val paint = Paint().apply { isAntiAlias = false }
+        for (y in 0 until rows) { var x = 0; while (x < cols) { val d = b[y * cols + x] - a[y * cols + x]; var e = x + 1; while (e < cols && b[y * cols + e] - a[y * cols + e] == d) e++
+            if (d != 0) { paint.color = shiftColor(d); to.drawRect(x.toFloat(), y.toFloat(), e.toFloat(), y + 1f, paint) }; x = e } }
+        return Part(left, top, cols, rows, cell, image) }
+    val rest = part(-6500, -4200, 1010, 700, 10); val main = part(-2500, -1600, 1250, 790, 4)
+}
+// orange for worse and blue for better: told apart by color-blind eyes, and not the Monitor's own colors for its classes
+private val worse = listOf(Color(0xFFFDBE85), Color(0xFFFD8D3C), Color(0xFFD94801), Color(0xFF7F2704)); private val better = listOf(Color(0xFFBDD7E7), Color(0xFF6BAED6), Color(0xFF2171B5), Color(0xFF08306B))
+private fun shiftColor(d: Int) = if (d > 0) worse[min(d, 4) - 1] else better[min(-d, 4) - 1]
+private fun shiftText(d: Int) = if (d == 0) "no change" else "${if (d > 0) d else -d} ${if (d == 1 || d == -1) "class" else "classes"} ${if (d > 0) "worse" else "better"}"
+private val spansBack = listOf("Drought" to 0, "Change in 1 week" to 1, "4 weeks" to 4, "13 weeks" to 13, "1 year" to 52)
 private class Lines(o: Outlines) { val states = pieces(o.states); val far = path(o.states.mapNotNull { it.thin(3f) }, false); val counties = pieces(o.counties) }
 
 private const val WIDE = 4900f          // km across the lower 48, with a margin
@@ -103,6 +122,13 @@ fun DroughtMapPage(h: Home, start: LocalDate?, close: () -> Unit) {
         } catch (e: IOException) { said = "Not fetched: ${e.message}" }
         try { talk = Maps.talk(h.db, date); asked = if (talk == null) "No discussion for this week" else "" } catch (e: IOException) { asked = "Not fetched: ${e.message}" }
     }
+    var back by rememberSaveable { mutableIntStateOf(0) }; var shift by remember { mutableStateOf<Shift?>(null) }; var told by remember { mutableStateOf("") }
+    val shown = drawn?.map; val before = date.minusWeeks(back.toLong())
+    LaunchedEffect(shown, back, again) {
+        shift = null; told = ""; if (back == 0 || shown == null || shown.date != date) return@LaunchedEffect
+        if (before < DroughtMap.first) { told = "No map that far back"; return@LaunchedEffect }
+        told = "Comparing"; try { val old = Maps.map(h.db, before); if (old == null) told = "Not compared: no map of ${before.format(long)}" else { shift = withContext(Dispatchers.Default) { Shift(old, shown) }; told = "" } } catch (e: IOException) { told = "Not compared: ${e.message}" }
+    }
     val view = remember { Sight() }; var full by rememberSaveable { mutableStateOf(false) }; var tapped by remember { mutableStateOf<Offset?>(null) }; var size by remember { mutableStateOf(IntSize.Zero) }
     val home = Climate.place?.let { (lat, lon) -> Offset(Albers.x(lat, lon), Albers.y(lat, lon)) }
     fun step(weeks: Long) { day = DroughtMap.near(date.plusWeeks(weeks), today).coerceAtMost(last).toEpochDay() }
@@ -117,7 +143,10 @@ fun DroughtMapPage(h: Home, start: LocalDate?, close: () -> Unit) {
             fun seen(p: Piece) = p.right > view.x - w && p.left < view.x + w && p.bottom > view.y - t && p.top < view.y + t
             withTransform({ translate(midX, midY); scale(k, k, Offset.Zero); translate(-view.x, -view.y) }) {
                 // each class has its own areas side by side; a thin edge of the same color closes the seams between them
-                drawn?.let { d -> (if (far) d.far else d.near).forEachIndexed { i, p -> drawPath(p, dmShades[i]); drawPath(p, dmShades[i], style = Stroke(1.2f / k)) } }
+                if (back > 0) shift?.let { s -> listOf(s.rest, s.main).forEachIndexed { n, p ->
+                    if (n == 1) drawRect(c.card, Offset(p.left.toFloat(), p.top.toFloat()), androidx.compose.ui.geometry.Size(p.cols * p.cell.toFloat(), p.rows * p.cell.toFloat()))
+                    drawImage(p.image, IntOffset.Zero, IntSize(p.cols, p.rows), IntOffset(p.left, p.top), IntSize(p.cols * p.cell, p.rows * p.cell), filterQuality = FilterQuality.Low) } }
+                else drawn?.let { d -> (if (far) d.far else d.near).forEachIndexed { i, p -> drawPath(p, dmShades[i]); drawPath(p, dmShades[i], style = Stroke(1.2f / k)) } }
                 lines?.let { l ->
                     if (view.wide < 1600) l.counties.filter(::seen).forEach { drawPath(it.path, c.ink.copy(alpha = 0.3f), style = Stroke(0.6.dp.toPx() / k)) }
                     val states = if (far) listOf(l.far) else l.states.filter(::seen).map { it.path }; val w1 = if (far) 0.7.dp.toPx() else 1.3.dp.toPx()
@@ -130,9 +159,9 @@ fun DroughtMapPage(h: Home, start: LocalDate?, close: () -> Unit) {
             home?.let { drawCircle(c.card, 5.5.dp.toPx(), at(it)); drawCircle(c.s1, 4.dp.toPx(), at(it)) }
             tapped?.let { drawCircle(c.card, 7.dp.toPx(), at(it), style = Stroke(4.dp.toPx())); drawCircle(c.ink, 7.dp.toPx(), at(it), style = Stroke(1.5.dp.toPx())) }
         }
-        if (said.isNotEmpty()) Text(said, color = c.ink, fontSize = 13.sp, modifier = Modifier.align(Alignment.Center).background(c.card.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(8.dp))
+        val note = said.ifEmpty { told }; if (note.isNotEmpty()) Text(note, color = c.ink, fontSize = 13.sp, modifier = Modifier.align(Alignment.Center).background(c.card.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(8.dp))
         val spot = tapped ?: home; val m = drawn?.map
-        if (spot != null && m != null) Text((if (tapped == null) "Blue dot: " else "Circle: ") + dmWords[remember(spot, m) { m.level(spot.x, spot.y) }], color = c.ink, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(c.card.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
+        if (spot != null && m != null) Text((if (tapped == null) "Blue dot: " else "Circle: ") + dmWords[remember(spot, m) { m.level(spot.x, spot.y) }] + (shift?.let { s -> ", " + remember(spot, s) { shiftText(s.now.level(spot.x, spot.y) - s.then.level(spot.x, spot.y)) } } ?: ""), color = c.ink, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(c.card.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
     }
     @Composable fun tools() {
         Row(verticalAlignment = Alignment.CenterVertically) { Choice("Close", false, close); Choice("\u2212 year", false) { step(-52) }; Choice("\u2039 week", false) { step(-1) }
@@ -143,8 +172,10 @@ fun DroughtMapPage(h: Home, start: LocalDate?, close: () -> Unit) {
         if (home != null) Choice("Near you", false) { view.to(home.x, home.y, CLOSE) }
         Choice("Zoom in", false) { view.move(Offset(size.width / 2f, size.height / 2f), Offset.Zero, 1.7f, size) }; Choice("Zoom out", false) { view.move(Offset(size.width / 2f, size.height / 2f), Offset.Zero, 1 / 1.7f, size) }
         Choice(if (full) "Show discussion" else "Map only", false) { full = !full }
-        if (said.startsWith("Not") || asked.startsWith("Not")) Choice("Try again", true) { again++ }
+        if (said.startsWith("Not") || told.startsWith("Not") || asked.startsWith("Not")) Choice("Try again", true) { again++ }
     }
+    @Composable fun kinds() { Scroller { spansBack.forEach { (n, w) -> Choice(n, w == back) { back = w } } }
+        if (back > 0) Marks { Text("Since ${before.format(long)}:", color = c.soft, fontSize = 12.sp); Tag(better[2], "better"); Tag(worse[2], "worse"); Text("darker is more classes, up to 4", color = c.soft, fontSize = 12.sp) } }
     @Composable fun text(m: Modifier) {
         val t = talk; val mine = Talk.region(Drought.county.substringAfterLast(", ", "")); var picked by rememberSaveable { mutableStateOf("Summary") }
         Column(m) {
@@ -158,7 +189,7 @@ fun DroughtMapPage(h: Home, start: LocalDate?, close: () -> Unit) {
     }
     BoxWithConstraints(Modifier.fillMaxSize()) { val wide = maxWidth > 720.dp || maxWidth > maxHeight
         Column(Modifier.fillMaxSize()) {
-            Scroller { tools() }; buttons()
+            Scroller { tools() }; kinds(); buttons()
             if (full) map(Modifier.fillMaxWidth().weight(1f).navigationBarsPadding()) else if (wide) Row(Modifier.weight(1f)) { map(Modifier.weight(1.5f).fillMaxHeight()); text(Modifier.weight(1f).fillMaxHeight()) }
             else { map(Modifier.fillMaxWidth().weight(1f)); text(Modifier.fillMaxWidth().weight(1f)) }
         }

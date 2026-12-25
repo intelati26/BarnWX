@@ -51,6 +51,17 @@ object Rarity {
         val fell = rain(true); val (r, nr) = lines(fell, rain(false), false); val (t, nt) = lines(temp(true), temp(false), true)
         return Run(first, r, t, nr, nt, BooleanArray(n) { fell[it].isNaN() }, n / 365)
     }
+    /** The latest year before this one whose same weeks had as little ([less]) or as much as the newest: [date] is that year's day. [none]: no year since [from] did. [gaps]: years on the way with too few days to tell. */
+    class Since(val less: Boolean, val date: LocalDate?, val from: Int, val gaps: Int)
+    /** Null without a newest value, or when a year as extreme was under three years ago: that is nothing to tell. */
+    fun since(run: Run, line: Line): Since? {
+        val i = run.size - 1; val now = line.value[i]; val share = line.share[i]; if (now.isNaN() || share.isNaN()) return null
+        val less = share < 50; val end = run.date(i); var gaps = 0; var back = 1L; var oldest = end.year
+        while (true) { val d = end.minusYears(back); val k = run.index(d) ?: break; val v = line.value[k]
+            if (v.isNaN()) gaps++ else { oldest = d.year; if (if (less) v <= now else v >= now) return if (back < 3) null else Since(less, d, d.year, gaps) }
+            back++ }
+        return if (oldest == end.year) null else Since(less, null, oldest, gaps)
+    }
     /** How many at the front of a sorted list pass. */
     private inline fun front(v: FloatArray, pass: (Float) -> Boolean): Int { var a = 0; var b = v.size; while (a < b) { val m = (a + b) / 2; if (pass(v[m])) a = m + 1 else b = m }; return a }
 }

@@ -62,7 +62,7 @@ fun rained(days: List<Day>): Float = days.filter { !it.rain.isNaN() }.let { d ->
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -129,13 +129,14 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     if (g != null) Back { group = null } else if (page != "Now") Back { page = "Now" }
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (g != null) { Tab("Back") { group = null }; Text(degreeOf(g)?.let { "${it.label} degree days" } ?: tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+            if (g != null) { Tab("Back") { group = null }; Text(if (g == "drought") "Drought" else degreeOf(g)?.let { "${it.label} degree days" } ?: tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
             else listOf("Now", "Graphs", "Days", "Settings").forEach { name -> Tab(name, selected = page == name) { page = name } }
             Spacer(Modifier.weight(1f))
             if (cursor.value != null) CursorTag(cursor, h.now)
             else if ((page == "Now" || page == "Graphs") && remember(Live.asked) { Live.ready(h.db.sql) }) Tab(if (Live.fetching) "Updating" else "Refresh", !Live.fetching) { Live.tap() }
         }
         when {
+            g == "drought" -> DroughtPage(h)
             degreeOf(g ?: "") != null -> PageGrid(Columns) { degreePage(h, degreeOf(g!!)!!) }
             g != null -> PageGrid(Columns) {
                 items(panels(h.seen, Daily.dayOf(h.now.t.last(), zone)).filter { g in it.tiles && !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.id }) { p -> PanelCard(p, h, cursor) }

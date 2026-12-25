@@ -166,8 +166,11 @@ fun DroughtPage(h: Home) {
             else if (run == null) Small("The record of the nearest long-term station is too short to say what is usual.")
             else {
                 val i = run.size - 1
-                Status("${num(run.rain.value[i], 2)} in of rain", Rarity.level(run.rain.share[i]), (run.rain.off(i).let { o -> if (o.isNaN()) "" else if (kotlin.math.abs(o) < 0.05f) "Normal. " else "${num(kotlin.math.abs(o), 1)} in ${if (o < 0) "below" else "above"} normal. " }) + rank(run.rain.share[i], "Drier", "Wetter"))
-                Status("Mean ${num(run.temp.value[i], 1)}\u00B0. " + rank(run.temp.share[i], "Cooler", "Warmer"), -1, run.temp.off(i).let { if (it.isNaN()) "Temperature" else if (off(it, 1) == "0.0") "Normal temperature" else "${off(it, 1)}\u00B0F ${if (it > 0) "warmer" else "cooler"} than normal" })
+                Status("${num(run.rain.value[i], 2)} in of rain", Rarity.level(run.rain.share[i]), rainText(run.rain.off(i)).let { if (it.isEmpty()) "" else "$it. " } + rank(run.rain.share[i], "Drier", "Wetter"))
+                Status("Mean ${num(run.temp.value[i], 1)}\u00B0. " + rank(run.temp.share[i], "Cooler", "Warmer"), -1, heatText(run.temp.off(i)))
+                val dry = remember(run) { Rarity.since(run, run.rain) }; val warm = remember(run) { Rarity.since(run, run.temp) }
+                dry?.let { s -> Text("${sinceText(s, "Driest", "Wettest")}." + if (s.date != null && s.date >= DroughtMap.first) " See that week's map" else "", color = if (s.date != null && s.date >= DroughtMap.first) c.s1 else c.ink, fontSize = 13.sp, modifier = Modifier.clickable(s.date != null && s.date >= DroughtMap.first) { map = s.date!!.toEpochDay() }.padding(top = 6.dp)) }
+                warm?.let { s -> Text("${sinceText(s, "Coolest", "Warmest")}.", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)) }
                 if (run.rain.share[i] <= 20 && run.temp.share[i] >= 80) Text("Dry and hot together: the ground loses water faster than the rain alone tells.", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 Ranks(run)
                 Cells("Ending ${run.date(i).format(justDay)}", "Rain", "Rank", "Temp", "Rank", head = true)
@@ -203,6 +206,40 @@ private fun Ranks(run: Rarity.Run) {
     Frame(n, listOf(0f, 100f), (0 until n).filter { run.date(a + it).dayOfMonth == 1 }.map { it to run.date(a + it).format(DateTimeFormatter.ofPattern("MMM")) }, at, "%", true, 190) { x, y, _ ->
         drawLine(c.soft, Offset(x(0), y(50f)), Offset(x(n - 1), y(50f)), 1.dp.toPx())
         curve(run.temp.share.copyOfRange(a, a + n), c.s2, 2f, x, y); curve(run.rain.share.copyOfRange(a, a + n), c.s1, 2f, x, y)
+    }
+}
+
+/** The six weeks for the front page: worked out in the background when a day has ended or a record was fetched, and kept until then. */
+object SixWeeks {
+    var run by mutableStateOf<Rarity.Run?>(null)
+        private set
+    private var made: List<Any?> = emptyList()
+    suspend fun update(h: Home) {
+        Nearby.load(h.db); Drought.load(h.db)
+        val near = Nearby.sites.firstNotNullOfOrNull { Nearby.records[it.first] }; val on = listOf(LocalDate.now(zone), h.days.size, h.days.firstOrNull { it.end <= h.last }?.day, near, Drought.radar)
+        if (on == made) return
+        run = if (near == null || h.days.isEmpty()) null else withContext(Dispatchers.Default) { Rarity.run(Past.mine(h.days), near, Drought.radar) }; made = on
+    }
+}
+/** "+5.0\u00B0F warmer than normal". */
+internal fun heatText(v: Float) = if (v.isNaN()) "Temperature" else if (off(v, 1) == "0.0") "Normal temperature" else "${off(v, 1)}\u00B0F ${if (v > 0) "warmer" else "cooler"} than normal"
+internal fun rainText(v: Float) = if (v.isNaN()) "" else if (kotlin.math.abs(v) < 0.05f) "Normal rain" else "${num(kotlin.math.abs(v), 1)} in ${if (v < 0) "below" else "above"} normal"
+/** "Driest for the date since 2012". */
+internal fun sinceText(s: Rarity.Since, less: String, more: String) = (if (s.less) less else more) + " for the date " + (if (s.date != null) "since ${s.from}" else "in the record used, from ${s.from}") + if (s.gaps > 0) " (${s.gaps} ${if (s.gaps == 1) "year" else "years"} unknown)" else ""
+
+/** On the front page once a long-term record is stored. */
+@Composable
+fun SixWeeksCard(h: Home, open: () -> Unit) {
+    LaunchedEffect(h) { SixWeeks.update(h) }
+    val run = SixWeeks.run ?: return; val i = run.size - 1; val c = look(); if (run.rain.share[i].isNaN() && run.temp.share[i].isNaN()) return
+    val since = remember(run) { listOfNotNull(Rarity.since(run, run.rain)?.let { sinceText(it, "Driest", "Wettest") }, Rarity.since(run, run.temp)?.let { sinceText(it, "Coolest", "Warmest") }) }; val level = Rarity.level(run.rain.share[i])
+    Card(Modifier.clickable(onClick = open)) {
+        Row(Modifier.fillMaxWidth()) { Text("Last six weeks", color = c.soft, fontSize = 12.sp, modifier = Modifier.weight(1f)); Text("to ${run.date(i).format(justDay)}", color = c.soft, fontSize = 11.sp) }
+        if (!run.temp.share[i].isNaN()) Text(heatText(run.temp.off(i)), color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+        if (!run.rain.share[i].isNaN()) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            if (level > 0) Canvas(Modifier.padding(end = 6.dp).size(12.dp)) { drawRect(dmShades[level - 1]); drawRect(c.soft, style = Stroke(1.dp.toPx())) }
+            Text(rainText(run.rain.off(i)).ifEmpty { "${num(run.rain.value[i], 1)} in of rain" }, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+        since.forEach { Text(it, color = c.soft, fontSize = 12.sp) }
     }
 }
 

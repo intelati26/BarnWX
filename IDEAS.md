@@ -29,6 +29,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Today**: NWS cold and heat alerts for the zone, MRMS radar rain within 60 miles, the nearest lightning from the station's detector, and the NWS HeatRisk level, tinted by the graver of alert and HeatRisk. Off until opened. The zone is found once from a position rounded to 0.1 degree; no regional limits are kept in the app, because each NWS office sets its own.
 - **Degree days**: heating, cooling and growing as front cards with a page each, on the day cards and in the month summary.
 - **The rest of StationComparisonScripts**: this date in every year, climate by month, temperature against humidity, sunshine against a clear sky, a fuller month summary, and the area difference by hour and by temperature. Left out: hour-by-hour comparison with other airports (needs hourly downloads from IEM; URMA covers it) and the forecast collection.
+- **Drought**: the Drought Monitor's history, map, change and discussion, six weeks of rain and heat against past years, and vapor pressure among the graphs.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
@@ -69,7 +70,6 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 - The next 24 hours belong in simplemodelviewer: the same score from the National Blend's high, low and dew point, corrected by how the station usually differs from it.
 
 ## Later
-- Vapor pressure beside humidity on the graphs (the day cards have it).
 - A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
 - Celsius, millimeters and km/h.
 

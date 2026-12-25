@@ -48,6 +48,21 @@ class DroughtMap(val date: LocalDate, val areas: List<List<Ring>>) {
             for (i in p.indices step 2) { if ((p[i + 1] > y) != (p[j + 1] > y) && x < (p[j] - p[i]) * (y - p[i + 1]) / (p[j + 1] - p[i + 1]) + p[i]) odd = !odd; j = i } }
         odd } ?: 0
 
+    /** The class at the middle of each square of [cell] km, [cols] by [rows] of them from [left] and [top], a row after the other. */
+    fun grid(left: Float, top: Float, cols: Int, rows: Int, cell: Float): ByteArray {
+        val out = ByteArray(cols * rows)
+        areas.forEachIndexed { l, rings ->
+            val cross = arrayOfNulls<ArrayList<Float>>(rows)
+            for (r in rings) { val p = r.p; var j = p.size - 2
+                for (i in p.indices step 2) { val a = min(p[i + 1], p[j + 1]); val b = max(p[i + 1], p[j + 1])
+                    if (a != b) for (k in max(0, ceil((a - top) / cell - 0.5f).toInt()) until rows) { val y = top + (k + 0.5f) * cell; if (y >= b) break; if (y < a) continue
+                        (cross[k] ?: ArrayList<Float>().also { cross[k] = it }) += p[i] + (p[j] - p[i]) * (y - p[i + 1]) / (p[j + 1] - p[i + 1]) }
+                    j = i } }
+            cross.forEachIndexed { k, xs -> if (xs != null) { xs.sort(); for (i in 0 until xs.size - 1 step 2) for (x in max(0, ceil((xs[i] - left) / cell - 0.5f).toInt()) until min(cols, ceil((xs[i + 1] - left) / cell - 0.5f).toInt())) out[k * cols + x] = (l + 1).toByte() } }
+        }
+        return out
+    }
+
     fun write(o: OutputStream) = DataOutputStream(BufferedOutputStream(GZIPOutputStream(o))).use { d -> areas.forEach { a -> d.writeInt(a.size); a.forEach { r -> d.writeInt(r.p.size); r.p.forEach(d::writeFloat) } } }
     companion object {
         const val FINE = 0.6f          // km; the Monitor itself is drawn far more broadly

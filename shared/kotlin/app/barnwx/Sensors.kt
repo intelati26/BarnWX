@@ -65,6 +65,7 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     add("d24", "24-hour change", F, 1, "temp", Series("Against a day earlier", slotColor(1), need = Field.TEMP) { it.change ?: FloatArray(it.size) { Float.NaN } }, least = 10f, hideWhenEmpty = true)
     add("rh", "Humidity", "%", 0, "rh", s("Outdoor", 1, Field.RH), from = 0f, to = 100f)
     Climate.dew?.let { n -> add("dewn", "Dew point", F, 1, "rh", s("Dew point", 3, Field.DEW), least = 10f, band = { today?.let { n.low(it) to n.high(it) } }) { _ -> today?.let { "gray: usual ${num(n.low(it), 0)} to ${num(n.high(it), 0)}, normal ${num(n.normal(it), 0)}\u00B0" } } }
+    add("vap", "Vapor pressure", "hPa", 1, "rh", Series("Outdoor", slotColor(3), need = Field.DEW) { it.vapor }, least = 4f)
     add("wind", "Wind", "mph", 1, "wind", s("Gust", 0, Field.GUST, Mark.BAR), s("Speed", 1, speeds.firstOrNull { it in seen } ?: Field.WIND), from = 0f, least = 10f)
     val turn = if (Field.DIR10 in seen) s("10-minute mean", 1, Field.DIR10, Mark.DOT) else if (Field.DIR in seen) s("Direction", 1, Field.DIR, Mark.DOT) else s("2-minute mean", 1, Field.DIR2, Mark.DOT)
     add("dir", "Wind direction", "", 0, "wind", turn, from = 0f, to = 360f, direction = true) { r -> r.last(Field.DIR).takeIf { !it.isNaN() }?.let { "last ${compass(it)} (${it.toInt()}\u00B0)" } }
