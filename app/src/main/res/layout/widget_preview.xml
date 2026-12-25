@@ -11,6 +11,6 @@
             <TextView android:text="7:15 PM" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:textSize="11sp" android:textColor="@color/w_soft" />
         </LinearLayout>
     </LinearLayout>
-    <TextView android:text="High 75° Low 58° · Rain 20%" android:layout_width="match_parent" android:layout_height="18dp" android:gravity="center_vertical|start" android:maxLines="1"
+    <TextView android:text="High 75° Low 58°  💧 20%" android:layout_width="match_parent" android:layout_height="18dp" android:gravity="center_vertical|start" android:maxLines="1"
         android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="13sp" android:textColor="@color/w_ink" />
 </LinearLayout>

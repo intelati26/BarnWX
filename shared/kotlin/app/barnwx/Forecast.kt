@@ -24,6 +24,9 @@ class Part(val from: Long, val to: Long, val day: Boolean, val temp: Float, val 
             else -> "Precip"
         }
     }
+    /** The same as a symbol; null for ice, which is rare and dangerous enough to be spelled out. */
+    val symbol: String? get() = when (kind) { "Rain", "Precip" -> DROP; "Snow" -> FLAKE; "Rain or snow" -> DROP + FLAKE; "Storms" -> "\u26C8\uFE0F"; else -> null }
+    companion object { const val DROP = "\uD83D\uDCA7"; const val FLAKE = "\u2744\uFE0F" }
 }
 
 /**
@@ -76,7 +79,8 @@ object Forecast {
         if (!p.day) "Low ${num(p.temp, 0)}\u00B0" + if (short) "" else " tonight"
         else if (later(p, now)) (if (short) "Tmrw ${num(p.temp, 0)}\u00B0" else "High ${num(p.temp, 0)}\u00B0 tomorrow")
         else "High ${num(if (seen > p.temp) seen else p.temp, 0)}\u00B0" }
-    /** "Snow 40% tonight": the likelier of the two halves. */
-    fun chance(two: List<Part>, now: Long, whole: Boolean = true): String? = two.maxByOrNull { it.chance }?.let { p ->
-        if (p.chance == 0) "Precip 0%" else "${p.kind} ${p.chance}%" + if (!whole) "" else if (!p.day) " tonight" else if (later(p, now)) " tomorrow" else " today" }
+    /** The likelier of the two halves: a snowflake with "Snow 40% tonight"; [short] for the widget: the symbol and "40%". */
+    fun chance(two: List<Part>, now: Long, short: Boolean = false): String? = two.maxByOrNull { it.chance }?.let { p ->
+        if (p.chance == 0) (if (short) "${Part.DROP} 0%" else "${Part.DROP} Precip 0%") else if (short) "${p.symbol ?: p.kind} ${p.chance}%"
+        else listOfNotNull(p.symbol, p.kind, "${p.chance}%").joinToString(" ") + if (!p.day) " tonight" else if (later(p, now)) " tomorrow" else " today" }
 }
