@@ -8,11 +8,16 @@ import kotlin.math.*
  * What the air asks for is Hargreaves's reference evaporation (FAO-56, equation 52), from the high, the low and the sun's height; below half full the grass gets
  * less than it asks for. What does not fit runs off. Snow counts when it falls. A place's own past says what is dry for the date.
  *
- * Tried on six stations (Kansas twice, Missouri, Iowa, Texas, Georgia) against the U.S. Drought Monitor of their counties, 2000-2026: within one
- * class in 83% of the weeks, a drought where there was not even dryness in 3%, and a third of the drought weeks not seen. It answers faster than the Monitor, which also weighs rivers, wells and reports.
+ * How much the ground holds is never assumed: [Ground] is the user's to say, and until then every kind is shown. It matters. On six stations (Kansas twice, Missouri, Iowa, Texas, Georgia), 2000-2026,
+ * when one kind of ground came out in the driest fifth, another was not dry at all in 24% of the weeks. Against the U.S. Drought Monitor of their counties the model was within one class in 78, 81 and 83%
+ * of the weeks for 3, 6 and 10 inches, and saw no dryness in 44, 37 and 33% of the drought weeks. The Monitor also weighs rivers, wells and reports.
  */
 object Soil {
-    const val FULL = 10f          // inches that a deep silt loam holds for roots
+    /** Kinds of ground by the water they hold for roots, in inches. */
+    enum class Ground(val label: String, val holds: Float) { LIGHT("Sandy or shallow", 3f), MIDDLE("Sandy loam or heavy clay", 6f), DEEP("Deep loam", 10f) }
+    private const val CHOSEN = "ground"
+    fun ground(db: Sql): Ground? = Settings.get(db, CHOSEN)?.let { s -> Ground.entries.firstOrNull { it.name == s } }
+    fun ground(db: Sql, g: Ground) = Settings.set(db, CHOSEN, g.name)
     private const val MEAN = 30          // days averaged before days are compared
     private const val FROM = 1961
     /** The Drought Monitor's limits for a share of years, in percent, D0 to D4. */
@@ -28,7 +33,7 @@ object Soil {
     }
 
     /** The bucket day by day from [start] (a day number), and the 30-day mean the days are compared by. [share]: how many of the years were as dry or drier around that date, in percent. [guessed]: no rain was known, so none was counted. */
-    class Run(val start: Long, val water: FloatArray, val mean: FloatArray, val share: FloatArray, val low: FloatArray, val mid: FloatArray, val high: FloatArray, val guessed: BooleanArray, val rain: FloatArray, val years: Int) {
+    class Run(val start: Long, val water: FloatArray, val mean: FloatArray, val share: FloatArray, val low: FloatArray, val mid: FloatArray, val high: FloatArray, val guessed: BooleanArray, val rain: FloatArray, val years: Int, /** Inches the ground holds for roots when full. */ val full: Float) {
         fun index(d: LocalDate) = (d.toEpochDay() - start).toInt().takeIf { it in water.indices }
         fun date(i: Int): LocalDate = LocalDate.ofEpochDay(start + i)
     }
@@ -37,7 +42,7 @@ object Soil {
      * The place's own run. Each day takes the station's reading, then the [radar] rain (inches, by day number), then the long-term station [near]; a temperature missing everywhere is the month's usual one.
      * [near] by itself is what days are compared with. It ends with [last], as today is not over. Null when it has under 20 years.
      */
-    fun run(mine: Past, near: Past, lat: Double, radar: Map<Long, Float>, last: LocalDate = LocalDate.now(zone).minusDays(1)): Run? {
+    fun run(mine: Past, near: Past, lat: Double, radar: Map<Long, Float>, full: Float, last: LocalDate = LocalDate.now(zone).minusDays(1)): Run? {
         val first = max(near.start, LocalDate.of(FROM, 1, 1).toEpochDay()); val skip = (first - near.start).toInt(); val stop = last.toEpochDay() + 1; val n = min(near.start + near.size, stop).toInt() - first.toInt()
         if (n < 21 * 365) return null
         val all = (min(stop, max(near.start + near.size, mine.start + mine.size)) - first).toInt()
@@ -45,13 +50,13 @@ object Soil {
         for (i in skip until skip + n) if (!near.hi[i].isNaN() && !near.lo[i].isNaN()) { val m = near.on[i] / 100 % 100; sum[0][m] += near.hi[i].toDouble(); sum[1][m] += near.lo[i].toDouble(); count[m]++ }
         if ((1..12).any { count[it] == 0 }) return null
         val guessed = BooleanArray(all); val rains = FloatArray(all)
-        fun go(own: Boolean, size: Int): FloatArray { var s = FULL * 0.7f
+        fun go(own: Boolean, size: Int): FloatArray { var s = full * 0.7f
             return FloatArray(size) { i -> val day = first + i; val d = LocalDate.ofEpochDay(day); val j = (day - mine.start).toInt(); val k = i + skip
                 fun pick(a: FloatArray, b: FloatArray, spare: Float) = (if (own) a.getOrNull(j) else null)?.takeIf { !it.isNaN() } ?: b.getOrNull(k)?.takeIf { !it.isNaN() } ?: spare
                 val m = d.monthValue; val hi = pick(mine.hi, near.hi, (sum[0][m] / count[m]).toFloat()); val lo = pick(mine.lo, near.lo, (sum[1][m] / count[m]).toFloat())
                 val fell = (if (own) mine.rain.getOrNull(j)?.takeIf { !it.isNaN() } ?: radar[day] else null) ?: near.rain.getOrNull(k)?.takeIf { !it.isNaN() }
                 if (own) { guessed[i] = fell == null; rains[i] = fell ?: 0f }
-                s = min(FULL, s + (fell ?: 0f)); s = max(0f, s - thirst(hi, lo, lat, d.dayOfYear) * min(1f, s / (FULL / 2))); s } }
+                s = min(full, s + (fell ?: 0f)); s = max(0f, s - thirst(hi, lo, lat, d.dayOfYear) * min(1f, s / (full / 2))); s } }
         fun smooth(v: FloatArray): FloatArray { var t = 0.0; return FloatArray(v.size) { i -> t += v[i]; if (i >= MEAN) t -= v[i - MEAN]; (t / min(i + 1, MEAN)).toFloat() } }
         // the first year only settles how full the bucket is
         val past = smooth(go(false, n)); val on = Array(366) { ArrayList<Float>() }
@@ -61,7 +66,7 @@ object Soil {
         val share = FloatArray(all) { i -> val d = LocalDate.ofEpochDay(first + i); val p = pool[slot(d.year * 10000 + d.monthValue * 100 + d.dayOfMonth, false)]
             low[i] = quantile(p, 0.1f); mid[i] = quantile(p, 0.5f); high[i] = quantile(p, 0.9f)
             if (i < 365) Float.NaN else (front(p) { it < mean[i] } + front(p) { it <= mean[i] }) * 50f / p.size }
-        return Run(first, water, mean, share, low, mid, high, guessed, rains, n / 365 - 1)
+        return Run(first, water, mean, share, low, mid, high, guessed, rains, n / 365 - 1, full)
     }
     /** How many at the front of a sorted list pass. */
     private inline fun front(v: FloatArray, pass: (Float) -> Boolean): Int { var a = 0; var b = v.size; while (a < b) { val m = (a + b) / 2; if (pass(v[m])) a = m + 1 else b = m }; return a }
