@@ -10,7 +10,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Desktop version**: the same screens in a window.
 - **Records**: station records, counted days and streaks, dry and wet spells.
 - **Live readings**: both versions fetch what is new every 5 minutes while open, and older readings back to a month or to the start of the record.
-- **Widget**: temperature, feels like and today's rain, with a background update.
+- **Widget**: temperature, feels like, today's rain and the NWS high, low and chance of rain or snow, with a background update.
 - **Missed lows and highs**: marked where a gap in the readings may hide the real one.
 - **Theme**: follow phone, light gray, dark, OLED black.
 - **Any Ambient sensor**: every field in Ambient's list is stored; a value that cannot be used is shown as an error.

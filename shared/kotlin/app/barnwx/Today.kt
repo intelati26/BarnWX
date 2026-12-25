@@ -57,8 +57,8 @@ class RainSquare(val t: Long, val rows: Int, val cols: Int, val rate: FloatArray
 }
 
 /**
- * The one page that looks past the station: radar rain around it, and the National Weather Service's HeatRisk for today, the only forecast in the app.
- * Both come as files for the whole country and the part around the station is cut out here, so its position is sent nowhere. It is asked from Ambient once per run and kept in memory only.
+ * The one page that looks past the station: radar rain around it, and the National Weather Service's HeatRisk for today, with Alerts and Forecast beside them.
+ * Radar and HeatRisk come as files for the whole country and the part around the station is cut out here, so for those its position is sent nowhere. It is asked from Ambient once per run and kept in memory only.
  */
 object Today {
     private const val ON = "today_on"
@@ -78,7 +78,9 @@ object Today {
 
     var open by mutableStateOf(false)
         private set
-    fun load(db: Sql) { on = Settings.get(db, ON) == "yes"; open = Settings.get(db, "today_open") == "yes"; Alerts.load(db) }
+    fun load(db: Sql) { on = Settings.get(db, ON) == "yes"; open = Settings.get(db, "today_open") == "yes"; Alerts.load(db); Forecast.load(db) }
+    /** For the widget's background update, where nothing has been loaded. */
+    fun wanted(db: Sql) = Settings.get(db, ON) == "yes"
     fun open(db: Sql, yes: Boolean) { Settings.set(db, "today_open", if (yes) "yes" else "no"); open = yes }
     fun turn(db: Sql, yes: Boolean) { if (yes) { Settings.set(db, ON, "yes"); open(db, true) } else Settings.remove(db, ON); on = yes }
 
@@ -100,7 +102,7 @@ object Today {
 
     private suspend fun update(db: Sql, now: Long) {
         var wrong = ""
-        // the three do not depend on each other: one that fails leaves the others alone
+        // the parts do not depend on each other: one that fails leaves the others alone
         suspend fun part(name: String, block: suspend () -> Unit) {
             try { block() } catch (e: IOException) { if (wrong.isEmpty()) wrong = "$name not updated: ${e.message}" } catch (e: RuntimeException) { if (e is kotlinx.coroutines.CancellationException) throw e; if (wrong.isEmpty()) wrong = "$name not updated: the answer could not be read" }
         }
@@ -108,6 +110,7 @@ object Today {
         if (at == null) { said = "Ambient gave no position for the station"; return }
         spot = at; val (lat, lon) = at
         part("Alerts") { withContext(Dispatchers.IO) { Alerts.update(db, lat, lon, ::fetch) } }
+        part("Forecast") { Forecast.update(db, now, { at }, ::fetch) }
         part("HeatRisk") {
             val today = Daily.dayOf(now, zone)
             if (heatDay != today || now - heatAsked > 6 * 3600) {
@@ -246,8 +249,8 @@ fun TodayCard(db: Sql, here: Readings) {
     val c = look()
     if (!Today.on) {
         Card(Modifier.clickable { Today.turn(db, true) }) {
-            Text("Show today's alerts, radar and HeatRisk", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text("Cold and heat alerts, rain within 60 miles and the heat forecast for today. Downloads about 1.5 MB every 10 minutes while this page is open. The alerts need your weather zone, found once at weather.gov from your location rounded to about 7 miles; nothing else gets it.", color = c.soft, fontSize = 12.sp)
+            Text("Show today's forecast, alerts, radar and HeatRisk", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text("High, low and chance of rain or snow, cold and heat alerts, rain within 60 miles and HeatRisk. Downloads about 1.5 MB every 10 minutes while this page is open. The forecast and alerts need your forecast square and weather zone, found once at weather.gov from your location rounded to about 7 miles; nothing else gets it. The home screen widget shows the forecast too.", color = c.soft, fontSize = 12.sp)
         }
         return
     }
@@ -263,6 +266,9 @@ fun TodayCard(db: Sql, here: Readings) {
         if (alerts.isNotEmpty()) Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
+                val two = Forecast.next(now)
+                if (two.isNotEmpty()) { val start = Daily.dayOf(now, zone).atStartOfDay(zone).toEpochSecond(); val v = here[Field.TEMP]; val seen = here.t.indices.filter { here.t[it] >= start && !v[it].isNaN() }.maxOfOrNull { v[it] } ?: Float.NaN
+                    Text(Forecast.temps(two, now, seen), color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium); Text(Forecast.chance(two, now) ?: "", color = c.ink, fontSize = 14.sp) }
                 if (risk != null) Text("HeatRisk today: ${heatWords[risk]}, $risk of 4", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(if (r == null) (if (Today.busy) "Fetching the radar" else "Radar") else if (r.here < 0) "No radar sees this spot" else if (r.here >= RainSquare.WET) "Rain or snow here, ${num(r.here, 2)} in/h" else if (near == null) "No rain or snow within 60 miles" else "Nearest rain or snow ${num(near.first, 0)} mi ${compass(near.second)}",
                     color = c.ink, fontSize = 14.sp)
@@ -280,7 +286,7 @@ fun TodayCard(db: Sql, here: Readings) {
                 Row(verticalAlignment = Alignment.CenterVertically) { steps.forEach { (v, col) -> Canvas(Modifier.size(9.dp)) { drawRect(col) }; Text(" ${if (v < 0.1f) "0.01" else num(v, if (v == 0.25f) 2 else if (v < 1f) 1 else 0)}  ", color = c.soft, fontSize = 10.sp, maxLines = 1) }; Text("in/h", color = c.soft, fontSize = 10.sp) }
             }
             Alerts.zone?.let { Text("Alerts are for the National Weather Service zone ${it.name}. Change it in Settings.", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
-            Text("Turn off alerts, radar and HeatRisk", color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable { Today.turn(db, false) }.padding(vertical = 8.dp))
+            Text("Turn off the forecast, alerts, radar and HeatRisk", color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable { Today.turn(db, false) }.padding(vertical = 8.dp))
         }
     }
 }

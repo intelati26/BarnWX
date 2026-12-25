@@ -10,17 +10,19 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.*
 import java.io.IOException
 import java.time.format.DateTimeFormatter
 
-/** Temperature, feels like and today's rain on the home screen, from the stored readings; tap opens the app. */
+/** Temperature, feels like and today's rain on the home screen, from the stored readings, and the forecast when Today is on; tap opens the app. */
 class Widget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val wait = goAsync()
         CoroutineScope(Dispatchers.IO).launch { try { draw(context) } finally { wait.finish() } }
     }
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) = onUpdate(context, manager, intArrayOf(id))          // resized
     override fun onDisabled(context: Context) = Refresh.cancel(context)       // the last one was removed
 
     companion object {
@@ -28,9 +30,14 @@ class Widget : AppWidgetProvider() {
         fun draw(context: Context) {
             val app = context.applicationContext
             val manager = AppWidgetManager.getInstance(app); val me = ComponentName(app, Widget::class.java)
-            if (manager.getAppWidgetIds(me).isEmpty()) return
+            val ids = manager.getAppWidgetIds(me); if (ids.isEmpty()) return
             Refresh.schedule(app)                              // Android forgets it after a restart or a forced stop
-            val v = RemoteViews(app.packageName, R.layout.widget)
+            ids.forEach { manager.updateAppWidget(it, view(app, manager.getAppWidgetOptions(it).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT))) }
+        }
+
+        /** [tall] is its height in dp: in a low one the forecast takes the place of a line. */
+        private fun view(app: Context, tall: Int): RemoteViews {
+            val v = RemoteViews(app.packageName, R.layout.widget); var more = ""
             v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
             val db = Db.shared(PhonePlace(app)); val last = db.lastTime()
             if (last == null) { v.setTextViewText(R.id.w_temp, "-"); v.setTextViewText(R.id.w_time, "Open to add your station") }
@@ -41,10 +48,18 @@ class Widget : AppWidgetProvider() {
                 v.setTextViewText(R.id.w_feels, "Feels ${num(feels, 0)}\u00B0")
                 // an old reading must not pass for a current one: its day is shown as well
                 val day = Daily.dayOf(last, zone); val today = day == java.time.LocalDate.now(zone)
-                v.setTextViewText(R.id.w_rain, "Rain ${num(db.rainOn(day), 2)} in")
+                val rain = db.rainOn(day); v.setTextViewText(R.id.w_rain, "Rain ${num(rain, 2)} in")
                 v.setTextViewText(R.id.w_time, (if (today) "" else day.format(DateTimeFormatter.ofPattern("d MMM, "))) + clockTime(last))
+                val now = System.currentTimeMillis() / 1000; val two = if (Today.wanted(db.sql)) { Forecast.load(db.sql); Forecast.next(now) } else emptyList()
+                if (two.isNotEmpty()) {
+                    val seen = db.sql.query("SELECT MAX(temp) FROM obs WHERE t >= ?", Daily.dayOf(now, zone).atStartOfDay(zone).toEpochSecond()) { if (it.next() && !it.isNull(0)) it.getInt(0) / Field.TEMP.scale else Float.NaN }
+                    more = listOfNotNull(Forecast.temps(two, now, seen, true), Forecast.chance(two, now, false)).joinToString(" \u00B7 ")
+                }
+                val low = more.isNotEmpty() && tall in 1..84; val wet = rain > 0f
+                v.setViewVisibility(R.id.w_feels, if (low && wet) View.GONE else View.VISIBLE); v.setViewVisibility(R.id.w_rain, if (low && !wet) View.GONE else View.VISIBLE)
             }
-            manager.updateAppWidget(me, v)
+            v.setTextViewText(R.id.w_more, more); v.setViewVisibility(R.id.w_more, if (more.isEmpty()) View.GONE else View.VISIBLE)
+            return v
         }
     }
 }
@@ -57,6 +72,8 @@ class Refresh : JobService() {
         work = CoroutineScope(Dispatchers.IO).launch {
             val db = Db.shared(PhonePlace(applicationContext))
             try { if (Live.ready(db.sql)) Live.refresh(db.sql) } catch (e: IOException) { logBench("background update: ${e.message}") }
+            if (Today.wanted(db.sql)) try { Forecast.update(db.sql, System.currentTimeMillis() / 1000, { Live.position(db.sql) }, Today::fetch) }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { logBench("forecast: ${e.message}") }          // the last one is shown until it is half a day old
             Widget.draw(applicationContext)
             jobFinished(p, false)
         }
