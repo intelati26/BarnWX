@@ -49,33 +49,17 @@ var themeChoice by mutableStateOf("auto")
 @Composable fun look(): Look = when { !isDark() -> lightLook; themeChoice == "oled" -> oledLook; else -> darkLook }
 
 enum class Mark { LINE, BAR, DOT }
-class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mark.LINE, val get: (Readings) -> FloatArray)
+/** [need] is the sensor it comes from. */
+class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mark.LINE, val need: Field, val get: (Readings) -> FloatArray)
 
-/** One chart. [from] and [to] fix the scale's ends; [least] is the smallest top or span, so a flat line does not fill the panel with noise. */
-class Panel(val title: String, val unit: String, val dec: Int, val series: List<Series>, val from: Float? = null, val to: Float? = null, val least: Float = 1f,
-            val direction: Boolean = false, val hideWhenEmpty: Boolean = false, val note: (Readings) -> String? = { null })
+/** One chart; the charts themselves are in Sensors.kt. [words] names the values 0, 1, 2 of a sensor that reports a state. [from] and [to] fix the scale's ends; [least] is the smallest top or span, so a flat line does not fill the panel with noise. */
+class Panel(val id: String, val title: String, val unit: String, val dec: Int, val series: List<Series>, val tiles: List<String>, val from: Float?, val to: Float?, val least: Float,
+            val direction: Boolean, val hideWhenEmpty: Boolean, val words: List<String>?, val note: (Readings) -> String?) {
+    fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else num(v, dec)
+    private fun Float.roundToInt0() = if (isNaN()) -1 else roundToInt()
+}
 
-private fun s(label: String, slot: Int, f: Field, mark: Mark = Mark.LINE) = Series(label, slotColor(slot), mark) { it[f] }
-private fun slotColor(slot: Int): (Look) -> Color = { when (slot) { 1 -> it.s1; 2 -> it.s2; 3 -> it.s3; else -> it.mute } }
-
-val panels = listOf(
-    Panel("Temperature", "\u00B0F", 1, listOf(s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2)) { it.feels10 }, s("Dew point", 3, Field.DEW)), least = 5f),
-    Panel("Humidity", "%", 0, listOf(s("Outdoor", 1, Field.RH), s("Porch", 2, Field.RH1), s("Indoor", 3, Field.RHIN)), from = 0f, to = 100f),
-    Panel("Wind", "mph", 1, listOf(s("Gust", 0, Field.GUST, Mark.BAR), s("Speed", 1, Field.WIND)), from = 0f, least = 10f),
-    Panel("Wind direction", "", 0, listOf(s("10-minute mean", 1, Field.DIR10, Mark.DOT)), from = 0f, to = 360f, direction = true) { r -> r.last(Field.DIR).takeIf { !it.isNaN() }?.let { "last ${compass(it)} (${it.toInt()}\u00B0)" } },
-    Panel("Pressure, sea level", "hPa", 1, listOf(s("Relative", 1, Field.PRES)), least = 4f) { r -> r.last(Field.PABS).takeIf { !it.isNaN() }?.let { "absolute ${num(it, 1)} hPa" } },
-    Panel("Rain", "in", 2, listOf(s("Rate per hour", 0, Field.RRATE, Mark.BAR), Series("Total", slotColor(1)) { it.rainTotal }), from = 0f, least = 0.2f) { r -> "event ${num(r.last(Field.REVENT), 2)} in" },
-    Panel("Solar radiation", "W/m\u00B2", 0, listOf(s("Solar", 1, Field.SOLAR)), from = 0f, least = 100f),
-    Panel("UV index", "", 0, listOf(s("UV", 1, Field.UV)), from = 0f, least = 4f),
-    Panel("Lightning strikes", "", 0, listOf(Series("Per reading", slotColor(1), Mark.BAR) { it.strikes }), from = 0f, least = 5f) { r ->
-        val n = r.strikes.fold(0f) { a, x -> if (x.isNaN()) a else a + x }; if (n == 0f) "none" else "${n.toInt()} in all" },
-    Panel("Strike distance", "mi", 1, listOf(Series("Last strike", slotColor(1), Mark.DOT) { it.strikeDist }), from = 0f, to = 25f, hideWhenEmpty = true),
-    Panel("Porch temperature", "\u00B0F", 1, listOf(s("Temperature", 1, Field.T1), s("Feels like", 2, Field.FEELS1), s("Dew point", 3, Field.DEW1)), least = 5f),
-    Panel("Indoor temperature", "\u00B0F", 1, listOf(s("Temperature", 1, Field.TIN), s("Feels like", 2, Field.FEELSIN), s("Dew point", 3, Field.DEWIN)), least = 5f),
-    Panel("Fine particles, PM2.5", "\u00B5g/m\u00B3", 1, listOf(s("Outdoor", 1, Field.PM25), s("Indoor", 2, Field.PM25IN)), from = 0f, least = 10f) { r -> r.last(Field.AQI).takeIf { !it.isNaN() }?.let { "AQI ${it.toInt()}, 24 h mean ${num(r.last(Field.PM25D), 1)}" } },
-    Panel("Indoor PM10", "\u00B5g/m\u00B3", 1, listOf(s("PM10", 1, Field.PM10IN)), from = 0f, least = 10f),
-    Panel("Indoor CO\u2082", "ppm", 0, listOf(s("CO\u2082", 1, Field.CO2)), least = 200f),
-)
+fun slotColor(slot: Int): (Look) -> Color = { when (slot) { 1 -> it.s1; 2 -> it.s2; 3 -> it.s3; else -> it.mute } }
 
 fun Panel.empty(r: Readings) = series.all { q -> val v = q.get(r); var i = 0; while (i < v.size && v[i].isNaN()) i++; i == v.size }
 
@@ -109,7 +93,7 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(8.dp)) { drawCircle(q.color(c)) }
                     Text(" ${q.label} ", color = c.soft, fontSize = 12.sp)
-                    Text(if (p.direction) compass(v) else num(v, p.dec), color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(p.text(v), color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -131,6 +115,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
     val style = TextStyle(fontSize = 11.sp, color = c.soft)
     val yt = remember(p, r) {
         if (p.direction) return@remember listOf(0f, 90f, 180f, 270f, 360f)
+        if (p.words != null) return@remember p.words.indices.map { it.toFloat() }
         if (p.from != null && p.to != null) return@remember if (p.to == 100f) listOf(0f, 50f, 100f) else listOf(0f, 10f, 20f, p.to)
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for (a in vals) for (v in a) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
@@ -156,7 +141,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         val dec = if (yt.any { abs(it - it.roundToInt()) > 0.01f }) (if (yt.any { abs(it * 10 - (it * 10).roundToInt()) > 0.01f }) 2 else 1) else 0
         yt.forEach { v ->
             drawLine(c.grid, Offset(l, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
-            val m = measurer.measure(if (p.direction) compass(v % 360f) else num(v, dec), style)
+            val m = measurer.measure(if (p.direction) compass(v % 360f) else if (p.words != null) p.text(v) else num(v, dec), style)
             drawText(m, topLeft = Offset(l - 6.dp.toPx() - m.size.width, y(v) - m.size.height / 2f))
         }
         hours.forEach { (t, name) ->
@@ -194,13 +179,22 @@ fun linePath(t: LongArray, v: FloatArray, x: (Long) -> Float, y: (Float) -> Floa
     }
 }
 
+/** The latest of every value that has no graph. */
 @Composable
-fun Batteries(r: Readings) {
-    val c = look()
-    fun state(f: Field) = r.last(f).let { if (it.isNaN()) "-" else if (it >= 1f) "OK" else "low" }
+fun Others(r: Readings, seen: Set<Field>) {
+    val c = look(); val all = remember(r, seen) { others(r, seen) }
+    Column {
+        Text("Other readings", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        if (all.isEmpty()) Text("None", color = c.soft, fontSize = 13.sp)
+        all.forEach { (name, v) -> Row(Modifier.fillMaxWidth().padding(top = 3.dp)) { Text(name, color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(v, color = c.ink, fontSize = 13.sp) } }
+    }
+}
+
+@Composable
+fun Batteries(r: Readings, seen: Set<Field>) {
+    val c = look(); val all = batteries(r, seen)
     Column {
         Text("Batteries", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        Text("Outdoor ${state(Field.BOUT)} \u00B7 indoor ${state(Field.BIN)} \u00B7 porch ${state(Field.B1)} \u00B7 PM2.5 ${state(Field.B25)} \u00B7 CO\u2082 ${state(Field.BCO2)}", color = c.soft, fontSize = 13.sp)
-        r.last(Field.BLIGHT).takeIf { !it.isNaN() }?.let { Text("Lightning sensor reports ${it.toInt()} (some units report 0 when the battery is fine)", color = c.soft, fontSize = 12.sp) }
+        Text(all.joinToString(" \u00B7 ") { (name, low) -> "$name ${if (low == null) "-" else if (low) "low" else "OK"}" }.replaceFirstChar(Char::uppercase).ifEmpty { "None reported" }, color = c.soft, fontSize = 13.sp)
     }
 }

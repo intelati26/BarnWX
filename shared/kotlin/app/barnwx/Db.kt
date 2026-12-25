@@ -1,21 +1,14 @@
 package app.barnwx
 
 
-/** Every stored sensor column, its name in Ambient's records and the scale prep_db.py used (stored whole number / scale = value). Units: F, %, mph, degrees, hPa, in, W/m2, mi, ug/m3, ppm. */
-enum class Field(val col: String, val ambient: String, val scale: Float) {
-    TEMP("temp", "tempf", 10f), DEW("dew", "dewPoint", 10f), FEELS("feels", "feelsLike", 10f), RH("rh", "humidity", 1f),
-    WIND("wind", "windspeedmph", 10f), GUST("gust", "windgustmph", 10f), DIR("dir", "winddir", 1f), DIR10("dir10", "winddir_avg10m", 1f), PRES("pres", "baromrelin", 10f), PABS("pabs", "baromabsin", 10f),
-    RRATE("rrate", "hourlyrainin", 100f), RDAY("rday", "dailyrainin", 100f), REVENT("revent", "eventrainin", 100f), RWEEK("rweek", "weeklyrainin", 100f), RMONTH("rmonth", "monthlyrainin", 100f), RYEAR("ryear", "yearlyrainin", 100f),
-    SOLAR("solar", "solarradiation", 1f), UV("uv", "uv", 1f), LHOUR("lhour", "lightning_hour", 1f), LDAY("lday", "lightning_day", 1f), LDIST("ldist", "lightning_distance", 10f),
-    TIN("tin", "tempinf", 10f), RHIN("rhin", "humidityin", 1f), DEWIN("dewin", "dewPointin", 10f), FEELSIN("feelsin", "feelsLikein", 10f), T1("t1", "temp1f", 10f), RH1("rh1", "humidity1", 1f), DEW1("dew1", "dewPoint1", 10f), FEELS1("feels1", "feelsLike1", 10f),
-    PM25("pm25", "pm25", 10f), PM25D("pm25d", "pm25_24h", 10f), AQI("aqi", "aqi_pm25", 1f), PM25IN("pm25in", "pm25_in_aqin", 10f), PM10IN("pm10in", "pm10_in_aqin", 10f), CO2("co2", "co2_in_aqin", 1f),
-    BOUT("bout", "battout", 1f), BIN("bin", "battin", 1f), B1("b1", "batt1", 1f), B25("b25", "batt_25", 1f), BCO2("bco2", "batt_co2", 1f), BLIGHT("blight", "batt_lightning", 1f)
-}
-
 /** Readings over [from, to) as one array per sensor; NaN where a sensor reported nothing. */
-class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Array<FloatArray>) {
+class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Array<FloatArray>, private val whole: Map<Field, Long> = emptyMap()) {
     val size get() = t.size
     operator fun get(f: Field): FloatArray = v[f.ordinal]
+    /** The sensors that reported anything. */
+    val seen: Set<Field> by lazy { Field.entries.filterTo(HashSet()) { !last(it).isNaN() } }
+    /** The last value of a time, which a Float is too coarse to hold. */
+    fun lastWhole(f: Field): Long = whole[f] ?: 0
     fun last(f: Field): Float = v[f.ordinal].lastOrNull { !it.isNaN() } ?: Float.NaN
 
     /** Feels-like from the mean wind of the last 10 minutes: Ambient's own value follows each raw wind reading, so it saws up and down. */
@@ -94,22 +87,31 @@ class Db private constructor(place: Place) {
         sql.query("SELECT MAX(t) FROM obs") { if (it.next() && !it.isNull(0)) it.getLong(0) else null }
     }
 
-    /** Readings in [from, to); only [fields] are read, the rest stay NaN. */
-    fun readings(from: Long, to: Long, label: String, fields: List<Field> = Field.entries): Readings = timed(label) {
+    /** Readings in [from, to); only the sensors in [only] are read, the rest stay NaN. */
+    fun readings(from: Long, to: Long, label: String, only: List<Field> = Field.entries): Readings = timed(label) {
+        val have = Store.columns(sql); val fields = only.filter { it.col in have }
         sql.query("SELECT t,${fields.joinToString(",") { it.col }} FROM obs WHERE t >= ? AND t < ? ORDER BY t", from, to) { c ->
             val n = c.count
             val empty = FloatArray(n) { Float.NaN }
             val v = Array(Field.entries.size) { empty }
             fields.forEach { v[it.ordinal] = FloatArray(n) }
             val t = LongArray(n)
+            val whole = HashMap<Field, Long>(); val times = listOf(Field.RLAST, Field.LTIME).map { it to fields.indexOf(it) }.filter { it.second >= 0 }
             var i = -1
             while (c.next()) {
                 i++
                 t[i] = c.getLong(0)
                 fields.forEachIndexed { k, f -> v[f.ordinal][i] = if (c.isNull(k + 1)) Float.NaN else c.getInt(k + 1) / f.scale }
+                times.forEach { (f, k) -> if (!c.isNull(k + 1)) whole[f] = c.getLong(k + 1) }
             }
-            Readings(from, to, t, v)
+            Readings(from, to, t, v, whole)
         }
+    }
+
+    /** The sensors that reported anything in the month up to [last]: what this station has now. */
+    fun seen(last: Long): Set<Field> = timed("which sensors") {
+        val have = Store.columns(sql); val fields = Field.entries.filter { it.col in have }
+        sql.query("SELECT ${fields.joinToString(",") { "MAX(${it.col})" }} FROM obs WHERE t > ? AND t <= ?", last - 30 * 86400L, last) { c -> c.next(); fields.filterIndexedTo(HashSet()) { i, _ -> !c.isNull(i) } }
     }
 
     /** Temperature at the reading nearest [t], within 10 minutes. */

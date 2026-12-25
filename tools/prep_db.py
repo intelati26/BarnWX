@@ -4,16 +4,16 @@
     python3 tools/prep_db.py [SOURCE.db]   ->  app/src/main/assets/seed.db
 
 SOURCE.db can also come from ARCHIVE; PRESSURE_FROM (ISO local time) drops relative pressure recorded before the station's offset was
-set right. Both are read from the environment or tools/local.cfg.
+set right; SENSOR_NAMES (temp1=Barn,soil2=Garden) names numbered sensors. All are read from the environment or tools/local.cfg.
 
-obs    one row per reading, t = epoch seconds, every sensor in FIELDS. Values are whole numbers, value x scale (SQLite keeps small whole
-       numbers in 1 to 3 bytes); the app divides by the same scale (Field in Db.kt, which must match FIELDS).
+obs    one row per reading, t = epoch seconds, a column per sensor: the core ones, and any other in FIELDS that the archive has. Values are whole numbers, value x scale (SQLite keeps small whole
+       numbers in 1 to 3 bytes); the app divides by the same scale (Fields.kt, which must match FIELDS).
 daily  one row per calendar day, in this computer's time zone (set TZ to use another; it should match the phone's). The station's own daily counters reset at the same midnight.
 Only the fields listed are copied: never the record's passkey, device id or location. An `airport` table made by iem_fetch.py is kept.
 
 Cleaning: PM of 999.9 (sensor error) and rain events over 30 in are left out. Rain and strikes per day are summed from counter
 increases, because the station can report yesterday's total in the first reading after midnight."""
-import bisect, datetime as D, json, math, os, sqlite3, sys
+import bisect, collections, datetime as D, json, math, os, sqlite3, sys
 from config import setting
 
 SRC = sys.argv[1] if len(sys.argv) > 1 else setting('ARCHIVE')
@@ -33,20 +33,43 @@ FIELDS = [('temp', 'tempf', 10), ('dew', 'dewPoint', 10), ('feels', 'feelsLike',
           ('pm25', 'pm25', 10), ('pm25d', 'pm25_24h', 10), ('aqi', 'aqi_pm25', 1), ('pm25in', 'pm25_in_aqin', 10), ('pm10in', 'pm10_in_aqin', 10),
           ('co2', 'co2_in_aqin', 1), ('bout', 'battout', 1), ('bin', 'battin', 1), ('b1', 'batt1', 1), ('b25', 'batt_25', 1),
           ('bco2', 'batt_co2', 1), ('blight', 'batt_lightning', 1)]
+CORE = [f[0] for f in FIELDS]      # always columns; the rest only if the archive has them
+each = lambda col, key, scale, a, b: [(f'{col}{n}', key.replace('#', str(n)), scale) for n in range(a, b + 1)]
+FIELDS += [*each('t', 'temp#f', 10, 2, 10), *each('rh', 'humidity#', 1, 2, 10), *each('dew', 'dewPoint#', 10, 2, 10), *each('feels', 'feelsLike#', 10, 2, 10), *each('b', 'batt#', 1, 2, 10),
+           ('gdir', 'windgustdir', 1), ('gmax', 'maxdailygust', 10), ('wind2', 'windspdmph_avg2m', 10), ('dir2', 'winddir_avg2m', 1), ('wind10', 'windspdmph_avg10m', 10),
+           ('r24', '24hourrainin', 100), ('rtotal', 'totalrainin', 100), ('rlast', 'lastRain', 1),
+           ('pm25i', 'pm25_in', 10), ('pm25id', 'pm25_in_24h', 10), ('pm25ind', 'pm25_in_24h_aqin', 10), ('pm10ind', 'pm10_in_24h_aqin', 10),
+           ('aqid', 'aqi_pm25_24h', 1), ('aqii', 'aqi_pm25_in', 1), ('aqiid', 'aqi_pm25_in_24h', 1), ('aqin', 'aqi_pm25_aqin', 1), ('aqind', 'aqi_pm25_24h_aqin', 1),
+           ('aqi10', 'aqi_pm10_aqin', 1), ('aqi10d', 'aqi_pm10_24h_aqin', 1), ('co2x', 'co2', 1), ('co2ind', 'co2_in_24h_aqin', 1),
+           ('tair', 'pm_in_temp_aqin', 10), ('rhair', 'pm_in_humidity_aqin', 1),
+           *each('st', 'soiltemp#', 10, 1, 10), *each('sm', 'soilhum#', 1, 1, 10), *each('sc', 'soiltens#', 10, 1, 4), *each('lw', 'leafwetness#', 1, 1, 8),
+           ('gdd', 'gdd', 10), ('etos', 'etos', 1000), ('etrs', 'etrs', 1000), *each('leak', 'leak#', 1, 1, 4), *each('relay', 'relay#', 1, 1, 10),
+           ('b25in', 'batt_25in', 1), *each('bsm', 'battsm#', 1, 1, 4), ('bcell', 'batt_cellgateway', 1), *each('bleak', 'batleak#', 1, 1, 4)]
 COLS = [f[0] for f in FIELDS]; IX = {c: i for i, c in enumerate(COLS)}
+PM = {'pm25', 'pm25d', 'pm25in', 'pm10in', 'pm25i', 'pm25id', 'pm25ind', 'pm10ind'}
+INDEX = {'aqi': 'pm25', 'aqid': 'pm25_24h', 'aqii': 'pm25_in', 'aqiid': 'pm25_in_24h', 'aqin': 'pm25_in_aqin', 'aqind': 'pm25_in_24h_aqin', 'aqi10': 'pm10_in_aqin', 'aqi10d': 'pm10_in_24h_aqin'}
+
+
+ASIDE = {'dateutc', 'date', 'tz', 'time', 'loc', 'passkey', 'macaddress', 'deviceid', 'device'}      # not readings; see Unused.kt
+KNOWN = {f[1] for f in FIELDS}
+unused = collections.Counter()      # what was left out, and how often
 
 
 def convert(t, d):
     r = []
+    for k in d.keys() - KNOWN:
+        if k.lower() not in ASIDE: unused[k + ' (not known)'] += 1
     for col, key, scale in FIELDS:
         v = d.get(key)
         if v is not None:
+            if col == 'rlast': v = D.datetime.fromisoformat(v.replace('Z', '+00:00')).timestamp() // 1
             if col in ('pres', 'pabs'): v *= HPA
             if col == 'pres' and t < OFFSET_FIXED: v = None
-            elif col in ('pm25', 'pm25d', 'pm25in', 'pm10in') and v >= 999: v = None
-            elif col == 'aqi' and (d.get('pm25') or 0) >= 999: v = None
+            elif col in PM and v >= 999: v = None
+            elif col in INDEX and (d.get(INDEX[col]) or 0) >= 999: v = None
             elif col == 'revent' and v > 30: v = None
             elif col == 'ltime': v = v // 1000 if v > 1.7e12 else None
+        if v is None and d.get(key) is not None: unused[key + (' (before PRESSURE_FROM)' if col == 'pres' else ' (sensor error)')] += 1
         r.append(None if v is None else round(v * scale))
     return r
 
@@ -95,8 +118,11 @@ def main():
     tmp = OUT + '.new'
     if os.path.exists(tmp): os.remove(tmp)
     o = sqlite3.connect(tmp)
-    o.execute(f"CREATE TABLE obs (t INTEGER PRIMARY KEY, {', '.join(c + ' INTEGER' for c in COLS)})")
-    o.executemany(f"insert into obs values ({','.join('?' * (len(COLS) + 1))})", [(t, *r) for t, r in rows])
+    keep = [c for c in COLS if c in CORE or any(r[IX[c]] is not None for _, r in rows)]; at = [IX[c] for c in keep]
+    o.execute(f"CREATE TABLE obs (t INTEGER PRIMARY KEY, {', '.join(c + ' INTEGER' for c in keep)})")
+    o.executemany(f"insert into obs values ({','.join('?' * (len(keep) + 1))})", ((t, *(r[i] for i in at)) for t, r in rows))
+    o.execute('create table settings (k TEXT PRIMARY KEY, v TEXT)')
+    o.executemany('insert into settings values (?, ?)', [('name_' + n.split('=')[0].strip(), n.split('=')[1].strip()) for n in (setting('SENSOR_NAMES') or '').split(',') if '=' in n])
     o.execute(f'CREATE TABLE daily ({DAILY})')
     o.execute('create table meta (k TEXT PRIMARY KEY, v TEXT)')
     zone = os.environ.get('TZ') or os.path.realpath('/etc/localtime').split('zoneinfo/')[-1]
@@ -111,7 +137,7 @@ def main():
     days, prev = {}, {'rday': None, 'lday': None}
     for t, r in rows:
         dt = D.datetime.fromtimestamp(t)
-        a = days.setdefault(dt.date(), {'r': [], 'rain': 0.0, 'strikes': 0, 'wet': 0, 'run': 0, 'last_wet': None, 'near': None, 'lt': False})
+        a = days.setdefault(dt.date(), {'r': [], 'rain': 0.0, 'strikes': 0, 'wet': 0, 'run': 0, 'last_wet': None, 'near': None, 'lt': False, 'gauge': False})
         a['r'].append((t, r))
         for col, out in (('rday', 'rain'), ('lday', 'strikes')):
             v = val(r, col)
@@ -123,6 +149,7 @@ def main():
                 a['spell'] = a['spell'] if a['last_wet'] and t - a['last_wet'] <= 1800 else t
                 a['last_wet'] = t; a['wet'] = max(a['wet'], (t - a['spell']) // 60 + 5)
         if r[IX['lday']] is not None: a['lt'] = True
+        if r[IX['rday']] is not None: a['gauge'] = True
 
     temps = [(t, val(r, 'temp')) for t, r in rows if r[IX['temp']] is not None]; at = [t for t, _ in temps]
     out = []
@@ -132,7 +159,7 @@ def main():
         if not T: continue
         mid = lambda x: int(D.datetime(x.year, x.month, x.day).timestamp())
         v = lambda c: [x for x, _ in s(c)]
-        lo, hi = min(T), max(T, key=lambda x: (x[0], -x[1])); g = max(s('gust'), key=lambda x: (x[0], -x[1]))
+        lo, hi = min(T), max(T, key=lambda x: (x[0], -x[1])); g = max(s('gust'), key=lambda x: (x[0], -x[1]), default=(None, None))
         ws = [(val(r, 'wind'), val(r, 'dir')) for _, r in a['r'] if r[IX['wind']] and r[IX['dir']] is not None]
         x, y = sum(w * math.sin(math.radians(b)) for w, b in ws), sum(w * math.cos(math.radians(b)) for w, b in ws)
         def change(at, col, back):                                  # largest change over `back` seconds that ends in this day
@@ -146,12 +173,13 @@ def main():
         gaps = missed(temps[i - 1] if i else None, temps[i:j], temps[j] if j < len(temps) else None, s0, e0)
         mn = lambda q, f: f(q) if q else None
         out.append((day.year * 10000 + day.month * 100 + day.day, mid(day), mid(day + D.timedelta(days=1)), len(T), lo[0], lo[1], hi[0], hi[1], sum(q for q, _ in T) / len(T),
-                    mn(v('dew'), min), mn(v('dew'), max), mn(v('rh'), min), mn(v('rh'), max), sum(vapor(q) for q in v('dew')) / len(v('dew')), g[0], g[1],
-                    sum(v('wind')) / len(v('wind')), math.degrees(math.atan2(x, y)) % 360 if ws else None, mn(P, min), mn(P, max), *d3,
-                    round(a['rain'], 2), a['wet'], mn(v('solar'), max), mn(v('uv'), max), int(a['strikes']) if a['lt'] else None, a['near'], *d24, *gaps))
+                    mn(v('dew'), min), mn(v('dew'), max), mn(v('rh'), min), mn(v('rh'), max), mn(v('dew'), lambda q: sum(map(vapor, q)) / len(q)), g[0], g[1],
+                    mn(v('wind'), lambda q: sum(q) / len(q)), math.degrees(math.atan2(x, y)) % 360 if ws else None, mn(P, min), mn(P, max), *d3,
+                    round(a['rain'], 2) if a['gauge'] else None, a['wet'], mn(v('solar'), max), mn(v('uv'), max), int(a['strikes']) if a['lt'] else None, a['near'], *d24, *gaps))
     o.executemany(f"insert into daily values ({','.join('?' * 32)})", out)
     o.commit(); o.execute('vacuum'); o.close(); os.replace(tmp, OUT)
     print(len(rows), 'readings,', len(out), 'days,', len(airport), 'airport rows kept ->', os.path.getsize(OUT) // 1024, 'KB')
+    for k, n in unused.most_common(): print('  not used:', k, n)
 
 
 if __name__ == '__main__':

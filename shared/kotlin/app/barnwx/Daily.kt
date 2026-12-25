@@ -102,10 +102,11 @@ object Daily {
             val temps = rows(Field.TEMP)
             if (temps.isEmpty()) { db.exec("DELETE FROM daily WHERE day = ?", key(day)); continue }
 
-            var rain = 0.0; var strikes = 0.0; var near: Double? = null; var wet = 0L; var spell = 0L; var lastWet: Long? = null; var lightning = false
+            var rain = 0.0; var strikes = 0.0; var near: Double? = null; var wet = 0L; var spell = 0L; var lastWet: Long? = null; var lightning = false; var gauge = false
             var prevRain = before(db, Field.RDAY, start); var prevStrike = before(db, Field.LDAY, start)
             for (i in a until b) {
                 if (r.has(Field.RDAY, i)) {
+                    gauge = true
                     val v = r[Field.RDAY, i]; val p = prevRain
                     val inc = if (p == null) 0.0 else if (v < p) v else v - p
                     prevRain = v; rain += inc
@@ -159,7 +160,7 @@ object Daily {
                 "gust" to (gust?.let { r[Field.GUST, it] }), "gust_t" to (gust?.let { r.t[it] }), "wmean" to mean(Field.WIND),
                 "wdir" to (if (blown) (Math.toDegrees(atan2(x, y)) + 360) % 360 else null),
                 "pmin" to low(Field.PRES), "pmax" to high(Field.PRES), "dp3" to d3.first, "dp3_t" to d3.second,
-                "rain" to (Math.round(rain * 100) / 100.0), "wet" to wet, "solar" to high(Field.SOLAR), "uv" to high(Field.UV),
+                "rain" to (if (gauge) Math.round(rain * 100) / 100.0 else null), "wet" to wet, "solar" to high(Field.SOLAR), "uv" to high(Field.UV),
                 "strikes" to (if (lightning) strikes.toInt() else null), "near" to near, "d24" to d24.first, "d24_t" to d24.second, "low_open" to (if (lowOpen) 1 else 0), "high_open" to (if (highOpen) 1 else 0))
         }
     }

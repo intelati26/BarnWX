@@ -58,9 +58,10 @@ object Live {
     }
     fun forgetKeys(db: Sql) { listOf(API_KEY, APP_KEY, STATION).forEach { Settings.remove(db, it) }; said = ""; failed = false; asked++ }
 
-    /** Updates now and just after every 5-minute mark, while the app can be seen. [changed] is called when readings were added. */
+    /** Updates now and just after every 5-minute mark, while the app can be seen. [changed] is called when there are readings newer than [shown], the last one on screen. */
     @Composable
-    fun Keep(db: Sql, changed: () -> Unit) {
+    fun Keep(db: Sql, shown: Long, changed: () -> Unit) {
+        val seen by rememberUpdatedState(shown)
         val owner = LocalLifecycleOwner.current
         val tell by rememberUpdatedState(changed)
         LaunchedEffect(db, asked, owner) {
@@ -72,6 +73,8 @@ object Live {
                         val n = refresh(db, now) { tell() }
                         said = "Checked at ${clockTime(now)}: " + if (n == 0) "nothing new" else if (n == 1) "1 new reading" else "$n new readings"
                         failed = false
+                        // the widget's background update may have stored some just before
+                        if (n == 0 && withContext(Dispatchers.IO) { newest(db) ?: 0 } > seen) tell()
                     } catch (e: IOException) {
                         said = "Update failed at ${clockTime(now)}: ${e.message}"; failed = true
                         if (e is Refused) return@repeatOnLifecycle           // asking again with the same keys cannot help
@@ -146,10 +149,13 @@ object Live {
         return "Done: $added readings added, back to ${day(last * WINDOW + WINDOW)}."
     }
 
+    private fun newest(db: Sql) = db.query("SELECT MAX(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) }
     private fun oldest(db: Sql) = db.query("SELECT MIN(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) }
 
-    private suspend fun page(db: Sql, station: String, to: Long) =
-        parse(get(db, "/" + URLEncoder.encode(station, "UTF-8"), "limit" to "$PAGE", "endDate" to "${to * 1000}"))
+    private suspend fun page(db: Sql, station: String, to: Long): List<Pair<Long, Array<Long?>>> {
+        val answer = get(db, "/" + URLEncoder.encode(station, "UTF-8"), "limit" to "$PAGE", "endDate" to "${to * 1000}")
+        return withContext(Dispatchers.IO) { val left = ArrayList<Issue>(); parse(answer) { left += it }.also { Unused.report(db, left) } }
+    }
 
     private suspend fun station(db: Sql) = withContext(Dispatchers.IO) { Settings.get(db, STATION) } ?: findStation(db).also { withContext(Dispatchers.IO) { Settings.set(db, STATION, it) } }
 
@@ -160,7 +166,7 @@ object Live {
 
     private suspend fun update(db: Sql, now: Long, stored: () -> Unit): Int {
         val station = station(db)
-        var from = withContext(Dispatchers.IO) { db.query("SELECT MAX(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) } } ?: (now - WEEK)
+        var from = withContext(Dispatchers.IO) { newest(db) } ?: (now - WEEK)
         var added = 0
         while (from < now) {
             val to = minOf(from + WINDOW, now)
@@ -205,19 +211,26 @@ object Live {
         }
     }
 
-    /** Time and whole-number values in Field order. The same rules as convert() in tools/prep_db.py: change one, change the other. */
-    fun parse(rows: JsonArray): List<Pair<Long, Array<Long?>>> = rows.mapNotNull { row ->
+    private fun time(iso: String?): Double? = iso?.let { runCatching { java.time.Instant.parse(it).epochSecond.toDouble() }.getOrNull() }
+
+    /** Time and whole-number values in Field order; whatever cannot be used goes to [unused]. The same rules as convert() in tools/prep_db.py: change one, change the other. */
+    fun parse(rows: JsonArray, unused: (Issue) -> Unit = {}): List<Pair<Long, Array<Long?>>> = rows.mapNotNull { row ->
         val d = row as? JsonObject ?: return@mapNotNull null
         fun v(name: String) = (d[name] as? JsonPrimitive)?.doubleOrNull
         val t = v("dateutc")?.let { (it / 1000).toLong() } ?: return@mapNotNull null
+        // only numbers are quoted: text could be a name, a place or a key
+        for ((name, x) in d) if (!Unused.known(name)) unused(Issue(name.take(60), (x as? JsonPrimitive)?.doubleOrNull?.let { x.content.take(20) } ?: "", Unused.UNKNOWN, t))
         t to Array(Field.entries.size) { i ->
             val f = Field.entries[i]
-            var x = v(f.ambient)
+            val raw = d[f.ambient]?.takeIf { it !is JsonNull } ?: return@Array null
+            fun drop(why: String): Double? { unused(Issue(f.ambient, v(f.ambient)?.let { num(it.toFloat(), if (f.scale == 1f) 0 else 1) } ?: "", why, t)); return null }
+            var x = (if (f == Field.RLAST) time((raw as? JsonPrimitive)?.contentOrNull) else v(f.ambient)) ?: drop("it is not " + if (f == Field.RLAST) "a time" else "a number")
             if (x != null) when (f) {
                 Field.PRES, Field.PABS -> x *= 33.8639          // inches of mercury to hPa
-                Field.PM25, Field.PM25D, Field.PM25IN, Field.PM10IN -> if (x >= 999) x = null       // sensor error
-                Field.AQI -> if ((v("pm25") ?: 0.0) >= 999) x = null
-                Field.REVENT -> if (x > 30) x = null
+                Field.REVENT -> if (x > 30) x = drop("no rain event brings that much")
+                Field.LTIME -> x = if (x > 1.7e12) Math.floor(x / 1000) else if (x == 0.0) null else drop("it is not a recent time")          // 0: no strike yet
+                in Field.PM -> if (x >= 999) x = drop("the sensor reports an error")
+                in Field.INDEX -> if ((v(Field.INDEX.getValue(f).ambient) ?: 0.0) >= 999) x = drop("it comes from a sensor that reports an error")
                 else -> {}
             }
             x?.let { Math.rint(it * f.scale).toLong() }

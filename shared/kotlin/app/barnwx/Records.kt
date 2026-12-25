@@ -52,11 +52,12 @@ private fun Measure.test(d: Day, above: Boolean, limit: Int): Boolean? {
 }
 
 /** Dry: no rain at all. A wet reading settles the day; a dry one needs the whole day. */
-private fun dry(d: Day): Boolean? = if (d.rain > 0.001f) false else if (d.whole) true else null
+private fun dry(d: Day): Boolean? = if (d.rain.isNaN()) null else if (d.rain > 0.001f) false else if (d.whole) true else null
 
 /** Station records, runs of days past a temperature, and this date in each year. */
 @Composable
 fun Records(h: Home, open: (Int) -> Unit) {
+    val gauge = h.days.any { !it.rain.isNaN() }
     val index = remember(h) { h.days.withIndex().associate { it.value.date to it.index } }
     val go = { d: LocalDate -> index[d]?.let(open); Unit }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -64,8 +65,8 @@ fun Records(h: Home, open: (Int) -> Unit) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) { Card { Extremes(h, go) } }
-                Column(Modifier.weight(1f)) { Card { Counted(h, go) }; Card { Spells(h, go) }; Card { ThisDate(h, go) } }
-            } else { Card { Extremes(h, go) }; Card { Counted(h, go) }; Card { Spells(h, go) }; Card { ThisDate(h, go) } }
+                Column(Modifier.weight(1f)) { Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
+            } else { Card { Extremes(h, go) }; Card { Counted(h, go) }; if (gauge) Card { Spells(h, go) }; Card { ThisDate(h, go) } }
         }
     }
 }

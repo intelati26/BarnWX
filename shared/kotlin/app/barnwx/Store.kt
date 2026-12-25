@@ -28,7 +28,7 @@ object Store {
 
     // The same tables tools/prep_db.py makes, for a start without a packaged database (a backup can then fill them).
     private val TABLES = listOf(
-        "obs (t INTEGER PRIMARY KEY, ${Field.entries.joinToString(", ") { "${it.col} INTEGER" }})",
+        "obs (t INTEGER PRIMARY KEY, ${Field.core.joinToString(", ") { "${it.col} INTEGER" }})",
         "daily (day INTEGER PRIMARY KEY, start_t INTEGER, end_t INTEGER, n INTEGER, tmin REAL, tmin_t INTEGER, tmax REAL, tmax_t INTEGER, tmean REAL, " +
             "dmin REAL, dmax REAL, rhmin REAL, rhmax REAL, vp REAL, gust REAL, gust_t INTEGER, wmean REAL, wdir REAL, pmin REAL, pmax REAL, dp3 REAL, dp3_t INTEGER, " +
             "rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER, low_open INTEGER, high_open INTEGER)",
@@ -42,17 +42,22 @@ object Store {
         val db = place.connect(f)
         if (!fresh && meta(db, "daily") != DAILY) db.exec("DROP TABLE IF EXISTS daily")      // an older version's; redone below
         TABLES.forEach { db.exec("CREATE TABLE IF NOT EXISTS $it") }
-        if (!fresh) addColumns(db)
+        addColumns(db, Field.core)
         if (!fresh && stamp != null && meta(db, "seed") != stamp) {
             val seed = place.scratch
             unpack(place, seed)
             db.exec("ATTACH DATABASE ? AS seed", seed.path)
             try {
-                val cols = "t," + Field.entries.joinToString(",") { it.col }
+                val theirs = columns(db, "seed."); val shared = Field.entries.filter { it.col in theirs }
+                val cols = (listOf("t") + shared.map { it.col }).joinToString(",")
                 val added = change(db) { touched ->
+                    // sensors this database did not keep until now: the stored readings get them too
+                    val more = addColumns(db, shared).joinToString(",") { it.col }
+                    if (more.isNotEmpty()) db.exec("UPDATE obs SET ($more) = (SELECT $more FROM seed.obs s WHERE s.t = obs.t)")
                     db.query("SELECT t FROM seed.obs WHERE t NOT IN (SELECT t FROM main.obs)") { c -> while (c.next()) touched(c.getLong(0)) }
                     db.exec("INSERT OR IGNORE INTO obs ($cols) SELECT $cols FROM seed.obs")
                     db.exec("INSERT OR IGNORE INTO airport SELECT * FROM seed.airport")
+                    if (db.query("SELECT 1 FROM seed.sqlite_master WHERE name = 'settings'") { it.next() }) db.exec("INSERT OR IGNORE INTO settings SELECT k, v FROM seed.settings")
                 }
                 logBench("update: $added new readings from the packaged database")
             } finally {
@@ -77,10 +82,13 @@ object Store {
         return db
     }
 
-    /** A later version may know more sensors than the stored table has columns for. */
-    private fun addColumns(db: Sql) {
-        val have = db.query("PRAGMA table_info(obs)") { c -> buildSet { while (c.next()) add(c.getString(1)) } }
-        Field.entries.filter { it.col !in have }.forEach { db.exec("ALTER TABLE obs ADD COLUMN ${it.col} INTEGER") }
+    /** The columns obs has now: the core ones and those of every other sensor that has reported. [of] is "" or an attached database's "name.". */
+    fun columns(db: Sql, of: String = ""): Set<String> = db.query("PRAGMA ${of}table_info(obs)") { c -> buildSet { while (c.next()) add(c.getString(1)) } }
+
+    /** Makes room for [fields]; returns those that were new. Adding a column leaves the stored rows as they are. */
+    private fun addColumns(db: Sql, fields: List<Field>): List<Field> {
+        val have = columns(db)
+        return fields.filter { it.col !in have }.onEach { db.exec("ALTER TABLE obs ADD COLUMN ${it.col} INTEGER") }
     }
 
     /** Runs [add] in one transaction and redoes the days its readings touch. Returns how many readings it reported as new. */
@@ -102,10 +110,12 @@ object Store {
 
     /** Stores the readings of an update that are not already there; returns how many were new. */
     fun add(db: Sql, rows: List<Pair<Long, Array<Long?>>>): Int = change(db) { touched ->
-        db.insert("INSERT OR IGNORE INTO obs (t,${Field.entries.joinToString(",") { it.col }}) VALUES (?${",?".repeat(Field.entries.size)})").use { st ->
+        val fields = Field.entries.filter { f -> rows.any { it.second[f.ordinal] != null } }
+        addColumns(db, fields)
+        db.insert("INSERT OR IGNORE INTO obs (${(listOf("t") + fields.map { it.col }).joinToString(",")}) VALUES (?${",?".repeat(fields.size)})").use { st ->
             for ((t, v) in rows) {
                 st.clear(); st.bind(1, t)
-                v.forEachIndexed { i, x -> if (x != null) st.bind(i + 2, x) }
+                fields.forEachIndexed { i, f -> v[f.ordinal]?.let { st.bind(i + 2, it) } }
                 if (st.run()) touched(t)
             }
         }
@@ -113,7 +123,7 @@ object Store {
 
     /** Writes every reading to [out]; returns how many. */
     fun export(db: Sql, out: OutputStream): Int {
-        val fields = Field.entries
+        val have = columns(db); val fields = Field.entries.filter { it.col in have }
         var n = 0
         // level 6 with a 4 MB dictionary: nearly all of the size gain, at half the memory on the phone
         XZOutputStream(out, LZMA2Options(6).apply { dictSize = 1 shl 22 }).bufferedWriter().use { w ->
@@ -127,7 +137,7 @@ object Store {
                         line.append(',')
                         if (!c.isNull(k + 1)) {
                             val v = c.getLong(k + 1); val s = f.scale.toLong()
-                            if (s == 1L) line.append(v) else line.append(java.math.BigDecimal.valueOf(v, if (s == 10L) 1 else 2).toPlainString())
+                            if (s == 1L) line.append(v) else line.append(java.math.BigDecimal.valueOf(v, s.toString().length - 1).toPlainString())
                         }
                     }
                     w.write(line.append('\n').toString()); n++
@@ -159,8 +169,10 @@ object Store {
             if (head.firstOrNull() != "t" || head.none { it == Field.TEMP.col }) throw IOException("This is not a BarnWX backup")
             val cols = head.mapIndexedNotNull { i, name -> Field.entries.firstOrNull { it.col == name }?.let { i to it } }
             val sql = "INSERT OR IGNORE INTO obs (t,${cols.joinToString(",") { it.second.col }}) VALUES (?${",?".repeat(cols.size)})"
+            Unused.report(db, head.drop(1).filter { n -> Field.entries.none { it.col == n } }.map { Issue(it.take(60), "", "this version of BarnWX does not know that column of the backup", System.currentTimeMillis() / 1000) })
             change(db) { touched ->
                 settings.forEach { (k, v) -> Settings.restore(db, k, v) }
+                addColumns(db, cols.map { it.second })
                 db.insert(sql).use { st ->
                     var number = settings.size + 1
                     while (true) {

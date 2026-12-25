@@ -20,9 +20,9 @@ import java.time.LocalDate
 
 private fun backupName() = "barnwx-${LocalDate.now(zone)}.csv.xz"
 
-/** Settings: theme, live readings, backup and restore. [changed] is called after an import added readings. */
+/** Settings: theme, live readings, sensor names, backup and restore. [changed] is called after an import added readings. */
 @Composable
-fun DataScreen(db: Db, readings: Long, changed: () -> Unit) {
+fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
     val scope = rememberCoroutineScope()
     val c = look()
     var busy by remember { mutableStateOf(false) }
@@ -40,7 +40,7 @@ fun DataScreen(db: Db, readings: Long, changed: () -> Unit) {
         onOpen = { from ->
             work("Importing") {
                 val n = from().use { Store.import(db.sql, it) }
-                scope.launch { themeChoice = Settings.get(db.sql, "theme") ?: "auto"; if (n > 0) changed() }
+                scope.launch { themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Names.load(db.sql); if (n > 0) changed() }
                 if (n > 0) "Added $n readings" else "Nothing new: every reading in that file is already stored"
             }
         })
@@ -54,6 +54,16 @@ fun DataScreen(db: Db, readings: Long, changed: () -> Unit) {
             }
         }
         Keys(db)
+        if (Unused.list.isNotEmpty()) {
+            Text("Values not used", color = c.s2, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Text("These arrived but could not be stored. Report one that BarnWX should know at github.com/intelati26/BarnWX.", color = c.soft, fontSize = 13.sp)
+            Unused.list.forEach { Text("${it.text}, last on ${Daily.dayOf(it.t, zone).format(dayName)} at ${clockTime(it.t)}", color = c.ink, fontSize = 13.sp) }
+        }
+        val ids = Names.ids(seen)
+        if (ids.isNotEmpty()) {
+            Text("Sensor names", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            ids.forEach { id -> OutlinedTextField(Names.given(id), { Names.set(db.sql, id, it.take(24)) }, Modifier.fillMaxWidth(), label = { Text(Names.plain(id)) }, singleLine = true) }
+        }
         Text("Your data", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         Text("$readings readings stored on this $deviceName. Keep a backup somewhere else. A backup holds the readings and your settings, never API keys.", color = c.soft, fontSize = 13.sp)
         files.share?.let { share ->

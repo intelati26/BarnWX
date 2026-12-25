@@ -61,11 +61,11 @@ class DayContext(private val days: List<Day>) {
 }
 
 private fun facts(d: Day): List<Pair<String, String>> = buildList {
-    add("Moisture" to "dew point ${num(d.dmin, 0)} to ${num(d.dmax, 0)}\u00B0, RH ${num(d.rhmin, 0)} to ${num(d.rhmax, 0)}%, vapor ${num(d.vapor, 1)} hPa")
-    add("Wind" to "gust ${num(d.gust, 0)} mph${if (d.gust > 0) " at ${clockTime(d.gustT)}" else ""}, mean ${num(d.wmean, 1)}, from ${compass(d.wdir)}")
+    if (!d.dmin.isNaN()) add("Moisture" to "dew point ${num(d.dmin, 0)} to ${num(d.dmax, 0)}\u00B0, RH ${num(d.rhmin, 0)} to ${num(d.rhmax, 0)}%, vapor ${num(d.vapor, 1)} hPa")
+    if (!d.gust.isNaN()) add("Wind" to "gust ${num(d.gust, 0)} mph${if (d.gust > 0) " at ${clockTime(d.gustT)}" else ""}, mean ${num(d.wmean, 1)}, from ${compass(d.wdir)}")
     if (!d.pmin.isNaN()) add("Pressure" to "${num(d.pmin, 1)} to ${num(d.pmax, 1)} hPa" + if (d.dp3.isNaN()) "" else ", most in 3 h ${signed(d.dp3, 1)}")
-    add("Rain" to if (d.rain > 0) "${num(d.rain, 2)} in" + (if (d.wet > 5) ", longest spell ${if (d.wet >= 60) "${d.wet / 60} h ${d.wet % 60} min" else "${d.wet} min"}" else "") else "none")
-    add("Sun" to "peak ${num(d.solar, 0)} W/m\u00B2, UV ${num(d.uv, 0)}")
+    if (!d.rain.isNaN()) add("Rain" to if (d.rain > 0) "${num(d.rain, 2)} in" + (if (d.wet > 5) ", longest spell ${if (d.wet >= 60) "${d.wet / 60} h ${d.wet % 60} min" else "${d.wet} min"}" else "") else "none")
+    listOfNotNull(if (d.solar.isNaN()) null else "peak ${num(d.solar, 0)} W/m\u00B2", if (d.uv.isNaN()) null else "UV ${num(d.uv, 0)}").let { if (it.isNotEmpty()) add("Sun" to it.joinToString()) }
     if (!d.strikes.isNaN()) add("Lightning" to if (d.strikes > 0) "${d.strikes.toInt()} strikes" + (if (d.near.isNaN()) "" else ", nearest ${num(d.near, 0)} mi") else "none")
 }
 

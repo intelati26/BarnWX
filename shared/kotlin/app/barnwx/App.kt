@@ -44,14 +44,17 @@ private val Columns = GridCells.Adaptive(350.dp)
 private val Gap = Arrangement.spacedBy(8.dp)
 
 /** Everything the first screen needs, read in one go from the stored database. */
-class Home(val db: Db, val count: Long, val last: Long, val now: Readings, val dayAgo: Float?, val days: List<Day>, val ctx: DayContext) {
+class Home(val db: Db, val count: Long, val last: Long, val now: Readings, val dayAgo: Float?, val days: List<Day>, val ctx: DayContext, val seen: Set<Field>) {
     private fun over(from: java.time.LocalDate, to: java.time.LocalDate) = days.filter { it.date in from..to }
     private val today = Instant.ofEpochSecond(last).atZone(zone).toLocalDate()
     private val periods = listOf("today" to over(today, today), "yesterday" to over(today.minusDays(1), today.minusDays(1)), "7 days" to over(today.minusDays(6), today),
         "month" to over(today.withDayOfMonth(1), today), "year" to over(today.withDayOfYear(1), today))
     val spans = periods.filter { it.second.isNotEmpty() }.map { (k, v) -> k to Span(v.minOf { it.tmin }, (v.sumOf { it.tmean.toDouble() * it.n } / v.sumOf { it.n }).toFloat(), v.maxOf { it.tmax }) }
-    val rain = periods.filter { it.first != "yesterday" }.joinToString(" \u00B7 ") { (k, v) -> "$k ${num(v.sumOf { it.rain.toDouble() }.toFloat(), 2)}" }
+    val rain = periods.filter { it.first != "yesterday" }.joinToString(" \u00B7 ") { (k, v) -> "$k ${num(rained(v), 2)}" }
 }
+
+/** The days' rain together; NaN where there is no gauge. */
+fun rained(days: List<Day>): Float = days.filter { !it.rain.isNaN() }.let { d -> if (d.isEmpty()) Float.NaN else d.sumOf { it.rain.toDouble() }.toFloat() }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -66,10 +69,11 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         LaunchedEffect(version) {
             home = withContext(Dispatchers.IO) {
                 val d = db ?: Db.shared(place).also { db = it }
-                themeChoice = Settings.get(d.sql, "theme") ?: "auto"
+                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Names.load(d.sql); Unused.load(d.sql)
                 d.lastTime()?.let { last ->
                     val days = d.days()
-                    Home(d, d.count(), last, d.readings(last - 86400 + 1, last + 1, "24 h, every sensor"), d.tempNear(last - 86400), days, DayContext(days))
+                    val now = d.readings(last - 86400 + 1, last + 1, "24 h, every sensor")
+                    Home(d, d.count(), last, now, d.tempNear(last - 86400), days, DayContext(days), d.seen(last) + now.seen)
                 }
             }
             loaded = true
@@ -77,14 +81,14 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         var told by remember { mutableStateOf(false) }
         LaunchedEffect(home != null) { if (home != null && !told) withFrameNanos { told = true; drawn() } }
         val added = { version++; place.updated() }
-        db?.let { d -> if (loaded) { Live.Keep(d.sql, added); Live.Download(d.sql, added) } }
+        db?.let { d -> if (loaded) { Live.Keep(d.sql, home?.last ?: 0, added); Live.Download(d.sql, added) } }
         Box(Modifier.fillMaxSize().background(look().page).statusBarsPadding()) {
             val h = home; val d = db
             when {
                 h != null -> App(h, bench, added)
                 d != null && loaded -> Column(Modifier.verticalScroll(rememberScrollState())) {          // nothing is stored yet
                     Text("No readings yet. Import a backup or add your Ambient keys to start.", color = look().ink, modifier = Modifier.padding(16.dp))
-                    DataScreen(d, 0, added)
+                    DataScreen(d, 0, emptySet(), added)
                 }
                 else -> Text("Reading stored data", color = look().soft, modifier = Modifier.padding(16.dp))
             }
@@ -95,11 +99,11 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
 @Composable
 private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     var page by rememberSaveable { mutableStateOf(if (bench) "Days" else "Now") }
-    var group by rememberSaveable { mutableStateOf<String?>(null) }       // the front tile opened, if any
+    var group by rememberSaveable { mutableStateOf<String?>(null) }       // the front tile opened, if any: its key
     var open by rememberSaveable { mutableStateOf<Int?>(null) }           // the day shown in full, as its number: an update can add a day in front
     val graphs = rememberLazyGridState(); val days = rememberLazyGridState()
     var view by rememberSaveable { mutableStateOf(if (bench) "List" else "Calendar") }   // within the Days tab
-    var month by rememberSaveable { mutableStateOf(YearMonth.from(h.days.first().date).toString()) }
+    var month by rememberSaveable { mutableStateOf(YearMonth.from(Daily.dayOf(h.last, zone)).toString()) }
     val cursor = remember(group, page) { mutableStateOf<Long?>(null) }
     val i = h.days.indexOfFirst { it.day == open }; val g = group
     val show = { at: Int -> open = h.days[at].day }
@@ -111,20 +115,22 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     if (g != null) Back { group = null } else if (page != "Now") Back { page = "Now" }
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (g != null) { Tab("Back") { group = null }; Text(g, color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+            if (g != null) { Tab("Back") { group = null }; Text(tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
             else listOf("Now", "Graphs", "Days", "Settings").forEach { name -> Tab(name, selected = page == name) { page = name } }
             Spacer(Modifier.weight(1f))
             CursorTag(cursor, h.now)
         }
         when {
             g != null -> LazyVerticalGrid(Columns, horizontalArrangement = Gap, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                items(panels.filter { it.title in groups.getValue(g) && !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.title }) { p -> PanelCard(p, h, cursor) }
-                if (g == "Temperature") item { Card { Ranges(h) } }
+                items(panels(h.seen).filter { g in it.tiles && !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.id }) { p -> PanelCard(p, h, cursor) }
+                if (g == "temp" && h.spans.isNotEmpty()) item { Card { Ranges(h) } }
             }
             page == "Graphs" -> LazyVerticalGrid(Columns, state = graphs, horizontalArrangement = Gap, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                items(panels.filter { !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.title }, contentType = { "panel" }) { p -> PanelCard(p, h, cursor) }
-                item(key = "batteries") { Card { Batteries(h.now) } }
+                items(panels(h.seen).filter { !(it.hideWhenEmpty && it.empty(h.now)) }, key = { it.id }, contentType = { "panel" }) { p -> PanelCard(p, h, cursor) }
+                item(key = "others") { Card { Others(h.now, h.seen) } }
+                item(key = "batteries") { Card { Batteries(h.now, h.seen) } }
             }
+            page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
                 Row { listOf("Calendar", "Months", "List", "Records").forEach { name -> Tab(name, selected = view == name) { view = name } } }
                 when (view) {
@@ -134,7 +140,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                     else -> MonthCalendar(h, YearMonth.parse(month), { month = it.toString() }, show)
                 }
             }
-            page == "Settings" -> Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) { DataScreen(h.db, h.count, changed) }
+            page == "Settings" -> Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) { DataScreen(h.db, h.count, h.seen, changed) }
             else -> Front(h) { group = it }
         }
     }
@@ -157,12 +163,13 @@ private fun CursorTag(cursor: MutableState<Long?>, r: Readings) {
 
 @Composable
 private fun PanelCard(p: Panel, h: Home, cursor: MutableState<Long?>) {
-    Card { PanelView(p, h.now, cursor); if (p.title == "Rain") Text("${h.rain} in", color = look().soft, fontSize = 12.sp) }
+    Card { PanelView(p, h.now, cursor); if (p.id == "rain" && h.days.any { !it.rain.isNaN() }) Text("${h.rain} in", color = look().soft, fontSize = 12.sp) }
 }
 
-private fun LazyGridScope.panelItems(r: Readings, cursor: MutableState<Long?>) {
-    items(panels.filter { !(it.hideWhenEmpty && it.empty(r)) }, key = { it.title }, contentType = { "panel" }) { p -> Card { PanelView(p, r, cursor) } }
-    item(key = "batteries") { Card { Batteries(r) } }
+private fun LazyGridScope.panelItems(r: Readings, seen: Set<Field>, cursor: MutableState<Long?>) {
+    items(panels(seen).filter { !(it.hideWhenEmpty && it.empty(r)) }, key = { it.id }, contentType = { "panel" }) { p -> Card { PanelView(p, r, cursor) } }
+    item(key = "others") { Card { Others(r, seen) } }
+    item(key = "batteries") { Card { Batteries(r, seen) } }
 }
 
 @Composable
@@ -203,7 +210,7 @@ private fun DayScreen(h: Home, i: Int, go: (Int) -> Unit, close: () -> Unit) {
         }
         LazyVerticalGrid(Columns, state = list, horizontalArrangement = Gap, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             item(key = "card", span = { GridItemSpan(maxLineSpan) }) { DayCard(d, i, h.ctx, r?.takeIf { it.from == d.start }) {} }
-            r?.takeIf { it.from == d.start && it.size > 0 }?.let { panelItems(it, cursor) }
+            r?.takeIf { it.from == d.start && it.size > 0 }?.let { panelItems(it, h.seen + it.seen, cursor) }
         }
     }
 }

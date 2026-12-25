@@ -5,6 +5,8 @@ It covers the past up to now, not forecasts. Plans are in `IDEAS.md`. Times are 
 
 - **Now**: one screen with the temperature, its 24-hour line and a small graph per sensor; tap one for the full graph.
 - **Graphs**: every sensor's 24-hour panel. Tap or drag across any panel to read every panel at that time.
+- **Any mix of sensors**: BarnWX stores every reading in [Ambient's device data list](https://github.com/ambient-weather/api-docs/blob/master/docs/device-data.md), 169 in all, and shows the ones your station sends. That includes up to 10 extra thermometers and 10 soil channels, leaf wetness, leak detectors, relays and air quality. Name the numbered ones in Settings. The calendar and records need an outdoor thermometer.
+- **Nothing dropped in silence**: readings without a graph are listed under Other readings. A value that cannot be used (unknown, not a number, or a sensor error) is shown as an error on the front screen for a day and listed in Settings.
 - **Days**: a month calendar (high and low, temperature line, hourly rain, strikes, month summary), a summary per month, a list of day cards, or **Records**: station records, days past a temperature you choose and the longest runs of them, dry and wet spells, and this date in each year. Tap a day for its panels.
 - **Live readings**: add your two Ambient keys in Settings, on each device. While the app is open it looks for new readings every 5 minutes and first fills in everything since the last stored one (the previous week, on an empty start). The phone and the desktop use the same code, so they end up with the same data.
 - **Older readings**: at the bottom of Days, Calendar: download back to the month on screen, or the full history (about 1.3 seconds a day of readings). Complete days are skipped, so it can be stopped and started again. Ambient answers an outage and the time before the station existed the same way, so after 7 empty days the app checks one day in every 14 for another year before it calls that the start.
@@ -27,7 +29,7 @@ Signing: an update installs over the app only if it is signed with the same key.
 
 Keys are kept in the app's own database, unencrypted, readable only by the app (on a computer, by your user). They are sent only to Ambient and never go into a backup.
 
-The packaged database only seeds the app: a newer build adds readings it lacks and keeps the rest. A column added to `FIELDS` in `prep_db.py` also needs a line in `Field` in `Db.kt`, with the same Ambient name and scale; the cleaning rules in `convert()` are repeated in `Live.kt`.
+The packaged database only seeds the app: a newer build adds readings it lacks and keeps the rest. A column added to `FIELDS` in `prep_db.py` also needs a line in `Fields.kt`, with the same Ambient name and scale; the cleaning rules in `convert()` are repeated in `Live.kt`.
 
 ## Good to know
 
