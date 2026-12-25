@@ -40,6 +40,7 @@ It covers the past up to now, not forecasts. Plans are in `IDEAS.md`. Times are 
 - **Phone**: `./gradlew :app:assembleRelease -Ppublic` builds a signed APK without `seed.db`. Never share a build made without `-Ppublic`: it holds your station's readings.
 - **Release**: raise `versionCode` and `versionName` in `app/build.gradle.kts`, push, and run the `BarnWX / release` workflow on GitHub with that version. It builds the APK, a Windows installer and zip, and a Linux AppImage and zip, and publishes them as a pre-release. The desktop ones bring their own Java and start empty. The Windows files are not signed, so Windows warns before the first run.
 - **Alpha**: every push to `main` replaces the downloads on the rolling `alpha` pre-release (`alpha.yml`). On a phone the alpha is a separate app, "BarnWX alpha", beside the released one.
+- **Test APK**: `test-apk.yml` builds the phone app without the signing secrets, as a separate app, "BarnWX test". The APK is under the run on the Actions page, not in Releases. Each run signs with a new throwaway key, so export a backup and uninstall the old test app before installing a newer one.
 - **Before pushing**: run `python3 tools/check_private.py --install` once per clone. Every push is then checked for private details (position, station, keys, places) and stopped if it holds any.
 - The workflows sign the APK with the repository secrets `RELEASE_KEYSTORE_B64` (the key file in base64) and `RELEASE_KEYSTORE_PASSWORD`.
 

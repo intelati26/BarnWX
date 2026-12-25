@@ -19,6 +19,10 @@ android {
         System.getenv("ALPHA_BUILD")?.toIntOrNull()?.let {
             applicationIdSuffix = ".alpha"; versionCode = 1000 + it; versionNameSuffix = "-next"; manifestPlaceholders["appName"] = "BarnWX alpha"
         }
+        // the test build has no lasting key (test-apk.yml), so it is a third app and never in the way of the other two
+        System.getenv("TEST_BUILD")?.toIntOrNull()?.let {
+            applicationIdSuffix = ".test"; versionCode = 1000 + it; versionNameSuffix = "-test"; manifestPlaceholders["appName"] = "BarnWX test"
+        }
     }
     buildFeatures { compose = true }
     // An update installs over the app only when it is signed with the same key, so that key lives outside the repo (see README).
