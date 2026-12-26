@@ -191,16 +191,16 @@ private fun Chart(r: Readings, height: Dp, span: Int, t0: Long, t1: Long, nights
                   draw: DrawScope.(TextMeasurer, TextStyle, (Long) -> Float, (Float) -> Float, Float) -> Unit) {
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
     val yt = remember(values.toList()) { val all = values.flatMap { v -> v.filter { !it.isNaN() } }; var lo = all.min(); var hi = all.max(); if (hi - lo < least) { val q = (hi + lo) / 2; lo = q - least / 2; hi = q + least / 2 }
-        ticks(lo, hi) }
+        fitted(lo, hi) }
     val left = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }; var width by remember { mutableIntStateOf(1) }
     val days = remember(t0, t1) { val a = Daily.dayOf(t0, zone); val b = Daily.dayOf(t1 - 1, zone); generateSequence(a) { it.plusDays(1) }.takeWhile { it <= b }.toList() }
     fun time(x: Float) = t0 + ((t1 - t0) * ((x - left) / (width - left)).coerceIn(0f, 1f)).toLong()
     Canvas(Modifier.fillMaxWidth().height(height + under).pointed(r) { cursor.value = it?.let(::time) }.onSizeChanged { width = it.width }
         .pointerInput(r) { detectTapGestures { cursor.value = time(it.x) } }.pointerInput(r) { detectHorizontalDragGestures { e, _ -> e.consume(); cursor.value = time(e.position.x) } }) {
         val top = 6.dp.toPx(); val h = size.height - top - 18.dp.toPx() - under.toPx()
-        val x = { t: Long -> left + (size.width - left) * (t - t0) / (t1 - t0) }; val y = { v: Float -> top + h * (1 - (v - yt.first()) / (yt.last() - yt.first())) }
+        val x = { t: Long -> left + (size.width - left) * (t - t0) / (t1 - t0) }; val y = { v: Float -> top + h * (1 - (v - yt.lo) / (yt.hi - yt.lo)) }
         nights.forEach { (a, b) -> drawRect(c.mute.copy(alpha = 0.18f), Offset(x(a), top), Size(x(b) - x(a), h)) }
-        yt.forEach { v -> drawLine(c.grid, Offset(left, y(v)), Offset(size.width, y(v)), 1.dp.toPx()); val t = m.measure(num(v, if (yt[1] - yt[0] < 1f) 1 else 0) + "\u00B0", style); drawText(t, topLeft = Offset(left - 6.dp.toPx() - t.size.width, y(v) - t.size.height / 2f)) }
+        yt.marks.forEach { v -> drawLine(c.grid, Offset(left, y(v)), Offset(size.width, y(v)), 1.dp.toPx()); val t = m.measure(num(v, if (yt.marks[1] - yt.marks[0] < 0.99f) 1 else 0) + "\u00B0", style); drawText(t, topLeft = Offset(left - 6.dp.toPx() - t.size.width, y(v) - t.size.height / 2f)) }
         // names stand under their time; on longer graphs under the middle of their day
         val every = if (span <= 7) 1 else 5
         var free = left                                        // names must not run into each other

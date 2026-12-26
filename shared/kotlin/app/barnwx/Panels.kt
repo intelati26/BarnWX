@@ -120,16 +120,16 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 11.sp, color = c.soft)
     val band = remember(p, r) { p.band?.let { usual(r, it) } }
-    val yt = remember(p, r) {
-        if (p.direction) return@remember listOf(0f, 90f, 180f, 270f, 360f)
-        if (p.words != null) return@remember p.words.indices.map { it.toFloat() }
-        if (p.from != null && p.to != null) return@remember if (p.to == 100f) listOf(0f, 50f, 100f) else listOf(0f, 10f, 20f, p.to)
+    val scale = remember(p, r) {
+        if (p.direction) return@remember Scale(listOf(0f, 90f, 180f, 270f, 360f))
+        if (p.words != null) return@remember Scale(p.words.indices.map { it.toFloat() })
+        if (p.from != null && p.to != null) return@remember Scale(if (p.to == 100f) listOf(0f, 50f, 100f) else listOf(0f, 10f, 20f, p.to))
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for (a in vals) for (v in a) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
         band?.forEach { (_, a, b) -> lo = min(lo, a); hi = max(hi, b) }
         if (p.from != null) lo = p.from
         if (hi - lo < p.least) { if (p.from == null) { val m = (hi + lo) / 2; lo = m - p.least / 2; hi = m + p.least / 2 } else hi = lo + p.least }
-        ticks(lo, hi)
+        fitted(lo, hi, p.from != null)
     }
     val hours = remember(r.from, r.to) { axis(r.from, r.to) }
     val left = 40.dp; val room = with(LocalDensity.current) { left.toPx() }; var width by remember { mutableIntStateOf(1) }
@@ -139,7 +139,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
             .pointerInput(r) { val l = left.toPx(); detectHorizontalDragGestures { e, _ -> e.consume(); pick(timeAt(r, e.position.x, l, size.width.toFloat())) } }
     ) {
         val l = left.toPx(); val w = size.width - l; val top = 6.dp.toPx(); val h = size.height - top - 18.dp.toPx()
-        val lo = yt.first(); val hi = yt.last(); val span = (r.to - r.from).toFloat()
+        val yt = scale.marks; val lo = scale.lo; val hi = scale.hi; val span = (r.to - r.from).toFloat()
         fun x(t: Long) = l + w * (t - r.from) / span
         fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
         val dec = if (yt.any { abs(it - it.roundToInt()) > 0.01f }) (if (yt.any { abs(it * 10 - (it * 10).roundToInt()) > 0.01f }) 2 else 1) else 0

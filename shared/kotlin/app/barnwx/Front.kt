@@ -130,7 +130,7 @@ private fun Spark(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Floa
         if (lo > hi) { drawText(measurer.measure("No readings in 24 hours", style, maxLines = 2, constraints = Constraints(maxWidth = size.width.toInt()))); return@Canvas }
         val top = hi; val bottom = lo
         if (hi - lo < least) { if (lo == 0f) hi = least else { val m = (hi + lo) / 2; lo = m - least / 2; hi = m + least / 2 } }
-        val marks = if (full) ticks(lo, hi).also { lo = it.first(); hi = it.last() } else listOf(top, bottom).distinctBy(say)
+        val marks = if (full) fitted(lo, hi).also { lo = it.lo; hi = it.hi }.marks else listOf(top, bottom).distinctBy(say)
         val texts = marks.map { it to measurer.measure(say(it), style) }
         val gap = 4.dp.toPx(); val left = texts.maxOf { it.second.size.width } + gap; val line = texts[0].second.size.height.toFloat()
         val y0 = line / 2; val h = size.height - line * 1.5f - 1.dp.toPx(); val thin = 1.dp.toPx()
