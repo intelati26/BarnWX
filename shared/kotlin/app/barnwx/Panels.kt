@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
@@ -57,8 +58,8 @@ class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mar
 /** One chart; the charts themselves are in Sensors.kt. [words] names the values 0, 1, 2 of a sensor that reports a state. [from] and [to] fix the scale's ends; [least] is the smallest top or span, so a flat line does not fill the panel with noise. */
 class Panel(val id: String, val title: String, val unit: String, val dec: Int, val series: List<Series>, val tiles: List<String>, val from: Float?, val to: Float?, val least: Float,
             val direction: Boolean, val hideWhenEmpty: Boolean, val words: List<String>?, val note: (Readings) -> String?,
-            /** The usual range, drawn behind the lines. */
-            val band: (() -> Pair<Float, Float>?)? = null) {
+            /** The usual range on a date, drawn behind the lines in [tint]. */
+            val band: ((LocalDate) -> Pair<Float, Float>)? = null, val tint: (Look) -> Color = { it.mute.copy(alpha = 0.35f) }) {
     val indoor get() = series.all { Places.indoors(it.need) }
     fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else num(v, dec)
     private fun Float.roundToInt0() = if (isNaN()) -1 else roundToInt()
@@ -118,13 +119,14 @@ fun nearest(t: LongArray, at: Long): Int {
 private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look, pick: (Long?) -> Unit) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 11.sp, color = c.soft)
+    val band = remember(p, r) { p.band?.let { usual(r, it) } }
     val yt = remember(p, r) {
         if (p.direction) return@remember listOf(0f, 90f, 180f, 270f, 360f)
         if (p.words != null) return@remember p.words.indices.map { it.toFloat() }
         if (p.from != null && p.to != null) return@remember if (p.to == 100f) listOf(0f, 50f, 100f) else listOf(0f, 10f, 20f, p.to)
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for (a in vals) for (v in a) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
-        p.band?.invoke()?.let { (a, b) -> lo = min(lo, a); hi = max(hi, b) }
+        band?.forEach { (_, a, b) -> lo = min(lo, a); hi = max(hi, b) }
         if (p.from != null) lo = p.from
         if (hi - lo < p.least) { if (p.from == null) { val m = (hi + lo) / 2; lo = m - p.least / 2; hi = m + p.least / 2 } else hi = lo + p.least }
         ticks(lo, hi)
@@ -141,7 +143,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         fun x(t: Long) = l + w * (t - r.from) / span
         fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
         val dec = if (yt.any { abs(it - it.roundToInt()) > 0.01f }) (if (yt.any { abs(it * 10 - (it * 10).roundToInt()) > 0.01f }) 2 else 1) else 0
-        p.band?.invoke()?.let { (a, b) -> drawRect(c.mute.copy(alpha = 0.35f), Offset(l, y(b)), Size(w, y(a) - y(b))) }
+        band?.let { all -> val path = Path(); all.forEachIndexed { i, (t, _, b) -> if (i == 0) path.moveTo(x(t), y(b)) else path.lineTo(x(t), y(b)) }; all.asReversed().forEach { (t, a, _) -> path.lineTo(x(t), y(a)) }; path.close(); drawPath(path, p.tint(c)) }
         yt.forEach { v ->
             drawLine(c.grid, Offset(l, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
             val m = measurer.measure(if (p.direction) compass(v % 360f) else if (p.words != null) p.text(v) else num(v, dec), style)
@@ -170,6 +172,12 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
     }
 }
 
+/** The usual range over [r]: its time, low and high at both ends and at noon of the days between, no more than about 300 of them. */
+private fun usual(r: Readings, of: (LocalDate) -> Pair<Float, Float>): List<Triple<Long, Float, Float>> {
+    val a = Instant.ofEpochSecond(r.from).atZone(zone).toLocalDate(); val b = Instant.ofEpochSecond(r.to).atZone(zone).toLocalDate(); val step = (b.toEpochDay() - a.toEpochDay()) / 300 + 1
+    val noons = generateSequence(a) { it.plusDays(step) }.takeWhile { it <= b }.map { it.atTime(12, 0).atZone(zone).toEpochSecond() to it }.filter { it.first > r.from && it.first < r.to }.toList()
+    return (listOf(r.from to a) + noons + listOf(r.to to b)).map { (t, d) -> of(d).let { Triple(t, it.first, it.second) } }
+}
 private fun timeAt(r: Readings, x: Float, left: Float, width: Float): Long = r.from + ((r.to - r.from) * ((x - left) / (width - left)).coerceIn(0f, 1f)).toLong()
 
 /** Of all values that fall on the same dot across, which is the highest: its number for each of [n] dots, or -1. */
