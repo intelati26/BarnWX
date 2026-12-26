@@ -40,7 +40,7 @@ fun rememberFiles(onSave: (() -> OutputStream) -> Unit, onOpen: (() -> InputStre
         if (uri != null) onSave { context.contentResolver.openOutputStream(uri, "wt")!! }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) onOpen { context.contentResolver.openInputStream(uri)!! }
+        if (uri != null) onOpen { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the phone could not open that file") }
     }
     return Files({ name, write -> share(context, name, write) }, { save.launch(it) }, { open.launch(arrayOf("*/*")) })
 }

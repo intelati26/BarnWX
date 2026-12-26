@@ -153,8 +153,14 @@ object Store {
         return n
     }
 
-    /** Adds the readings of a backup that are not already stored (stored ones are kept). All or nothing. Returns how many were new. */
-    fun import(db: Sql, input: InputStream): Int {
+    /** What an import did: how many readings were new and, when the file was cut short, the time of the last one that could be read. */
+    class Imported(val new: Int, val cut: Long?)
+
+    /**
+     * Adds the readings of a backup that are not already stored (stored ones are kept). A file with a damaged line adds nothing. One that was cut short,
+     * such as by an unfinished copy, adds what comes before the break: the readings are in order of time, and the rest can come from a whole file later.
+     */
+    fun import(db: Sql, input: InputStream): Imported {
         val buffered = BufferedInputStream(input)
         buffered.mark(2)
         val a = buffered.read(); val b = buffered.read()
@@ -166,26 +172,27 @@ object Store {
         }
         return plain.bufferedReader().use { r ->
             val settings = ArrayList<Pair<String, String>>()
-            val area = ArrayList<Triple<Long, Int, Int?>>()
-            var first = r.readLine()
+            val area = ArrayList<Triple<Long, Int, Int?>>(); var cut = false; var last = 0L
+            fun next(): String? = try { r.readLine() } catch (e: EOFException) { cut = true; null }          // from the unpacker: the end of the file is missing
+            var first = next()
             while (first != null && first.startsWith("#")) {
                 if (first.startsWith("#set ") && '=' in first) first.substring(5).let { settings.add(it.substringBefore('=') to it.substringAfter('=')) }
                 if (first.startsWith("#urma ")) first.split(' ').let { p -> val t = p.getOrNull(1)?.toLongOrNull(); val v = p.getOrNull(2)?.toIntOrNull(); if (t != null && v != null) area.add(Triple(t, v, p.getOrNull(3)?.toIntOrNull())) }
-                first = r.readLine()
+                first = next()
             }
-            val head = first?.split(',') ?: throw IOException("The file is empty")
+            val head = first?.split(',') ?: throw IOException(if (cut) "the file is cut short, before its first reading" else "The file is empty")
             if (head.firstOrNull() != "t" || head.none { it == Field.TEMP.col }) throw IOException("This is not a BarnWX backup")
             val cols = head.mapIndexedNotNull { i, name -> Field.entries.firstOrNull { it.col == name }?.let { i to it } }
             val sql = "INSERT OR IGNORE INTO obs (t,${cols.joinToString(",") { it.second.col }}) VALUES (?${",?".repeat(cols.size)})"
             Unused.report(db, head.drop(1).filter { n -> Field.entries.none { it.col == n } }.map { Issue(it.take(60), "", "this version of BarnWX does not know that column of the backup", System.currentTimeMillis() / 1000) })
-            change(db) { touched ->
+            val new = change(db) { touched ->
                 settings.forEach { (k, v) -> Settings.restore(db, k, v) }
                 area.forEach { (t, v, dew) -> db.put("urma", "IGNORE", "t" to t, "temp" to v); if (dew != null) db.exec("UPDATE urma SET dew = ? WHERE t = ? AND dew IS NULL", dew, t) }
                 addColumns(db, cols.map { it.second })
                 db.insert(sql).use { st ->
                     var number = settings.size + 1
                     while (true) {
-                        val line = r.readLine() ?: break
+                        val line = next() ?: break
                         number++
                         if (line.isEmpty()) continue
                         val p = line.split(',')
@@ -195,10 +202,12 @@ object Store {
                         cols.forEachIndexed { k, (i, f) ->
                             if (p[i].isNotEmpty()) st.bind(k + 2, Math.round((p[i].toDoubleOrNull() ?: throw IOException("Line $number is damaged; nothing was imported")) * f.scale))
                         }
-                        if (st.run()) touched(t)
+                        if (st.run()) touched(t); last = t
                     }
                 }
+                if (cut && last == 0L) throw IOException("the file is cut short, before its first reading")
             }
+            Imported(new, last.takeIf { cut })
         }
     }
 }
