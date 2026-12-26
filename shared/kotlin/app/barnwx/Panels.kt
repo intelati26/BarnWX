@@ -58,8 +58,8 @@ class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mar
 /** One chart; the charts themselves are in Sensors.kt. [words] names the values 0, 1, 2 of a sensor that reports a state. [from] and [to] fix the scale's ends; [least] is the smallest top or span, so a flat line does not fill the panel with noise. */
 class Panel(val id: String, val title: String, val unit: String, val dec: Int, val series: List<Series>, val tiles: List<String>, val from: Float?, val to: Float?, val least: Float,
             val direction: Boolean, val hideWhenEmpty: Boolean, val words: List<String>?, val note: (Readings) -> String?,
-            /** The usual range on a date, drawn behind the lines in [tint]. */
-            val band: ((LocalDate) -> Pair<Float, Float>)? = null, val tint: (Look) -> Color = { it.mute.copy(alpha = 0.35f) }) {
+            /** The usual range on a date, drawn behind the lines. */
+            val band: ((LocalDate) -> Pair<Float, Float>)? = null) {
     val indoor get() = series.all { Places.indoors(it.need) }
     fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else num(v, dec)
     private fun Float.roundToInt0() = if (isNaN()) -1 else roundToInt()
@@ -143,7 +143,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         fun x(t: Long) = l + w * (t - r.from) / span
         fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
         val dec = if (yt.any { abs(it - it.roundToInt()) > 0.01f }) (if (yt.any { abs(it * 10 - (it * 10).roundToInt()) > 0.01f }) 2 else 1) else 0
-        band?.let { all -> val path = Path(); all.forEachIndexed { i, (t, _, b) -> if (i == 0) path.moveTo(x(t), y(b)) else path.lineTo(x(t), y(b)) }; all.asReversed().forEach { (t, a, _) -> path.lineTo(x(t), y(a)) }; path.close(); drawPath(path, p.tint(c)) }
+        band?.let { all -> val path = Path(); all.forEachIndexed { i, (t, _, b) -> if (i == 0) path.moveTo(x(t), y(b)) else path.lineTo(x(t), y(b)) }; all.asReversed().forEach { (t, a, _) -> path.lineTo(x(t), y(a)) }; path.close(); drawPath(path, c.mute.copy(alpha = 0.35f)) }
         yt.forEach { v ->
             drawLine(c.grid, Offset(l, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
             val m = measurer.measure(if (p.direction) compass(v % 360f) else if (p.words != null) p.text(v) else num(v, dec), style)
