@@ -25,7 +25,8 @@ class Scale(val lo: Float, val hi: Float, val marks: List<Float>) {
  */
 fun fitted(lo: Float, hi: Float, floor: Boolean = false, least: Int = 3): Scale {
     if (!lo.isFinite() || !hi.isFinite()) return fitted(0f, 1f, true, least)
-    if (hi - lo < max(1e-3f, max(abs(lo), abs(hi)) * 1e-5f)) return if (floor) fitted(lo, lo + 1, true, least) else fitted(lo - 0.5f, lo + 0.5f, false, least)          // a flat line; closer steps than a Float can tell apart
+    // a flat line, or steps closer than a Float can tell apart: drawn on a scale tall enough to have marks
+    val big = max(abs(lo), abs(hi)); if (hi - lo < max(1e-3f, big * 1e-5f)) { val tall = max(1f, big * 1e-3f); return if (floor) fitted(lo, lo + tall, true, least) else fitted(lo - tall / 2, lo + tall / 2, false, least) }
     var ten = 10f.pow(ceil(log10(hi - lo)).toInt())
     repeat(6) { for (n in listOf(5, 2, 1)) { val step = ten * n / 10; val end = step / (if (n == 5) 5 else if (n == 2) 4 else 2)
         val a = if (floor) lo else floor(lo / end + 1e-3f) * end; val b = ceil(hi / end - 1e-3f) * end
