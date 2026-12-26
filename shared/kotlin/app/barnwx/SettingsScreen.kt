@@ -44,7 +44,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
     fun work(doing: String, block: () -> String) {
         busy = true; said = doing
         scope.launch {
-            said = withContext(Dispatchers.IO) { runCatching(block).getOrElse { "Failed: ${it.message ?: it.javaClass.name}" } }
+            said = withContext(Dispatchers.IO) { runCatching(block).getOrElse { "Failed: ${it.why}" } }
             busy = false
         }
     }

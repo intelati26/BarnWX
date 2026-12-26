@@ -37,7 +37,7 @@ fun Back(go: () -> Unit) = BackHandler(onBack = go)
 fun rememberFiles(onSave: (() -> OutputStream) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
     val context = LocalContext.current.applicationContext
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-xz")) { uri ->
-        if (uri != null) onSave { context.contentResolver.openOutputStream(uri, "wt")!! }
+        if (uri != null) onSave { context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("the phone could not write that file") }
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onOpen { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the phone could not open that file") }
@@ -46,9 +46,11 @@ fun rememberFiles(onSave: (() -> OutputStream) -> Unit, onOpen: (() -> InputStre
 }
 
 private fun share(context: Context, name: String, write: (OutputStream) -> Int): Int {
-    val dir = File(context.cacheDir, "backup").apply { deleteRecursively(); mkdirs() }
-    val f = File(dir, name)
-    val n = write(f.outputStream())
+    val dir = File(context.cacheDir, "backup").apply { mkdirs() }
+    // another app may still be reading the one shared before: it is left for a day, and one of the same name is replaced whole
+    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() }
+    val f = File(dir, name); val part = File(dir, "$name.part")
+    val n = write(part.outputStream()); if (!part.renameTo(f)) throw java.io.IOException("the backup could not be stored")
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
     val send = Intent(Intent.ACTION_SEND).setType("application/x-xz").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, "Share backup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

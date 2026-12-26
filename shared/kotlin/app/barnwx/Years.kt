@@ -158,9 +158,9 @@ private fun RainGraph(years: List<Pair<Int, List<Day>>>) {
                 (if (first.dayOfYear > 1) ", from ${first.format(short)}" else ""), color = c.soft, fontSize = 12.sp)
         }
     }
-    val marks = remember(lines) { ticks(0f, maxOf(1f, lines.maxOf { it.second.last().second })) }
+    val scale = remember(lines) { fitted(0f, maxOf(1f, lines.maxOf { it.second.last().second }), true) }; val marks = scale.marks
     Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(150.dp)) {
-        val y = { v: Float, h: Float -> h * (1 - v / marks.last()) }
+        val y = { v: Float, h: Float -> h * (1 - v / scale.hi) }
         val h = frame(m, style, c.grid, marks, y) { num(it, if (marks.last() < 5) 1 else 0) }
         val left = Left.toPx(); val step = (size.width - left) / SLOTS
         lines.indices.reversed().forEach { i ->

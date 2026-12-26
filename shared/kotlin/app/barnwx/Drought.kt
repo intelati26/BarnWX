@@ -69,19 +69,19 @@ object Drought {
 
     /** The Monitor's file: a line a week with the share of the county in D0 or worse, D1 or worse and so on. */
     fun parse(lines: List<String>): Pair<String, List<Week>> {
-        val head = lines.first().split(','); val at = listOf("MapDate", "County", "State", "D0", "D1", "D2", "D3", "D4").map { head.indexOf(it) }; if (-1 in at) throw IOException("the Drought Monitor sent something unexpected")
+        val head = lines.firstOrNull().orEmpty().split(','); val at = listOf("MapDate", "County", "State", "D0", "D1", "D2", "D3", "D4").map { head.indexOf(it) }; if (-1 in at) throw IOException("the Drought Monitor sent something unexpected")
         val rows = lines.drop(1).map { it.split(',') }.filter { it.size == head.size }; if (rows.isEmpty()) throw IOException("the Drought Monitor has nothing for this county")
         return "${rows[0][at[1]]}, ${rows[0][at[2]]}" to rows.map { r -> Week(LocalDate.parse(r[at[0]], DateTimeFormatter.BASIC_ISO_DATE), at.drop(3).count { r[it].toFloat() >= 50f }) }.sortedBy { it.date }
     }
-    /** Both begin with the same line of names, or the newer one is not used with the older. */
-    fun merge(had: List<String>, new: List<String>): List<String> { parse(new); if (had.isEmpty()) return new; if (had[0] != new[0]) throw IOException("the Drought Monitor sent something unexpected")
+    /** The weeks of both, a newer number for a week in place of the older one; null when the two are not laid out alike. */
+    fun merge(had: List<String>, new: List<String>): List<String>? { parse(new); if (had.firstOrNull() != new[0]) return null
         fun rows(l: List<String>) = l.drop(1).filter { it.length > 9 && it[8] == ',' }.associateBy { it.take(8) }
         return listOf(new[0]) + (rows(had) + rows(new)).toSortedMap(reverseOrder()).values }
     private fun read(lines: List<String>) { val (name, all) = parse(lines); county = name; weeks = all }
 
     private suspend fun job(name: String, block: suspend () -> Unit) { if (busy.isNotEmpty()) return
         busy = name; said = ""
-        try { withContext(Dispatchers.IO) { one.withLock { block() } } } catch (e: IOException) { said = "Not fetched: ${e.message}" } catch (e: RuntimeException) { if (e is kotlinx.coroutines.CancellationException) throw e; said = "Not fetched: the answer could not be read" } finally { busy = "" } }
+        try { tried({ said = "Not fetched: $it" }) { withContext(Dispatchers.IO) { one.withLock { block() } } } } finally { busy = "" } }
 
     suspend fun fetch(db: Db) = job("Fetching the Drought Monitor") {
         val fips = Settings.get(db.sql, COUNTY) ?: run {
@@ -90,10 +90,11 @@ object Drought {
             fips(p["county"]!!.jsonPrimitive.content.substringAfterLast('/'))?.also { Settings.set(db.sql, COUNTY, it) } ?: throw IOException("the weather service gave no county")
         }
         val now = LocalDate.now(); val us = DateTimeFormatter.ofPattern("M/d/yyyy")
-        val lines = ask("https://usdmdataservices.unl.edu/api/CountyStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=$fips&startdate=${(weeks.lastOrNull()?.date?.minusDays(21) ?: LocalDate.of(2000, 1, 1)).format(us)}&enddate=${now.format(us)}&statisticsType=1", "text/csv")?.use { it.bufferedReader().readLines() } ?: throw IOException("the Drought Monitor has nothing for this county")
-        // later only the newest weeks are asked for; a newer number for a week replaces the older one
-        val had = if (weeks.isEmpty() || !monitor().isFile) emptyList() else monitor().readLines(); val all = merge(had, lines)
-        read(all); dir!!.mkdirs(); val part = File(dir, "drought.part"); part.writeText(all.joinToString("\n")); monitor().delete(); part.renameTo(monitor())
+        fun since(d: LocalDate) = ask("https://usdmdataservices.unl.edu/api/CountyStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=$fips&startdate=${d.format(us)}&enddate=${now.format(us)}&statisticsType=1", "text/csv")?.use { it.bufferedReader().readLines() } ?: throw IOException("the Drought Monitor has nothing for this county")
+        // later only the newest weeks are asked for; everything again when their layout is not that of the ones kept
+        val had = if (weeks.isEmpty() || !monitor().isFile) emptyList() else monitor().readLines()
+        val all = (if (had.isEmpty()) null else merge(had, since(weeks.last().date.minusDays(21)))) ?: since(LocalDate.of(2000, 1, 1))
+        read(all); monitor().swap(all.joinToString("\n").toByteArray())
     }
     /** Blocking; null when there is no such thing there. */
     fun ask(url: String, type: String = "*/*"): java.io.InputStream? = try {

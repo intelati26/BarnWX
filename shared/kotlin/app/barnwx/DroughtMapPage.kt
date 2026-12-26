@@ -54,7 +54,7 @@ private object Maps {
     private fun file(db: Db, d: LocalDate, end: String): File { val dir = File(db.folder, "nearby").resolve("usdm")
         if (!dir.isDirectory) dir.mkdirs() else dir.listFiles { x -> x.extension == "map" || x.extension == "xml" }?.forEach { it.delete() }          // the form of the first test versions
         return File(dir, "${d.format(name)}$end") }
-    private fun put(f: File, b: ByteArray) { val part = File(f.path + ".part"); part.writeBytes(Usdm.pack(b)); f.delete(); part.renameTo(f) }
+    private fun put(f: File, b: ByteArray) = f.swap(Usdm.pack(b))
     private fun got(f: File): ByteArray? = if (!f.isFile) null else try { Usdm.unpack(f.readBytes()) } catch (e: IOException) { f.delete(); null }
 
     /** Null when there is no map of that week. */
@@ -117,18 +117,18 @@ fun DroughtMapPage(h: Home, start: LocalDate?, close: () -> Unit) {
     val lines by produceState<Lines?>(null) { value = withContext(Dispatchers.IO) { Lines(Outlines.read(XZInputStream(Climate::class.java.getResourceAsStream("/outlines.xz")!!))) } }
     LaunchedEffect(date, again) {
         said = "Fetching"; asked = "Fetching"; talk = null; delay(250)          // passing over weeks fetches none of them
-        try { val m = Maps.map(h.db, date)
+        tried({ said = "Not fetched: $it" }) { val m = Maps.map(h.db, date)
             if (m == null) { if (date == newest && last == newest) { last = date.minusWeeks(1); day = last.toEpochDay(); return@LaunchedEffect }; drawn = null; said = "No map of this week" }          // on a Thursday morning it may not be out
             else { drawn = withContext(Dispatchers.Default) { Drawn(m) }; said = "" }
-        } catch (e: IOException) { said = "Not fetched: ${e.message}" }
-        try { talk = Maps.talk(h.db, date); asked = if (talk == null) "No discussion for this week" else "" } catch (e: IOException) { asked = "Not fetched: ${e.message}" }
+        }
+        tried({ asked = "Not fetched: $it" }) { talk = Maps.talk(h.db, date); asked = if (talk == null) "No discussion for this week" else "" }
     }
     var back by rememberSaveable { mutableIntStateOf(0) }; var shift by remember { mutableStateOf<Shift?>(null) }; var told by remember { mutableStateOf("") }
     val shown = drawn?.map; val before = date.minusWeeks(back.toLong())
     LaunchedEffect(shown, back, again) {
         shift = null; told = ""; if (back == 0 || shown == null || shown.date != date) return@LaunchedEffect
         if (before < DroughtMap.first) { told = "No map that far back"; return@LaunchedEffect }
-        told = "Comparing"; try { val old = Maps.map(h.db, before); if (old == null) told = "Not compared: no map of ${before.format(long)}" else { shift = withContext(Dispatchers.Default) { Shift(old, shown) }; told = "" } } catch (e: IOException) { told = "Not compared: ${e.message}" }
+        told = "Comparing"; tried({ told = "Not compared: $it" }) { val old = Maps.map(h.db, before); if (old == null) told = "Not compared: no map of ${before.format(long)}" else { shift = withContext(Dispatchers.Default) { Shift(old, shown) }; told = "" } }
     }
     val view = remember { Sight() }; var full by rememberSaveable { mutableStateOf(false) }; var tapped by remember { mutableStateOf<Offset?>(null) }; var size by remember { mutableStateOf(IntSize.Zero) }
     val home = Climate.place?.let { (lat, lon) -> Offset(Albers.x(lat, lon), Albers.y(lat, lon)) }

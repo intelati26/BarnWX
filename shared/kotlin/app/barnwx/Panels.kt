@@ -69,15 +69,6 @@ fun slotColor(slot: Int): (Look) -> Color = { when (slot) { 1 -> it.s1; 2 -> it.
 
 fun Panel.empty(r: Readings) = series.all { q -> val v = q.get(r); var i = 0; while (i < v.size && v[i].isNaN()) i++; i == v.size }
 
-/** Round-number ticks covering [lo, hi]: about three steps. */
-fun ticks(lo: Float, hi: Float): List<Float> {
-    val raw = (hi - lo) / 3f
-    val mag = 10f.pow(floor(log10(raw)))
-    val step = listOf(1f, 2f, 5f, 10f).first { it * mag >= raw * 0.999f } * mag
-    val k0 = floor(lo / step + 1e-3f).toInt(); val k1 = ceil(hi / step - 1e-3f).toInt()
-    return (k0..k1).map { it * step }
-}
-
 /** One titled chart. [cursor] is the time picked on any panel, shared by all of them. */
 @Composable
 fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modifier = Modifier) {
@@ -124,36 +115,22 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         if (p.direction) return@remember Scale(listOf(0f, 90f, 180f, 270f, 360f))
         if (p.words != null) return@remember Scale(p.words.indices.map { it.toFloat() })
         if (p.from != null && p.to != null) return@remember Scale(if (p.to == 100f) listOf(0f, 50f, 100f) else listOf(0f, 10f, 20f, p.to))
-        var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
-        for (a in vals) for (v in a) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
-        band?.forEach { (_, a, b) -> lo = min(lo, a); hi = max(hi, b) }
-        if (p.from != null) lo = p.from
-        if (hi - lo < p.least) { if (p.from == null) { val m = (hi + lo) / 2; lo = m - p.least / 2; hi = m + p.least / 2 } else hi = lo + p.least }
-        fitted(lo, hi, p.from != null)
+        scaleOf(vals + listOfNotNull(band?.flatMap { listOf(it.second, it.third) }?.toFloatArray()), p.least, p.from) ?: Scale(listOf(0f, 1f))
     }
     val hours = remember(r.from, r.to) { axis(r.from, r.to) }
-    val left = 40.dp; val room = with(LocalDensity.current) { left.toPx() }; var width by remember { mutableIntStateOf(1) }
+    val left = Beside; val room = with(LocalDensity.current) { left.toPx() }; var width by remember { mutableIntStateOf(1) }
     Canvas(
         Modifier.fillMaxWidth().height(128.dp).pointed(r) { x -> pick(x?.let { timeAt(r, it, room, width.toFloat()) }) }.onSizeChanged { width = it.width }
             .pointerInput(r) { val l = left.toPx(); detectTapGestures { pick(timeAt(r, it.x, l, size.width.toFloat())) } }
             .pointerInput(r) { val l = left.toPx(); detectHorizontalDragGestures { e, _ -> e.consume(); pick(timeAt(r, e.position.x, l, size.width.toFloat())) } }
     ) {
-        val l = left.toPx(); val w = size.width - l; val top = 6.dp.toPx(); val h = size.height - top - 18.dp.toPx()
-        val yt = scale.marks; val lo = scale.lo; val hi = scale.hi; val span = (r.to - r.from).toFloat()
+        val l = left.toPx(); val w = size.width - l; val top = Above.toPx(); val h = size.height - top - Under.toPx()
+        val lo = scale.lo; val span = (r.to - r.from).toFloat()
         fun x(t: Long) = l + w * (t - r.from) / span
-        fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
-        val dec = if (yt.any { abs(it - it.roundToInt()) > 0.01f }) (if (yt.any { abs(it * 10 - (it * 10).roundToInt()) > 0.01f }) 2 else 1) else 0
+        fun y(v: Float) = top + h * (1 - scale.up(v))
         band?.let { all -> val path = Path(); all.forEachIndexed { i, (t, _, b) -> if (i == 0) path.moveTo(x(t), y(b)) else path.lineTo(x(t), y(b)) }; all.asReversed().forEach { (t, a, _) -> path.lineTo(x(t), y(a)) }; path.close(); drawPath(path, c.mute.copy(alpha = 0.35f)) }
-        yt.forEach { v ->
-            drawLine(c.grid, Offset(l, y(v)), Offset(size.width, y(v)), 1.dp.toPx())
-            val m = measurer.measure(if (p.direction) compass(v % 360f) else if (p.words != null) p.text(v) else num(v, dec), style)
-            drawText(m, topLeft = Offset(l - 6.dp.toPx() - m.size.width, y(v) - m.size.height / 2f))
-        }
-        hours.forEach { (t, name) ->
-            drawLine(c.grid, Offset(x(t), top), Offset(x(t), top + h), 1.dp.toPx())
-            val m = measurer.measure(name, style)
-            drawText(m, topLeft = Offset((x(t) - m.size.width / 2f).coerceIn(l, size.width - m.size.width), top + h + 3.dp.toPx()))
-        }
+        levels(measurer, style, c.grid, scale.marks, l, ::y) { v -> if (p.direction) compass(v % 360f) else if (p.words != null) p.text(v) else scale.say(v) }
+        times(measurer, style, c.grid, hours, l, top, top + h, ::x)
         // the first series named is the main one, so lines are drawn last to first
         p.series.indices.sortedWith(compareBy({ p.series[it].mark != Mark.BAR }, { -it })).forEach { k ->
             val q = p.series[k]; val v = vals[k]; val col = q.color(c)

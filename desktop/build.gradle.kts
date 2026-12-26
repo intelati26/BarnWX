@@ -18,7 +18,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")          // the window's thread as the main one; Android brings its own
     implementation("org.tukaani:xz:1.10")
+    testImplementation(kotlin("test"))
 }
+
+tasks.test { useJUnitPlatform(); systemProperty("user.timezone", "America/Chicago"); testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
 
 compose.desktop.application {
     mainClass = "app.barnwx.MainKt"

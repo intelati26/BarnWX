@@ -104,9 +104,9 @@ object Today {
         var wrong = ""
         // the parts do not depend on each other: one that fails leaves the others alone
         suspend fun part(name: String, block: suspend () -> Unit) {
-            try { block() } catch (e: IOException) { if (wrong.isEmpty()) wrong = "$name not updated: ${e.message}" } catch (e: RuntimeException) { if (e is kotlinx.coroutines.CancellationException) throw e; if (wrong.isEmpty()) wrong = "$name not updated: the answer could not be read" }
+            try { block() } catch (e: IOException) { if (wrong.isEmpty()) wrong = "$name not updated: ${e.why}" } catch (e: RuntimeException) { if (e is kotlinx.coroutines.CancellationException) throw e; if (wrong.isEmpty()) wrong = "$name not updated: the answer could not be read" }
         }
-        val at = spot ?: try { Live.position(db) } catch (e: IOException) { said = "Not updated: ${e.message}"; return }
+        val at = spot ?: try { Live.position(db) } catch (e: IOException) { said = "Not updated: ${e.why}"; return }
         if (at == null) { said = "Ambient gave no position for the station"; return }
         spot = at; val (lat, lon) = at
         part("Alerts") { withContext(Dispatchers.IO) { Alerts.update(db, lat, lon, ::fetch) } }

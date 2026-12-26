@@ -144,7 +144,7 @@ private fun Graphs(a: Against, span: Int, dew: Boolean, t0: Long, t1: Long, curs
     Text(if (i >= 0) java.time.Instant.ofEpochSecond(r.t[i]).atZone(zone).format(DateTimeFormatter.ofPattern("EEE d MMM, ")) + clockTime(r.t[i]) + r.get(Field.WIND)[i].let { if (it.isNaN()) "" else ", wind ${num(it, 0)} mph" }
         else if (none) "The area's hours are not stored for these days; fetch them at the bottom of this page" else "Tap or point at a graph to read it", color = c.soft, fontSize = 12.sp)
     FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { Key(c.s1, "Your station", at(a.mine)); Key(c.s2, "Area (URMA)", at(a.area)) }
-    Chart(r, 200.dp, span, t0, t1, nights, cursor, listOf(a.mine, a.area), 5f) { m, style, x, y, _ ->
+    Chart(r, 200.dp, t0, t1, nights, cursor, listOf(a.mine, a.area), 5f) { m, style, x, y, _ ->
         val cut = a.until?.let { u -> r.t.binarySearch(u).let { if (it >= 0) it else -it - 1 } } ?: r.size
         line(r, FloatArray(r.size) { if (it <= cut) a.area[it] else Float.NaN }, c.s2, 2.dp, x, y)
         drawPath(linePath(r.t, FloatArray(r.size) { if (it >= cut) a.area[it] else Float.NaN }, x, y), c.s2, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
@@ -161,7 +161,7 @@ private fun Graphs(a: Against, span: Int, dew: Boolean, t0: Long, t1: Long, curs
         Text("Station minus area", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); Text("average ${signed(a.mean)}", color = c.soft, fontSize = 12.sp) }
     FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (span <= 7) Key(c.mute, "Each reading", if (i >= 0) signed(a.gap[i]) else ""); Key(c.s3, "3-hour average", if (i >= 0) signed(a.smooth[i]) else ""); Key(c.ink, if (span > 7) "Day" else "6 hours") }
-    Chart(r, 190.dp, span, t0, t1, nights, cursor, listOf(if (span <= 7) a.gap else a.smooth, floatArrayOf(0f)), 4f, if (labels.isEmpty()) 0.dp else 32.dp) { m, style, x, y, foot ->
+    Chart(r, 190.dp, t0, t1, nights, cursor, listOf(if (span <= 7) a.gap else a.smooth, floatArrayOf(0f)), 4f, if (labels.isEmpty()) 0.dp else 32.dp) { m, style, x, y, foot ->
         drawLine(c.soft, Offset(40.dp.toPx(), y(0f)), Offset(size.width, y(0f)), 1.5.dp.toPx())
         if (span <= 7) line(r, a.gap, c.mute, 1.dp, x, y); line(r, a.smooth, c.s3, 2.dp, x, y)
         blocks.forEach { b -> drawLine(c.ink, Offset(x(maxOf(b.from, t0)), y(b.mean)), Offset(x(minOf(b.to, t1)), y(b.mean)), 2.5.dp.toPx()) }
@@ -187,28 +187,18 @@ private fun DrawScope.line(r: Readings, v: FloatArray, col: Color, w: Dp, x: (Lo
 
 /** The frame both graphs share: scale, days, nights and the cursor. [draw] gets the ways to place a time and a value, and where the room of [under] begins. */
 @Composable
-private fun Chart(r: Readings, height: Dp, span: Int, t0: Long, t1: Long, nights: List<Pair<Long, Long>>, cursor: MutableState<Long?>, values: List<FloatArray>, least: Float, under: Dp = 0.dp,
+private fun Chart(r: Readings, height: Dp, t0: Long, t1: Long, nights: List<Pair<Long, Long>>, cursor: MutableState<Long?>, values: List<FloatArray>, least: Float, under: Dp = 0.dp,
                   draw: DrawScope.(TextMeasurer, TextStyle, (Long) -> Float, (Float) -> Float, Float) -> Unit) {
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
-    val yt = remember(values.toList()) { val all = values.flatMap { v -> v.filter { !it.isNaN() } }; var lo = all.min(); var hi = all.max(); if (hi - lo < least) { val q = (hi + lo) / 2; lo = q - least / 2; hi = q + least / 2 }
-        fitted(lo, hi) }
-    val left = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.toPx() }; var width by remember { mutableIntStateOf(1) }
-    val days = remember(t0, t1) { val a = Daily.dayOf(t0, zone); val b = Daily.dayOf(t1 - 1, zone); generateSequence(a) { it.plusDays(1) }.takeWhile { it <= b }.toList() }
+    val scale = remember(values.toList()) { scaleOf(values, least) ?: Scale(listOf(0f, least)) }; val names = remember(t0, t1) { axis(t0, t1) }
+    val left = with(androidx.compose.ui.platform.LocalDensity.current) { Beside.toPx() }; var width by remember { mutableIntStateOf(1) }
     fun time(x: Float) = t0 + ((t1 - t0) * ((x - left) / (width - left)).coerceIn(0f, 1f)).toLong()
     Canvas(Modifier.fillMaxWidth().height(height + under).pointed(r) { cursor.value = it?.let(::time) }.onSizeChanged { width = it.width }
         .pointerInput(r) { detectTapGestures { cursor.value = time(it.x) } }.pointerInput(r) { detectHorizontalDragGestures { e, _ -> e.consume(); cursor.value = time(e.position.x) } }) {
-        val top = 6.dp.toPx(); val h = size.height - top - 18.dp.toPx() - under.toPx()
-        val x = { t: Long -> left + (size.width - left) * (t - t0) / (t1 - t0) }; val y = { v: Float -> top + h * (1 - (v - yt.lo) / (yt.hi - yt.lo)) }
+        val top = Above.toPx(); val h = size.height - top - Under.toPx() - under.toPx()
+        val x = { t: Long -> left + (size.width - left) * (t - t0) / (t1 - t0) }; val y = { v: Float -> top + h * (1 - scale.up(v)) }
         nights.forEach { (a, b) -> drawRect(c.mute.copy(alpha = 0.18f), Offset(x(a), top), Size(x(b) - x(a), h)) }
-        yt.marks.forEach { v -> drawLine(c.grid, Offset(left, y(v)), Offset(size.width, y(v)), 1.dp.toPx()); val t = m.measure(num(v, if (yt.marks[1] - yt.marks[0] < 0.99f) 1 else 0) + "\u00B0", style); drawText(t, topLeft = Offset(left - 6.dp.toPx() - t.size.width, y(v) - t.size.height / 2f)) }
-        // names stand under their time; on longer graphs under the middle of their day
-        val every = if (span <= 7) 1 else 5
-        var free = left                                        // names must not run into each other
-        days.forEachIndexed { k, d -> val a = d.atStartOfDay(zone).toEpochSecond(); if (a >= t0 && k % every == 0) drawLine(c.grid, Offset(x(a), top), Offset(x(a), top + h), 1.dp.toPx())
-            val names = if (span <= 2) listOf(0, 6, 12, 18).map { z -> d.atTime(z, 0).atZone(zone).toEpochSecond().let { it to if (z == 0) d.format(DateTimeFormatter.ofPattern("EEE d")) else hourName(it) } }
-                else if (k % every == 0) listOf(a + (if (span <= 7) 43200L else 0L) to d.format(DateTimeFormatter.ofPattern(if (span <= 7) "EEE d" else "d MMM"))) else emptyList()
-            names.filter { it.first in t0..t1 }.forEach { (at, n) -> if (span <= 2) drawLine(c.grid, Offset(x(at), top), Offset(x(at), top + h), 1.dp.toPx())
-                val t = m.measure(n, style); val p = x(at) - t.size.width / 2f; if (p >= free && p + t.size.width <= size.width) { drawText(t, topLeft = Offset(p, top + h + 3.dp.toPx())); free = p + t.size.width + 3.dp.toPx() } } }
+        levels(m, style, c.grid, scale.marks, left, y) { scale.say(it) + "\u00B0" }; times(m, style, c.grid, names, left, top, top + h, x)
         draw(m, style, x, y, top + h + 19.dp.toPx())
         cursor.value?.let { val i = nearest(r.t, it); if (i >= 0) drawLine(c.ink, Offset(x(r.t[i]), top), Offset(x(r.t[i]), top + h), 1.dp.toPx()) }
     }

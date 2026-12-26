@@ -79,7 +79,7 @@ class ComputerPlace : Place {
 }
 
 /** One connection, one user at a time. */
-private class ComputerSql(private val c: Connection) : Sql {
+internal class ComputerSql(private val c: Connection) : Sql {
     private class ComputerRows(private val r: ResultSet, private val counted: () -> Int) : Rows {
         override val count by lazy { counted() }
         override fun next() = r.next()

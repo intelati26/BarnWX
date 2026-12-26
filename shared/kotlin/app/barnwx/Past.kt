@@ -242,7 +242,7 @@ object Nearby {
             dir!!.mkdirs(); val part = File(dir, "part"); GZIPOutputStream(part.outputStream()).bufferedWriter().use { w -> all.forEach { w.write(it); w.write("\n") } }
             file(id).delete(); if (!part.renameTo(file(id))) throw IOException("the record could not be stored")
             records = records + (id to p)
-        } catch (e: IOException) { said = id to when (e) { is java.net.UnknownHostException, is java.net.ConnectException -> "No connection"; is java.net.SocketTimeoutException -> "ACIS took too long"; else -> "Not fetched: ${e.message}" }; if (id in records) file(id).setLastModified(System.currentTimeMillis()) }          // next try tomorrow
+        } catch (e: IOException) { said = id to when (e) { is java.net.UnknownHostException, is java.net.ConnectException -> "No connection"; is java.net.SocketTimeoutException -> "ACIS took too long"; else -> "Not fetched: ${e.why}" }; if (id in records) file(id).setLastModified(System.currentTimeMillis()) }          // next try tomorrow
         finally { busy = null }
     } }
     /** A stored record is brought up to date at most once a day, and only when it is looked at. */

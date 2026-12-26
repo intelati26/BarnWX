@@ -65,7 +65,7 @@ object Live {
                 if (due) refresh(db, now)
                 said = "Refreshed at ${clockTime(now)}" + (got?.let { ": the station last reported at ${clockTime(it.first)}" } ?: ""); failed = false
                 tell()
-            } catch (e: IOException) { said = "Refresh failed at ${clockTime(now)}: ${e.message}"; failed = true } finally { fetching = false }
+            } catch (e: IOException) { said = "Refresh failed at ${clockTime(now)}: ${e.why}"; failed = true } finally { fetching = false }
         }
     }
 
@@ -108,7 +108,7 @@ object Live {
                         // the widget's background update may have stored some just before
                         if (n == 0 && withContext(Dispatchers.IO) { newest(db) ?: 0 } > seen) tell()
                     } catch (e: IOException) {
-                        said = "Update failed at ${clockTime(now)}: ${e.message}"; failed = true
+                        said = "Update failed at ${clockTime(now)}: ${e.why}"; failed = true
                         if (e is Refused) return@repeatOnLifecycle           // asking again with the same keys cannot help
                     } finally { busy = false }
                     // a reading shows up within a minute of its mark; the random part keeps two devices from asking at the same moment
@@ -131,7 +131,7 @@ object Live {
         if (want != null) return
         want = w; last = w; progress = "Starting"
         work = behind.launch {
-            try { progress = if (w.area) Area.backfill(db, w.back, { progress = it }) { stored++ } else history(db, w.back) { stored++ } } catch (e: IOException) { progress = "$progress. Stopped: ${e.message}. Start it again to carry on." }
+            try { progress = if (w.area) Area.backfill(db, w.back, { progress = it }) { stored++ } else history(db, w.back) { stored++ } } catch (e: IOException) { progress = "$progress. Stopped: ${e.why}. Start it again to carry on." }
             finally { if (want === w) want = null; stored++ }
         }
     }
@@ -140,7 +140,7 @@ object Live {
     /** Outside a screen nobody is there to start it again, so a lost connection is waited out, for about 9 minutes in all. */
     suspend fun <T> patient(block: suspend () -> T): T {
         val before = progress
-        for (s in listOf(5, 15, 30, 60, 120, 300)) try { return block() } catch (e: Refused) { throw e } catch (e: IOException) { progress = "$before. Waiting: ${e.message}"; delay(s * 1000L) }
+        for (s in listOf(5, 15, 30, 60, 120, 300)) try { return block() } catch (e: Refused) { throw e } catch (e: IOException) { progress = "$before. Waiting: ${e.why}"; delay(s * 1000L) }
         progress = before
         return block()
     }

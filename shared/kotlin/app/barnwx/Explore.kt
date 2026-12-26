@@ -180,23 +180,20 @@ private fun Source(p: Past, name: String?) = Text(if (name == null) "From your s
 @Composable
 internal fun Frame(n: Int, values: List<Float>, names: List<Pair<Int, String>>, at: MutableState<Int?>, unit: String, zero: Boolean = false, tall: Int = 220, draw: DrawScope.(x: (Int) -> Float, y: (Float) -> Float, w: Float) -> Unit) {
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
-    val yt = remember(values) { val v = values.filter { !it.isNaN() }; var lo = v.minOrNull() ?: 0f; var hi = v.maxOrNull() ?: 1f; if (zero) lo = min(0f, lo); if (hi - lo < 1e-3f) hi = lo + 1; steps(lo, hi) }
+    val yt = remember(values) { val v = values.filter { !it.isNaN() }; var lo = v.minOrNull() ?: 0f; var hi = v.maxOrNull() ?: 1f; if (zero) lo = min(0f, lo); if (hi - lo < 1e-3f) hi = lo + 1; fitted(lo, hi, zero && lo == 0f, 4) }
     val left = with(LocalDensity.current) { 40.dp.toPx() }; var width by remember { mutableIntStateOf(1) }
     fun place(x: Float) = floor((x - left) / ((width - left) / n)).toInt().coerceIn(0, n - 1)
     Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(tall.dp).pointed(n) { at.value = it?.let(::place) }.onSizeChanged { width = it.width }
         .pointerInput(n) { detectTapGestures { at.value = place(it.x) } }.pointerInput(n) { detectHorizontalDragGestures { e, _ -> e.consume(); at.value = place(e.position.x) } }) {
         val top = 6.dp.toPx(); val h = size.height - top - 18.dp.toPx(); val w = (size.width - left) / n
-        val x = { i: Int -> left + (i + 0.5f) * w }; val y = { v: Float -> top + h * (1 - (v - yt.first()) / (yt.last() - yt.first())) }
-        val step = yt[1] - yt[0]
-        yt.forEach { v -> drawLine(c.grid, Offset(left, y(v)), Offset(size.width, y(v)), 1.dp.toPx()); val t = m.measure(num(v, if (step < 0.1f) 2 else if (step < 1f) 1 else 0) + unit, style); drawText(t, topLeft = Offset(left - 6.dp.toPx() - t.size.width, y(v) - t.size.height / 2f)) }
+        val x = { i: Int -> left + (i + 0.5f) * w }; val y = { v: Float -> top + h * (1 - yt.up(v)) }
+        levels(m, style, c.grid, yt.marks, left, y) { yt.say(it) + unit }
         var free = left
         names.forEach { (i, s) -> val t = m.measure(s, style); val p = (x(i) - t.size.width / 2f).coerceAtMost(size.width - t.size.width); if (p >= free) { drawText(t, topLeft = Offset(p, top + h + 3.dp.toPx())); free = p + t.size.width + 5.dp.toPx() } }
         draw(x, y, w)
         at.value?.let { drawLine(c.ink, Offset(x(it), top), Offset(x(it), top + h), 1.dp.toPx()) }
     }
 }
-/** Round numbers over [lo, hi], four to seven of them: closer than on the small graphs, as these are read by value. */
-private fun steps(lo: Float, hi: Float): List<Float> { val raw = (hi - lo) / 5; val mag = 10f.pow(floor(log10(raw))); val s = listOf(1f, 2f, 5f, 10f).first { it * mag >= raw * 0.8f } * mag; return (floor(lo / s + 1e-3f).toInt()..ceil(hi / s - 1e-3f).toInt()).map { it * s } }
 internal fun DrawScope.curve(v: FloatArray, col: Color, w: Float, x: (Int) -> Float, y: (Float) -> Float) { val p = Path(); var on = false; v.forEachIndexed { i, f -> if (f.isNaN()) on = false else { if (on) p.lineTo(x(i), y(f)) else p.moveTo(x(i), y(f)); on = true } }; drawPath(p, col, style = Stroke(w.dp.toPx(), join = StrokeJoin.Round)) }
 internal fun DrawScope.band(lo: FloatArray, hi: FloatArray, col: Color, x: (Int) -> Float, y: (Float) -> Float) { val on = lo.indices.filter { !lo[it].isNaN() && !hi[it].isNaN() }; if (on.size < 2) return; val p = Path(); on.forEachIndexed { j, i -> if (j == 0) p.moveTo(x(i), y(hi[i])) else p.lineTo(x(i), y(hi[i])) }; on.reversed().forEach { p.lineTo(x(it), y(lo[it])) }; p.close(); drawPath(p, col) }
 /** The middle of each month, for the graphs over a year. */
@@ -419,14 +416,14 @@ private fun RoseView(r: Study.Rose, tall: Int = 300, more: String? = null) {
     val shades = listOf(0.3f, 0.55f, 0.8f, 1f).map { c.s1.copy(alpha = it) }; val classes = listOf("under 5", "5 to 10", "10 to 15", "15 or more")
     Head(if (at == null) "Mostly from the ${names[best]}" else "From the ${names[i]}", "${num(sum[i], 1)}% of readings")
     Marks { classes.forEachIndexed { k, s -> Tag(shades[k], "$s mph", num(r.share[i][k], 1) + "%", true) } }
-    val outer = ticks(0f, sum.max()).last()
+    val rings = fitted(0f, sum.max(), true); val outer = rings.hi
     Canvas(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(tall.dp).pointerInput(r) { detectTapGestures { o -> val a = Math.toDegrees(atan2((o.x - size.width / 2f).toDouble(), (size.height / 2f - o.y).toDouble())); at = ((a + 360) % 360 / 22.5).roundToInt() % 16 } }) {
         val mid = Offset(size.width / 2, size.height / 2); val hole = 24.dp.toPx(); val far = size.minDimension / 2 - 18.dp.toPx(); val px = (far - hole) / outer; val style = TextStyle(fontSize = 10.sp, color = c.soft)
-        for (t in ticks(0f, sum.max()).drop(1)) drawCircle(c.grid, hole + t * px, mid, style = Stroke(1.dp.toPx()))
+        for (t in rings.marks.drop(1)) drawCircle(c.grid, hole + t * px, mid, style = Stroke(1.dp.toPx()))
         for (d in 0 until 16) { var from = hole; for (k in classes.indices) { val w = r.share[d][k] * px; if (w <= 0f) continue; val p = Path().apply { val a = Rect(mid, from + w); val b = Rect(mid, from); arcTo(a, d * 22.5f - 90 - 9.5f, 19f, true); arcTo(b, d * 22.5f - 90 + 9.5f, -19f, false); close() }; drawPath(p, shades[k]); from += w }
             if (d == at) drawArc(c.ink, d * 22.5f - 90 - 9.5f, 19f, false, Offset(mid.x - from - 3.dp.toPx(), mid.y - from - 3.dp.toPx()), Size(2 * from + 6.dp.toPx(), 2 * from + 6.dp.toPx()), style = Stroke(2.dp.toPx())) }
         for (d in 0 until 16 step 2) { val t = m.measure(names[d], style.copy(color = c.ink)); val a = Math.toRadians(d * 22.5); val q = far + 10.dp.toPx(); drawText(t, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - t.size.width / 2, mid.y - (cos(a) * q).toFloat() - t.size.height / 2)) }
-        for (t in ticks(0f, sum.max()).drop(1)) { val s = m.measure(num(t, 0) + "%", style); val a = Math.toRadians(11.25); val q = hole + t * px; drawText(s, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - s.size.width / 2, mid.y - (cos(a) * q).toFloat() - s.size.height / 2)) }
+        for (t in rings.marks.drop(1)) { val s = m.measure(num(t, 0) + "%", style); val a = Math.toRadians(11.25); val q = hole + t * px; drawText(s, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - s.size.width / 2, mid.y - (cos(a) * q).toFloat() - s.size.height / 2)) }
         listOf("calm", num(r.calm, 0) + "%").forEachIndexed { k, s -> val t = m.measure(s, style.copy(color = c.ink)); drawText(t, topLeft = Offset(mid.x - t.size.width / 2, mid.y + (k - 1) * t.size.height)) }
     }
     Small("${"%,d".format(java.util.Locale.US, r.n)} readings, average ${num(r.mean, 1)} mph. Each wedge points to where the wind comes from; its length is how often. Tap one to read it. Calm is ${Study.CALM} mph or less, as at airports, and has no direction.")

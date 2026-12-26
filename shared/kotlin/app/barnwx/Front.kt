@@ -70,7 +70,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
                 Spacer(Modifier.weight(1f))
                 Text("\u00B0F, last 24 hours", color = c.soft, fontSize = 11.sp)
             }
-            Spark(r, listOf(r[spot.dew] to c.s3, r[spot.temp] to c.s1), 5f, { num(it, 0) }, Modifier.fillMaxWidth().height(if (wide) 170.dp else 112.dp), full = true)
+            LastDay(r, listOf(r[spot.dew] to c.s3, r[spot.temp] to c.s1), 5f, Modifier.fillMaxWidth().height(if (wide) 170.dp else 112.dp))
         }
 
         if (remember(Live.asked) { Live.ready(h.db.sql) }) TodayCard(h.db.sql, r)
@@ -117,20 +117,31 @@ private fun Stat(label: String, value: String, note: String? = null) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(label, fontSize = 12.sp, color = look().soft); Text(value, fontSize = 18.sp, color = look().ink, fontWeight = FontWeight.Medium); note?.let { Text(it, fontSize = 11.sp, color = look().soft) } }
 }
 
-/**
- * Lines on one scale at least [least] tall, with the hours under them. [full] draws a round-number scale with a line every 6 hours;
- * otherwise the highest and lowest values are written beside where they are, with a line at noon and midnight.
- */
+/** Lines over the past 24 hours, on the same scale and with the same times as on the Graphs page. */
 @Composable
-private fun Spark(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Float, say: (Float) -> String, modifier: Modifier, full: Boolean = false) {
-    val c = look(); val measurer = rememberTextMeasurer(); val style = TextStyle(fontSize = if (full) 11.sp else 9.sp, color = c.soft)
+private fun LastDay(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Float, modifier: Modifier) {
+    val c = look(); val measurer = rememberTextMeasurer(); val style = TextStyle(fontSize = 11.sp, color = c.soft)
+    val scale = remember(r, least) { scaleOf(lines.map { it.first }, least) }; val hours = remember(r) { axis(r.from, r.to) }
+    if (scale == null) { Text("No readings in 24 hours", modifier, color = c.soft, fontSize = 11.sp); return }
+    Canvas(modifier) {
+        val left = Beside.toPx(); val top = Above.toPx(); val h = size.height - top - Under.toPx()
+        val x = { t: Long -> left + (size.width - left) * (t - r.from) / (r.to - r.from) }; val y = { v: Float -> top + h * (1 - scale.up(v)) }
+        levels(measurer, style, c.grid, scale.marks, left, y, say = scale::say); times(measurer, style, c.grid, hours, left, top, top + h, x)
+        lines.forEach { (a, col) -> drawPath(linePath(r.t, a, x, y), col, style = Stroke(1.5.dp.toPx())) }
+    }
+}
+
+/** A tile's lines, at least [least] tall: the highest and lowest values are written beside where they are, with a line at noon and midnight. */
+@Composable
+private fun Spark(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Float, say: (Float) -> String, modifier: Modifier) {
+    val c = look(); val measurer = rememberTextMeasurer(); val style = TextStyle(fontSize = 9.sp, color = c.soft)
     Canvas(modifier) {
         var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
         for ((a, _) in lines) for (v in a) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
         if (lo > hi) { drawText(measurer.measure("No readings in 24 hours", style, maxLines = 2, constraints = Constraints(maxWidth = size.width.toInt()))); return@Canvas }
         val top = hi; val bottom = lo
         if (hi - lo < least) { if (lo == 0f) hi = least else { val m = (hi + lo) / 2; lo = m - least / 2; hi = m + least / 2 } }
-        val marks = if (full) fitted(lo, hi).also { lo = it.lo; hi = it.hi }.marks else listOf(top, bottom).distinctBy(say)
+        val marks = listOf(top, bottom).distinctBy(say)
         val texts = marks.map { it to measurer.measure(say(it), style) }
         val gap = 4.dp.toPx(); val left = texts.maxOf { it.second.size.width } + gap; val line = texts[0].second.size.height.toFloat()
         val y0 = line / 2; val h = size.height - line * 1.5f - 1.dp.toPx(); val thin = 1.dp.toPx()
@@ -141,10 +152,10 @@ private fun Spark(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Floa
             val at = maxOf(y(v) - line / 2, above + line * 0.85f)              // two values close together stay readable
             drawText(m, topLeft = Offset(left - gap - m.size.width, at)); above = at
         }
-        var free = 0f; val step = if (full) 6L else 12L
+        var free = 0f
         var z = Instant.ofEpochSecond(r.from).atZone(zone).toLocalDate().atStartOfDay()
         while (true) {
-            val t = z.atZone(zone).toEpochSecond(); z = z.plusHours(step)
+            val t = z.atZone(zone).toEpochSecond(); z = z.plusHours(12)
             if (t > r.to) break
             if (t < r.from) continue
             drawLine(c.grid, Offset(x(t), y0), Offset(x(t), y0 + h), thin)

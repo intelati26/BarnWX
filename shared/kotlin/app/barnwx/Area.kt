@@ -290,7 +290,7 @@ object Area {
                         if (withContext(Dispatchers.IO) { Settings.get(db, CELL) == null && !Live.ready(db) }) said = "This needs your Ambient keys once, to find the square your station is in."
                         else { tried = now; said = "Fetching"; val n = update(db, now); said = if (n == 0) "Checked at ${clockTime(now)}: nothing new yet" else "$n hours added at ${clockTime(now)}" }
                     } catch (e: Stop) { said = e.message!!; return@repeatOnLifecycle
-                    } catch (e: IOException) { said = "Stopped: ${e.message}. It tries again in an hour."
+                    } catch (e: IOException) { said = "Stopped: ${e.why}. It tries again in an hour."
                     } catch (e: Spent) { said = "NOAA's files cannot be read now. It tries again in an hour." }
                     delay(HOUR * 1000 + Random.nextLong(300_000))
                 }
@@ -392,16 +392,16 @@ private fun ByHour(gaps: List<AreaHour>) {
 @Composable
 private fun Scatter(gaps: List<AreaHour>) {
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft); val f = remember(gaps) { fit(gaps) }
-    val across = remember(gaps) { ticks(gaps.minOf { it.area }, gaps.maxOf { it.area }) }; val up = remember(gaps) { ticks(minOf(0f, gaps.minOf { it.gap }), maxOf(0f, gaps.maxOf { it.gap })) }
-    val a = gaps.minOf { it.area } - 1; val b = gaps.maxOf { it.area } + 1; val lo = up.first(); val hi = up.last()
+    val across = remember(gaps) { fitted(gaps.minOf { it.area }, gaps.maxOf { it.area }).marks }; val up = remember(gaps) { fitted(minOf(0f, gaps.minOf { it.gap }), maxOf(0f, gaps.maxOf { it.gap })) }
+    val a = gaps.minOf { it.area } - 1; val b = gaps.maxOf { it.area } + 1; val lo = up.lo; val hi = up.hi
     Text("Every hour's difference, by how warm the area was, \u00B0F", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
     Marks { Tag(c.s2, "Best line"); Tag(c.mute, "19 in 20 hours", "${off(f.lo, 1)} to ${off(f.hi, 1)}\u00B0") }
     Canvas(Modifier.fillMaxWidth().padding(top = 4.dp).height(210.dp)) {
-        val left = 30.dp.toPx(); val foot = 16.dp.toPx(); val top = 6.dp.toPx(); val w = size.width - left - 8.dp.toPx(); val h = size.height - top - foot
+        val left = 34.dp.toPx(); val foot = 16.dp.toPx(); val top = 6.dp.toPx(); val w = size.width - left - 8.dp.toPx(); val h = size.height - top - foot
         fun x(v: Float) = left + w * (v - a) / (b - a)
         fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
         drawRect(c.mute.copy(alpha = 0.3f), Offset(left, y(f.hi.coerceAtMost(hi))), androidx.compose.ui.geometry.Size(w, y(f.lo.coerceAtLeast(lo)) - y(f.hi.coerceAtMost(hi))))
-        for (v in up) { drawLine(c.grid, Offset(left, y(v)), Offset(left + w, y(v)), 1.dp.toPx()); val t = m.measure(off(v, 0) + "\u00B0", style); drawText(t, topLeft = Offset(left - 4.dp.toPx() - t.size.width, y(v) - t.size.height / 2)) }
+        levels(m, style, c.grid, up.marks, left, ::y, left + w) { off(it, 0) + "\u00B0" }
         for (v in across) if (v in a..b) { val t = m.measure(num(v, 0) + "\u00B0", style); drawText(t, topLeft = Offset((x(v) - t.size.width / 2).coerceAtMost(size.width - t.size.width), top + h + 2.dp.toPx())) }
         drawPoints(gaps.map { Offset(x(it.area), y(it.gap)) }, androidx.compose.ui.graphics.PointMode.Points, c.s1.copy(alpha = 0.18f), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
         drawLine(c.soft, Offset(left, y(0f)), Offset(left + w, y(0f)), 1.5.dp.toPx())

@@ -36,7 +36,7 @@ fun ZoomBar(h: Home, z: Zoom, picked: Long?, ready: Boolean, set: (Zoom) -> Unit
     Column {
         Scroller { Zoom.lengths.forEach { n -> Choice(Zoom.name(n), n == z.long) { set(z.length(n, picked, last)) } } }
         Scroller {
-            Choice("\u2039", true) { set(z.earlier(last)) }
+            if (h.days.isEmpty() || from.toEpochSecond() > h.days.last().start) Choice("\u2039", true) { set(z.earlier(last)) }
             Choice("${name(from)}, ${clockTime(from.toEpochSecond())} to " + (if (to.toLocalDate() == from.toLocalDate()) "" else "${name(to)}, ") + clockTime(to.toEpochSecond()) + " \u25BE", true) { asking = true }
             if (z.start != null) { Choice("\u203A", true) { set(z.later(last)) }; Choice("Latest", false) { set(Zoom(z.long)) } }
         }
