@@ -47,7 +47,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
-/** The Drought Monitor's maps and discussions, fetched a week at a time when looked at and kept for good, as a week that is over does not change: up to 27 KB a map. Nothing about the station is sent. */
+/** The Drought Monitor's maps and discussions, fetched a week at a time when looked at and kept for good, as a week that is over does not change: up to 41 KB a map. Nothing about the station is sent. */
 private object Maps {
     private val name = DateTimeFormatter.BASIC_ISO_DATE
     private const val HOST = "https://droughtmonitor.unl.edu"

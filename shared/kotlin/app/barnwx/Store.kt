@@ -7,6 +7,7 @@ import java.util.zip.GZIPInputStream
 import org.tukaani.xz.LZMA2Options
 import org.tukaani.xz.XZInputStream
 import org.tukaani.xz.XZOutputStream
+import kotlin.math.abs
 
 /**
  * The readings are the user's own: the packaged database only seeds them. An app update adds whatever is new in its seed and
@@ -125,33 +126,54 @@ object Store {
         }
     }
 
-    /** Writes every reading to [out]; returns how many. */
+    /** Writes every reading to [out], which is left open; returns how many. The file is only finished when all of it is there: one that stops halfway is seen to be cut short. */
     fun export(db: Sql, out: OutputStream): Int {
         val have = columns(db); val fields = Field.entries.filter { it.col in have }
         var n = 0
         // level 6 with a 4 MB dictionary: nearly all of the size gain, at half the memory on the phone
-        XZOutputStream(out, LZMA2Options(6).apply { dictSize = 1 shl 22 }).bufferedWriter().use { w ->
-            Settings.forBackup(db).forEach { (k, v) -> w.write("#set $k=${v.replace("\n", " ")}\n") }
-            // one line per hour: time, temperature and, where there is one, dew point; versions that do not know these lines or the last number skip them
-            db.query("SELECT t, temp, dew FROM urma WHERE temp IS NOT NULL ORDER BY t") { c -> while (c.next()) w.write("#urma ${c.getLong(0)} ${c.getInt(1)}${if (c.isNull(2)) "" else " ${c.getInt(2)}"}\n") }
-            w.write("t," + fields.joinToString(",") { it.col } + "\n")
-            db.query("SELECT t,${fields.joinToString(",") { it.col }} FROM obs ORDER BY t") { c ->
-                val line = StringBuilder()
-                while (c.next()) {
-                    line.setLength(0); line.append(c.getLong(0))
-                    fields.forEachIndexed { k, f ->
-                        line.append(',')
-                        if (!c.isNull(k + 1)) {
-                            val v = c.getLong(k + 1); val s = f.scale.toLong()
-                            if (s == 1L) line.append(v) else line.append(java.math.BigDecimal.valueOf(v, s.toString().length - 1).toPlainString())
-                        }
+        val xz = XZOutputStream(out, LZMA2Options(6).apply { dictSize = 1 shl 22 }); val w = xz.bufferedWriter()
+        w.write("#rows ${db.query("SELECT COUNT(*) FROM obs") { it.next(); it.getInt(0) }}\n")          // versions that do not know this line skip it
+        Settings.forBackup(db).forEach { (k, v) -> w.write("#set $k=${v.replace("\n", " ")}\n") }
+        // one line per hour: time, temperature and, where there is one, dew point; versions that do not know these lines or the last number skip them
+        db.query("SELECT t, temp, dew FROM urma WHERE temp IS NOT NULL ORDER BY t") { c -> while (c.next()) w.write("#urma ${c.getLong(0)} ${c.getInt(1)}${if (c.isNull(2)) "" else " ${c.getInt(2)}"}\n") }
+        w.write("t," + fields.joinToString(",") { it.col } + "\n")
+        db.query("SELECT t,${fields.joinToString(",") { it.col }} FROM obs ORDER BY t") { c ->
+            val line = StringBuilder()
+            while (c.next()) {
+                line.setLength(0); line.append(c.getLong(0))
+                fields.forEachIndexed { k, f ->
+                    line.append(',')
+                    if (!c.isNull(k + 1)) {
+                        val v = c.getLong(k + 1); val s = f.scale.toLong()
+                        if (s == 1L) line.append(v) else line.append(java.math.BigDecimal.valueOf(v, s.toString().length - 1).toPlainString())
                     }
-                    w.write(line.append('\n').toString()); n++
                 }
+                w.write(line.append('\n').toString()); n++
             }
         }
+        w.flush(); xz.finish(); out.flush()
         return n
     }
+
+    /** The text of a backup, or an error when the file is something else: that is seen at its first two letters, as a large one may have no lines at all. */
+    private fun unpacked(input: InputStream): InputStream {
+        fun two(s: InputStream): Int { s.mark(2); val a = s.read(); val b = s.read(); s.reset(); return if (a < 0) -1 else (a shl 8) or (b and 255) }
+        val buffered = BufferedInputStream(input)
+        val plain = BufferedInputStream(when (two(buffered)) {
+            -1 -> throw IOException("the file is empty")
+            0xfd37 -> XZInputStream(buffered)
+            0x1f8b -> GZIPInputStream(buffered)        // earlier backups
+            else -> buffered                           // unpacked by hand
+        })
+        val a = try { two(plain) } catch (e: EOFException) { throw IOException("the file is cut short, before its first reading") }
+        if (a != 0x742c && a shr 8 != '#'.code) throw IOException("this is not a BarnWX backup")          // "t,"
+        return plain
+    }
+
+    /** Reads a backup just made from beginning to end, checksum included; returns its readings. An error when it is not whole. */
+    fun check(input: InputStream): Int = unpacked(input).bufferedReader().use { r -> var rows = -1; var n = -1
+        while (true) { val l = r.readLine() ?: break; if (l.startsWith("#rows ")) rows = l.substring(6).toIntOrNull() ?: -1 else if (!l.startsWith("#")) n++ }
+        if (n < maxOf(rows, 0)) throw EOFException(); n }
 
     /** What an import did: how many readings were new and, when the file was cut short, the time of the last one that could be read. */
     class Imported(val new: Int, val cut: Long?)
@@ -161,27 +183,19 @@ object Store {
      * such as by an unfinished copy, adds what comes before the break: the readings are in order of time, and the rest can come from a whole file later.
      */
     fun import(db: Sql, input: InputStream): Imported {
-        val buffered = BufferedInputStream(input)
-        buffered.mark(2)
-        val a = buffered.read(); val b = buffered.read()
-        buffered.reset()
-        val plain: InputStream = when {
-            a == 0xfd && b == 0x37 -> XZInputStream(buffered)
-            a == 0x1f && b == 0x8b -> GZIPInputStream(buffered)        // earlier backups
-            else -> buffered                                           // unpacked by hand
-        }
-        return plain.bufferedReader().use { r ->
+        return unpacked(input).bufferedReader().use { r ->
             val settings = ArrayList<Pair<String, String>>()
-            val area = ArrayList<Triple<Long, Int, Int?>>(); var cut = false; var last = 0L
+            val area = ArrayList<Triple<Long, Int, Int?>>(); var cut = false; var last = 0L; var rows = 0; var seen = 0; var number = 1
             fun next(): String? = try { r.readLine() } catch (e: EOFException) { cut = true; null }          // from the unpacker: the end of the file is missing
             var first = next()
             while (first != null && first.startsWith("#")) {
                 if (first.startsWith("#set ") && '=' in first) first.substring(5).let { settings.add(it.substringBefore('=') to it.substringAfter('=')) }
+                if (first.startsWith("#rows ")) rows = first.substring(6).toIntOrNull() ?: 0
                 if (first.startsWith("#urma ")) first.split(' ').let { p -> val t = p.getOrNull(1)?.toLongOrNull(); val v = p.getOrNull(2)?.toIntOrNull(); if (t != null && v != null) area.add(Triple(t, v, p.getOrNull(3)?.toIntOrNull())) }
-                first = next()
+                first = next(); number++
             }
-            val head = first?.split(',') ?: throw IOException(if (cut) "the file is cut short, before its first reading" else "The file is empty")
-            if (head.firstOrNull() != "t" || head.none { it == Field.TEMP.col }) throw IOException("This is not a BarnWX backup")
+            val head = first?.split(',') ?: throw IOException(if (cut) "the file is cut short, before its first reading" else "the file is empty")
+            if (head.firstOrNull() != "t" || head.none { it == Field.TEMP.col }) throw IOException("this is not a BarnWX backup")
             val cols = head.mapIndexedNotNull { i, name -> Field.entries.firstOrNull { it.col == name }?.let { i to it } }
             val sql = "INSERT OR IGNORE INTO obs (t,${cols.joinToString(",") { it.second.col }}) VALUES (?${",?".repeat(cols.size)})"
             Unused.report(db, head.drop(1).filter { n -> Field.entries.none { it.col == n } }.map { Issue(it.take(60), "", "this version of BarnWX does not know that column of the backup", System.currentTimeMillis() / 1000) })
@@ -190,21 +204,19 @@ object Store {
                 area.forEach { (t, v, dew) -> db.put("urma", "IGNORE", "t" to t, "temp" to v); if (dew != null) db.exec("UPDATE urma SET dew = ? WHERE t = ? AND dew IS NULL", dew, t) }
                 addColumns(db, cols.map { it.second })
                 db.insert(sql).use { st ->
-                    var number = settings.size + 1
                     while (true) {
                         val line = next() ?: break
                         number++
                         if (line.isEmpty()) continue
-                        val p = line.split(',')
-                        val t = p[0].toLongOrNull()?.takeIf { it in 946_684_800L..4_102_444_800L }
-                        if (p.size != head.size || t == null) throw IOException("Line $number is damaged; nothing was imported")
-                        st.clear(); st.bind(1, t)
-                        cols.forEachIndexed { k, (i, f) ->
-                            if (p[i].isNotEmpty()) st.bind(k + 2, Math.round((p[i].toDoubleOrNull() ?: throw IOException("Line $number is damaged; nothing was imported")) * f.scale))
-                        }
+                        val p = line.split(','); val t = p[0].toLongOrNull()?.takeIf { it in 946_684_800L..4_102_444_800L }
+                        val v = if (p.size != head.size || t == null) null else cols.map { (i, _) -> if (p[i].isEmpty()) Double.NaN else p[i].toDoubleOrNull()?.takeIf { abs(it) < 1e7 } }
+                        if (v == null || null in v) { if (next() == null) { cut = true; break }; throw IOException("line $number is damaged; nothing was imported") }          // a last line can be half of one
+                        st.clear(); st.bind(1, t!!); seen++
+                        cols.forEachIndexed { k, (_, f) -> if (!v[k]!!.isNaN()) st.bind(k + 2, Math.round(v[k]!! * f.scale)) }
                         if (st.run()) touched(t); last = t
                     }
                 }
+                if (seen < rows) cut = true
                 if (cut && last == 0L) throw IOException("the file is cut short, before its first reading")
             }
             Imported(new, last.takeIf { cut })

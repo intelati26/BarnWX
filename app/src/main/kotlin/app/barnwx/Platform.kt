@@ -34,10 +34,11 @@ val barRoom = 0.dp
 fun Back(go: () -> Unit) = BackHandler(onBack = go)
 
 @Composable
-fun rememberFiles(onSave: (() -> OutputStream) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
+fun rememberFiles(onSave: (() -> OutputStream, () -> InputStream) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
     val context = LocalContext.current.applicationContext
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-xz")) { uri ->
-        if (uri != null) onSave { context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("the phone could not write that file") }
+        if (uri != null) onSave({ context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("the phone could not write that file") },
+            { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the phone could not open that file") })
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onOpen { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the phone could not open that file") }
@@ -50,7 +51,8 @@ private fun share(context: Context, name: String, write: (OutputStream) -> Int):
     // another app may still be reading the one shared before: it is left for a day, and one of the same name is replaced whole
     dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() }
     val f = File(dir, name); val part = File(dir, "$name.part")
-    val n = write(part.outputStream()); if (!part.renameTo(f)) throw java.io.IOException("the backup could not be stored")
+    val n = try { part.outputStream().use(write).also { Store.check(part.inputStream()) } } catch (e: Exception) { part.delete(); throw e }
+    if (!part.renameTo(f)) throw java.io.IOException("the backup could not be stored")
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
     val send = Intent(Intent.ACTION_SEND).setType("application/x-xz").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, "Share backup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -35,4 +35,14 @@ class StoreTest {
         assertNotNull(got.cut); assertTrue(got.new in 1 until rows(db.sql).first.toInt()); assertEquals(rows(db.sql).first.toInt() - got.new, Store.import(d, ByteArrayInputStream(backup)).new); assertEquals(rows(db.sql), rows(d)) }
     @Test fun aBadFileAddsNothingAndSaysWhy() { val d = Store.open(place("bad.db")); val bad = backup.copyOf().also { it[it.size / 2] = (it[it.size / 2] + 1).toByte() }
         for (b in listOf(bad, ByteArray(0), backup.copyOf(30), "hello\n1,2".toByteArray())) { val e = assertFailsWith<IOException> { Store.import(d, ByteArrayInputStream(b)) }; assertTrue(e.why.length > 10); assertEquals(0, rows(d).first) } }
+    private fun text() = org.tukaani.xz.XZInputStream(ByteArrayInputStream(backup)).use { it.readBytes().decodeToString() }
+    @Test fun aSavedBackupIsCheckedToItsEnd() { val n = rows(db.sql).first.toInt(); assertEquals(n, Store.check(ByteArrayInputStream(backup)))
+        for (b in listOf(backup.copyOf(backup.size - 1), backup.copyOf(backup.size / 2), text().lines().dropLast(5).joinToString("\n").toByteArray())) assertFailsWith<IOException> { Store.check(ByteArrayInputStream(b)) } }
+    @Test fun anExportThatFailsIsNotTakenForWhole() { var left = 40_000; val o = ByteArrayOutputStream(); val full = object : java.io.OutputStream() { override fun write(b: Int) { if (left-- <= 0) throw IOException("no space left"); o.write(b) } }
+        assertFailsWith<IOException> { full.use { Store.export(db.sql, it) } }; assertFailsWith<IOException> { Store.check(ByteArrayInputStream(o.toByteArray())) } }
+    @Test fun linesLeftOutOrHalfThereAreNoticed() { val t = text(); val all = rows(db.sql).first.toInt()
+        for ((k, b) in listOf(t.lines().dropLast(6).joinToString("\n") + "\n", t.dropLast(12), t.take(t.length / 2)).withIndex()) { val d = Store.open(place("part$k.db")); val got = Store.import(d, ByteArrayInputStream(b.toByteArray())); assertNotNull(got.cut); assertTrue(got.new in 1 until all) } }
+    @Test fun nonsenseInAFileAddsNothing() { val t = text().lines(); val i = t.indexOfFirst { it.startsWith("t,") } + 100; val d = Store.open(place("nonsense.db")); val c = t[i].split(',')
+        for (x in listOf("NaN", "1e300", "Infinity", "abc")) { val b = (t.take(i) + (listOf(c[0], x) + c.drop(2)).joinToString(",") + t.drop(i + 1)).joinToString("\n").toByteArray(); assertFailsWith<IOException> { Store.import(d, ByteArrayInputStream(b)) }; assertEquals(0, rows(d).first) }
+        for (b in listOf(byteArrayOf(0x50, 0x4b, 3, 4), ByteArray(5_000_000) { 1 })) assertEquals("this is not a BarnWX backup", assertFailsWith<IOException> { Store.import(d, ByteArrayInputStream(b)) }.message) }
 }

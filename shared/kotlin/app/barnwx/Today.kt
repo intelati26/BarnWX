@@ -151,14 +151,18 @@ object Today {
         } catch (e: java.net.UnknownHostException) { throw IOException("no connection") } catch (e: java.net.SocketTimeoutException) { throw IOException("the weather service took too long") }
     }
 
-    /** Cuts the square out of an MRMS file (GRIB2 holding a 16-bit gray PNG) as it streams in: a row at a time, stopping after the last one needed. */
+    private const val MOST = 100f                    // inches, in an hour or a day: more than has ever fallen
+    private fun broken() = IOException("the file arrived damaged")
+
+    /** Cuts the square out of an MRMS file (GRIB2 holding a gray PNG, of 16 bits, or 8 when no rain in the country is heavy) as it streams in: a row at a time, stopping after the last one needed. */
     fun rain(gz: InputStream, lat: Double, lon: Double): RainSquare? {
         val s = DataInputStream(BufferedInputStream(GZIPInputStream(gz, 1 shl 16), 1 shl 16))
         val head = ByteArray(16); s.readFully(head); if (String(head, 0, 4, Charsets.US_ASCII) != "GRIB") throw IOException("this is not a radar file")
-        var t = 0L; var nx = 0; var ny = 0; var top = 0.0; var west = 0.0; var ref = 0f; var bin = 0; var dec = 0
+        var t = 0L; var nx = 0; var ny = 0; var top = 0.0; var west = 0.0; var ref = 0f; var bin = 0; var dec = 0; var bits = 0
         while (true) {
             val n = s.readInt(); val id = s.readUnsignedByte()
             if (id == 7) break
+            if (n !in 5..100_000) throw broken()
             val b = ByteArray(n - 5); s.readFully(b); val d = DataInputStream(ByteArrayInputStream(b))
             fun skip(k: Int) { d.skipBytes(k) }
             fun signed(v: Int, bits: Int) = if (v ushr (bits - 1) == 1) -(v and ((1 shl (bits - 1)) - 1)) else v
@@ -166,44 +170,53 @@ object Today {
                 1 -> { skip(7); t = LocalDateTime.of(d.readUnsignedShort(), d.readUnsignedByte(), d.readUnsignedByte(), d.readUnsignedByte(), d.readUnsignedByte(), d.readUnsignedByte()).toEpochSecond(ZoneOffset.UTC) }
                 3 -> { skip(25); nx = d.readInt(); ny = d.readInt(); skip(8); top = d.readInt() / 1e6; west = d.readInt() / 1e6 - 360; skip(9); val dx = d.readInt(); val dy = d.readInt()
                     if (dx != 10000 || dy != 10000 || d.readUnsignedByte() != 0) throw IOException("the radar file has a new layout") }
-                5 -> { skip(4); if (d.readUnsignedShort() != 41) throw IOException("the radar file has a new layout"); ref = d.readFloat(); bin = signed(d.readUnsignedShort(), 16); dec = signed(d.readUnsignedShort(), 16); if (d.readUnsignedByte() != 16) throw IOException("the radar file has a new layout") }
+                5 -> { skip(4); if (d.readUnsignedShort() != 41) throw IOException("the radar file has a new layout"); ref = d.readFloat(); bin = signed(d.readUnsignedShort(), 16); dec = signed(d.readUnsignedShort(), 16); bits = d.readUnsignedByte(); if (bits !in intArrayOf(1, 2, 4, 8, 16)) throw IOException("the radar file has a new layout") }
             }
         }
+        if (nx !in 1..20_000 || ny !in 1..20_000 || bits == 0) throw broken()
         val row = ((top - lat) / 0.01).roundToInt(); val col = ((lon - west) / 0.01).roundToInt()
         val mx = 0.6917f * cos(Math.toRadians(lat)).toFloat(); val hy = (HALF / RainSquare.MILES_Y).roundToInt(); val hx = (HALF / mx).roundToInt()
         if (row !in 0 until ny || col !in 0 until nx) return null
         val rows = 2 * hy + 1; val cols = 2 * hx + 1; val out = FloatArray(rows * cols) { -1f }
         val scale = 2.0.pow(bin) / 10.0.pow(dec); val base = ref / 10.0.pow(dec)
         s.skipBytes(8)                                                     // the PNG signature; its header is checked, the rest is one compressed stream over several pieces
-        val hn = s.readInt(); s.readInt(); val h = ByteArray(hn); s.readFully(h); s.readInt()
-        if (h[8].toInt() != 16 || h[9].toInt() != 0 || h[12].toInt() != 0) throw IOException("the radar file has a new layout")
-        val z = DataInputStream(InflaterInputStream(Pieces(s), java.util.zip.Inflater(), 1 shl 15)); val w = nx * 2
+        if (s.readInt() != 13) throw broken(); s.readInt(); val h = ByteArray(13); s.readFully(h); s.readInt()
+        java.nio.ByteBuffer.wrap(h).let { if (it.getInt(0) != nx || it.getInt(4) != ny) throw broken() }
+        if (h[8].toInt() != bits || h[9].toInt() != 0 || h[12].toInt() != 0) throw IOException("the radar file has a new layout")
+        val data = Pieces(s); val z = DataInputStream(InflaterInputStream(data, java.util.zip.Inflater(), 1 shl 15)); val w = (nx * bits + 7) / 8; val px = maxOf(1, bits / 8)          // bytes in a row, and between a value and the one before it
         var cur = ByteArray(w); var up = ByteArray(w)
         for (y in 0..min(ny - 1, row + hy)) {
             val f = z.readUnsignedByte(); z.readFully(cur)
             when (f) {
-                1 -> for (i in 2 until w) cur[i] = (cur[i] + cur[i - 2]).toByte()
+                0 -> {}
+                1 -> for (i in px until w) cur[i] = (cur[i] + cur[i - px]).toByte()
                 2 -> for (i in 0 until w) cur[i] = (cur[i] + up[i]).toByte()
-                3 -> for (i in 0 until w) cur[i] = (cur[i] + (((if (i > 1) cur[i - 2].toInt() and 255 else 0) + (up[i].toInt() and 255)) shr 1)).toByte()
-                4 -> for (i in 0 until w) { val a = if (i > 1) cur[i - 2].toInt() and 255 else 0; val b = up[i].toInt() and 255; val c = if (i > 1) up[i - 2].toInt() and 255 else 0
+                3 -> for (i in 0 until w) cur[i] = (cur[i] + (((if (i >= px) cur[i - px].toInt() and 255 else 0) + (up[i].toInt() and 255)) shr 1)).toByte()
+                4 -> for (i in 0 until w) { val a = if (i >= px) cur[i - px].toInt() and 255 else 0; val b = up[i].toInt() and 255; val c = if (i >= px) up[i - px].toInt() and 255 else 0
                     val p = a + b - c; val pa = abs(p - a); val pb = abs(p - b); val pc = abs(p - c); cur[i] = (cur[i] + if (pa <= pb && pa <= pc) a else if (pb <= pc) b else c).toByte() }
+                else -> throw broken()
             }
             val r = y - (row - hy)
-            if (r >= 0) for (c in 0 until cols) { val x = col - hx + c; if (x in 0 until nx) { val v = ((cur[2 * x].toInt() and 255) shl 8) or (cur[2 * x + 1].toInt() and 255); out[r * cols + c] = ((base + v * scale) / 25.4).toFloat() } }
+            if (r >= 0) for (c in 0 until cols) { val x = col - hx + c; if (x in 0 until nx) { val v = if (bits == 16) ((cur[2 * x].toInt() and 255) shl 8) or (cur[2 * x + 1].toInt() and 255) else { val at = x * bits; ((cur[at / 8].toInt() and 255) shr (8 - bits - at % 8)) and ((1 shl bits) - 1) }; out[r * cols + c] = ((base + v * scale) / 25.4).toFloat() } }
             val k = up; up = cur; cur = k
         }
+        data.finish()
+        if (out.any { it > MOST }) throw broken()
         return RainSquare(t, rows, cols, out, mx)
     }
 
-    /** The data pieces (IDAT) of a PNG as one stream. */
+    /** The data pieces (IDAT) of a PNG as one stream. Each ends with a checksum, so a damaged one is not taken for rain. */
     private class Pieces(private val s: DataInputStream) : InputStream() {
-        private var left = 0; private var first = true
+        private var left = 0; private var end = false; private val sum = java.util.zip.CRC32(); private var open = false
+        private fun close1() { if (open && s.readInt() != sum.value.toInt()) throw broken(); open = false }
         private fun more(): Boolean {
-            while (left == 0) { if (!first) s.readInt(); first = false; left = s.readInt(); val kind = s.readInt(); if (kind == 0x49454E44) return false; if (kind != 0x49444154) { s.skipBytes(left); left = 0 } }
-            return true
+            while (left == 0 && !end) { close1(); left = s.readInt(); val kind = s.readInt(); if (left < 0) throw broken(); if (kind == 0x49454E44) { end = true; left = 0 } else if (kind == 0x49444154) { sum.reset(); for (k in 3 downTo 0) sum.update(kind shr (8 * k)); open = true } else { val n = left + 4; if (s.skipBytes(n) != n) throw java.io.EOFException(); left = 0 } }
+            return !end
         }
-        override fun read(): Int = if (!more()) -1 else { left--; s.read() }
-        override fun read(b: ByteArray, off: Int, len: Int): Int { if (len == 0) return 0; if (!more()) return -1; val n = s.read(b, off, min(len, left)); if (n > 0) left -= n; return n }
+        override fun read(): Int { val b = ByteArray(1); return if (read(b, 0, 1) < 1) -1 else b[0].toInt() and 255 }
+        override fun read(b: ByteArray, off: Int, len: Int): Int { if (len == 0) return 0; if (!more()) return -1; val n = s.read(b, off, min(len, left)); if (n < 0) throw java.io.EOFException(); sum.update(b, off, n); left -= n; return n }
+        /** To the end of the piece being read, for its checksum. */
+        fun finish() { val b = ByteArray(4096); while (left > 0) read(b, 0, b.size); close1() }
     }
 
     /** The HeatRisk level, 0 to 4, at a point of the national map (a tiled GeoTIFF in latitude and longitude); null outside it. Only the tile that holds the point is unpacked. */
@@ -216,8 +229,9 @@ object Today {
         if (whole(259) != 5 || whole(258) != 8 || (317 in tags && whole(317) != 1) || abs(real(33922, 3)) > 180) throw IOException("the HeatRisk map has a new layout")
         val x = floor((lon - real(33922, 3)) / real(33550, 0)).toInt(); val y = floor((real(33922, 4) - lat) / real(33550, 1)).toInt()
         val wide = whole(256); if (x !in 0 until wide || y !in 0 until whole(257)) return null
-        val tw = whole(322); val th = whole(323); val k = y / th * ((wide + tw - 1) / tw) + x / tw
+        val tw = whole(322); val th = whole(323); if (tw !in 1..4096 || th !in 1..4096) throw broken(); val k = y / th * ((wide + tw - 1) / tw) + x / tw
         val tile = lzw(b, whole(324, k), whole(325, k), tw * th)
+        if (tile.any { it.toInt() !in 0..5 }) throw broken()
         return (tile[y % th * tw + x % tw].toInt() and 255).takeIf { it in 0..4 }
     }
 
@@ -234,6 +248,7 @@ object Today {
             else if (code < next) for (i in 0 until len[code]) { if (o < size) out[o++] = out[start[code] + i] }
             else for (i in 0..prevLen) if (o < size) out[o++] = out[if (i < prevLen) prevAt + i else prevAt]
             if (prevAt >= 0 && next < 4096) { start[next] = prevAt; len[next] = prevLen + 1; next++ }          // the entry before it plus the first byte of this one, which follows it in [out]
+            if (code > next) throw broken()
             prevAt = at; prevLen = o - at; bits = if (next >= 2047) 12 else if (next >= 1023) 11 else if (next >= 511) 10 else 9
         }
         return out

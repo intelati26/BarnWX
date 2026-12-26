@@ -81,9 +81,11 @@ typealias Shapes = List<List<List<Ring>>>
  */
 object Usdm {
     const val SNAP = 0.01
-    /** wxqt also thins by 0.02 degree. Measured on five weeks of 2000 to 2026: without that a week takes 8 to 27 KB instead of 5 to 15, is nearer the shapefile, and leaves fewer holes between neighboring classes. */
+    /** wxqt also thins by 0.02 degree. Measured on five weeks of 2000 to 2026: without that a week takes 8 to 41 KB instead of 5 to 15, is nearer the shapefile, and leaves fewer holes between neighboring classes. */
     const val THIN = 0f
     private fun odd() = IOException("the Drought Monitor's map is not as expected")
+    /** A map to keep: some class somewhere (there has been no week without), and every point where the United States and its islands are. */
+    private fun sound(s: Shapes): Shapes { if (s.all { it.isEmpty() } || s.any { c -> c.any { p -> p.any { r -> r.p.indices.any { r.p[it] !in (if (it and 1 == 0) -180f..180f else -20f..75f) } } } }) throw odd(); return s }
     private fun entries(zip: InputStream, vararg ends: String): List<ByteArray> { val out = arrayOfNulls<ByteArray>(ends.size)
         ZipInputStream(zip).use { z -> while (out.any { it == null }) { val e = z.nextEntry ?: break; val k = ends.indexOfFirst { e.name.endsWith(it) }; if (k >= 0) out[k] = z.readBytes() } }
         return out.map { it ?: throw odd() } }
@@ -98,8 +100,7 @@ object Usdm {
                 while (c in 0 until q) { val e = t.indexOf("</coordinates>", c); if (e < 0) throw odd(); val r = points(t, c + 13, e)
                     if (r != null) { if (t.lastIndexOf("outerBoundaryIs", c) > t.lastIndexOf("innerBoundaryIs", c)) rings.add(0, r) else rings += r }; c = t.indexOf("<coordinates>", e) }
                 if (rings.isNotEmpty()) out[level] += rings; p = t.indexOf("<Polygon", q) } }
-        if (out.all { it.isEmpty() } && "<Document" !in t) throw odd()
-        return out
+        return sound(out)
     }
     /** "-65.4,18.0,0 -65.5,18.1,0": the height is not used. */
     private fun points(t: String, from: Int, to: Int): Ring? { val p = t.substring(from, to).split(' ', '\n', '\r', '\t').filter { it.isNotEmpty() }; if (p.size < 4) return null
@@ -117,10 +118,10 @@ object Usdm {
                         var turn = 0.0; for (i in a until b - 1) turn += (s.getDouble(points + 16 * i + 16) - s.getDouble(points + 16 * i)) * (s.getDouble(points + 16 * i + 24) + s.getDouble(points + 16 * i + 8))
                         val r = Ring(FloatArray(2 * (b - a)) { s.getDouble(points + 16 * a + 8 * it).toFloat() })
                         if (turn < 0 && out[level].isNotEmpty()) out[level][out[level].size - 1] = out[level].last() + r else out[level] += listOf(r) } }
-                at += 8 + size
+                if (size < 4) throw odd(); at += 8 + size
             }
         } catch (e: IndexOutOfBoundsException) { throw odd() }
-        return out
+        return sound(out)
     }
     /** The class, field DM, of each record of a dBase table. */
     private fun classes(b: ByteArray): List<Int> { fun short(i: Int) = (b[i].toInt() and 255) or ((b[i + 1].toInt() and 255) shl 8)
@@ -148,11 +149,13 @@ object Usdm {
             fun count() = get().also { if (it < 0 || it > b.size) throw odd() }
             fun signed(): Int { val v = get(); return (v ushr 1) xor -(v and 1) }
             val shapes = List(5) { List(count()) { List(count()) { val n = count(); if (n == 0) throw odd(); val p = FloatArray(2 * n); var x = 0; var y = 0; for (i in 0 until n) { x += signed(); y += signed(); p[2 * i] = (x * SNAP).toFloat(); p[2 * i + 1] = (y * SNAP).toFloat() }; Ring(p) } } }
-            return LocalDate.of(d / 10000, d / 100 % 100, d % 100) to shapes
+            if (at != b.size) throw odd()
+            return LocalDate.of(d / 10000, d / 100 % 100, d % 100) to sound(shapes)
         } catch (e: IndexOutOfBoundsException) { throw odd() } catch (e: java.time.DateTimeException) { throw odd() }
     }
     fun pack(b: ByteArray): ByteArray { val o = ByteArrayOutputStream(); DataOutputStream(o).writeInt(b.size); java.util.zip.DeflaterOutputStream(o, java.util.zip.Deflater(9)).use { it.write(b) }; return o.toByteArray() }
-    fun unpack(b: ByteArray): ByteArray { if (b.size < 5) throw odd(); return java.util.zip.InflaterInputStream(ByteArrayInputStream(b, 4, b.size - 4)).use { it.readBytes() } }
+    fun unpack(b: ByteArray): ByteArray { if (b.size < 5) throw odd(); val out = java.util.zip.InflaterInputStream(ByteArrayInputStream(b, 4, b.size - 4)).use { it.readBytes() }
+        if (java.nio.ByteBuffer.wrap(b).getInt(0) != out.size) throw odd(); return out }
 }
 
 /** State and county lines, made by tools/outlines.py. */

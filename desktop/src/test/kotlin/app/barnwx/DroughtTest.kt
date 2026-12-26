@@ -19,6 +19,10 @@ class DroughtTest {
         for (n in 0 until whole.size) try { Usdm.decode(whole.copyOf(n)) } catch (e: IOException) { }
         assertFailsWith<IOException> { Usdm.unpack(Usdm.pack(whole).copyOf(12)) }; assertFailsWith<IOException> { Usdm.kmz(ByteArrayInputStream("not a zip".toByteArray())) }; assertFailsWith<IOException> { Usdm.kmz(ByteArrayInputStream(kmz(map.replace("-50,30,0", "x")))) } }
 
+    @Test fun aDamagedFileIsNeverDrawn() { val b = Usdm.encode(day, Usdm.kmz(ByteArrayInputStream(kmz(map)))); val f = Usdm.pack(b)
+        for (i in f.indices) for (bit in 0..7) { val x = f.copyOf(); x[i] = (x[i].toInt() xor (1 shl bit)).toByte(); try { assertContentEquals(b, Usdm.unpack(x)) } catch (e: IOException) { } }
+        for (bad in listOf(map.replace("-50,30,0", "-50,300,0"), map.replace("-50,30,0", "NaN,30,0"), "<kml><Document></Document></kml>", map.dropLast(120))) assertFailsWith<IOException> { Usdm.kmz(ByteArrayInputStream(kmz(bad))) } }
+
     private val head = "MapDate,FIPS,County,State,None,D0,D1,D2,D3,D4,ValidStart,ValidEnd,StatisticFormatID"
     private fun week(d: String, d0: Int) = "$d,00000,Some County,XX,${100 - d0}.00,$d0.00,0.00,0.00,0.00,0.00,x,x,1"
     @Test fun newerWeeksReplaceAndAdd() { val all = Drought.merge(listOf(head, week("20261208", 0), week("20261201", 80)), listOf(head, week("20261215", 90), week("20261208", 70)))!!

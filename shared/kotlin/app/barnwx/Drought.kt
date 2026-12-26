@@ -116,7 +116,7 @@ object Drought {
         days.forEachIndexed { k, d -> kotlin.coroutines.coroutineContext.ensureActive(); busy = "Fetching radar rain, ${k + 1} of ${days.size}"
             val end = Instant.ofEpochSecond(d.plusDays(1).atStartOfDay(zone).toEpochSecond())
             val got = try { Today.fetch("https://noaa-mrms-pds.s3.amazonaws.com/CONUS/$RAIN/${stamp.format(end)}.grib2.gz").use { Today.rain(it, lat, lon) } } catch (e: IOException) { if ("error 404" in "${e.message}") null else throw e }
-            if (got == null || got.here < 0) none++ else { radar = radar + (d.toEpochDay() to got.here); gauge().appendText("${d.toEpochDay()},${got.here}\n") } }
+            if (got == null || got.here < 0) none++ else { radar = radar + (d.toEpochDay() to got.here); gauge().swap(radar.entries.joinToString("") { "${it.key},${it.value}\n" }.toByteArray()) } }
         if (none > 0) said = "$none of ${days.size} days are not in the radar archive"
     }
 
