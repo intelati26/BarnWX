@@ -59,7 +59,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
         val ago = if (age < 1) "just now" else if (age < 60) "$age min ago" else if (age < 2880) "${age / 60} h ${age % 60} min ago" else "${age / 1440} days ago"
         val normal = Climate.normals?.let { n -> h.days.firstOrNull()?.date?.let { " (average ${num(n.low(it), 0)}\u00B0 to ${num(n.high(it), 0)}\u00B0)" } }
         val today = h.spans.firstOrNull { it.first == "today" }?.second
-        Text((today?.let { "Today ${num(it.lo, 0)}\u00B0 to ${num(it.hi, 0)}\u00B0${normal ?: ""} \u00B7 " } ?: "") + "read $ago" + if (Live.busy) " \u00B7 updating" else if (Live.failed) " \u00B7 update failed, see Settings" else "", color = c.soft, fontSize = 12.sp,
+        Text((today?.let { "Today ${num(it.lo, 0)}\u00B0 to ${num(it.hi, 0)}\u00B0${normal ?: ""} \u00B7 " } ?: "") + "read $ago" + if (Live.busy) " \u00B7 updating" else if (Live.failed) " \u00B7 update failed, see Settings" else if (Live.left > 0) " \u00B7 ${Live.left} older days to fill in" else "", color = c.soft, fontSize = 12.sp,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
         if (warm) Card(Modifier.clickable { open(spot.key) }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

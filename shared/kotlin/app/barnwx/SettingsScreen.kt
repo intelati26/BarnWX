@@ -113,7 +113,7 @@ private fun Keys(db: Db) {
     val ready = remember(Live.asked) { Live.ready(db.sql) }
     Text("Live readings", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     if (ready) {
-        Text(if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" }, color = c.ink, fontSize = 14.sp)
+        Text(if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" } + if (Live.left > 0) ". ${Live.left} older days still to fill in; this goes on while the app is open" else "", color = c.ink, fontSize = 14.sp)
         Text("While the app is open it looks for new readings every 5 minutes, and fills in whatever it missed. The keys stay on this $deviceName.", color = c.soft, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { Live.asked++ }, enabled = !Live.busy) { Text("Update now") }

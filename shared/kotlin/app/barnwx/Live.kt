@@ -17,9 +17,9 @@ import java.time.format.DateTimeFormatter
 import kotlin.random.Random
 
 /**
- * Readings from Ambient Weather, the same way on every device: everything after the last stored reading (the previous week if there is none),
- * oldest first, a day per request; and older ones back to a chosen month or to the start of the record when asked.
- * Each page is stored before the next is asked for, so an interrupted catch-up carries on where it stopped and leaves no hole.
+ * Readings from Ambient Weather, the same way on every device: the newest day first, so that the front page is right at once,
+ * then whatever is missing between it and the last stored reading (the previous week if there is none), backward, a day per request;
+ * and older ones back to a chosen month or to the start of the record when asked. What is still missing is kept in [Gaps], so an interrupted catch-up carries on.
  */
 object Live {
     const val API_KEY = "ambient_api_key"
@@ -113,7 +113,12 @@ object Live {
                     } finally { busy = false }
                     // a reading shows up within a minute of its mark; the random part keeps two devices from asking at the same moment
                     val at = System.currentTimeMillis()
-                    delay(300_000 - at % 300_000 + 60_000 + Random.nextLong(45_000))
+                    val next = at + 300_000 - at % 300_000 + 60_000 + Random.nextLong(45_000)
+                    // meanwhile the older days; the first is needed at once for the change from yesterday, the rest are shown now and then
+                    var days = 0
+                    try { while (System.currentTimeMillis() < next && fill(db)) if (days++ % 25 == 0) tell() } catch (e: IOException) { said = "$said. Older days wait: ${e.why}" }
+                    if (days > 1) tell()
+                    delay(maxOf(0, next - System.currentTimeMillis()))
                 }
             }
         }
@@ -207,21 +212,38 @@ object Live {
 
     private val one = Mutex()
 
-    /** Stores everything newer than the last reading and returns how many there were; one caller at a time. */
+    /** Stores the newest readings, up to a day of them, and returns how many were new; one caller at a time. A longer gap before them is left to [fill]. */
     suspend fun refresh(db: Sql, now: Long = System.currentTimeMillis() / 1000, stored: () -> Unit = {}): Int = one.withLock { update(db, now, stored) }
 
     private suspend fun update(db: Sql, now: Long, stored: () -> Unit): Int {
         val station = station(db)
-        var from = withContext(Dispatchers.IO) { newest(db) } ?: (now - WEEK)
-        var added = 0
-        while (from < now) {
-            val to = minOf(from + WINDOW, now)
-            val rows = page(db, station, to)
-            val n = withContext(Dispatchers.IO) { Store.add(db, rows) }
-            if (n > 0) { added += n; stored() }
-            from = to                                          // also past an outage, where a page brings nothing new
+        withContext(Dispatchers.IO) {
+            // up to here everything is stored, asked for, or already among the gaps
+            val asked = db.query("SELECT v FROM meta WHERE k = 'asked_to'") { if (it.next()) it.getString(0).toLongOrNull() else null } ?: 0
+            val from = maxOf(newest(db) ?: (now - WEEK), asked.takeIf { it <= now } ?: 0)
+            if (now - from > WINDOW) Gaps.add(db, from, now)          // before the page is stored, so that a stop here loses nothing
         }
-        return added
+        val rows = page(db, station, now)
+        val n = withContext(Dispatchers.IO) { Store.add(db, rows).also { Gaps.done(db, now - WINDOW, now); db.put("meta", "REPLACE", "k" to "asked_to", "v" to "$now") } }
+        if (n > 0) stored()
+        return n
+    }
+
+    /** Days still to be filled in behind the newest readings. */
+    var left by mutableIntStateOf(0)
+        private set
+    private fun count(db: Sql) { left = Gaps.all(db).sumOf { it.second - it.first }.let { ((it + 86399) / 86400).toInt() } }
+
+    /** Fills in the newest day that is missing; false when there is none. Days that are complete, from a backup imported meanwhile, are not asked for. */
+    suspend fun fill(db: Sql): Boolean = one.withLock {
+        while (true) {
+            val (from, to) = withContext(Dispatchers.IO) { count(db); Gaps.all(db).maxByOrNull { it.second } } ?: return@withLock false
+            val start = maxOf(from, to - WINDOW)
+            val held = withContext(Dispatchers.IO) { db.query("SELECT COUNT(*) FROM obs WHERE t > ? AND t <= ?", start, to) { it.next(); it.getLong(0) } }
+            if (held < (to - start) / 300 - (if (to - start > 3600) 2 else 0)) { val rows = page(db, station(db), to); withContext(Dispatchers.IO) { Store.add(db, rows); Gaps.done(db, start, to); count(db) }; return@withLock true }
+            withContext(Dispatchers.IO) { Gaps.done(db, start, to) }
+        }
+        @Suppress("UNREACHABLE_CODE") false
     }
 
     private var located = false

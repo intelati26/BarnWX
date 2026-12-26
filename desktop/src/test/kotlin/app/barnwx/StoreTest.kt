@@ -45,4 +45,5 @@ class StoreTest {
     @Test fun nonsenseInAFileAddsNothing() { val t = text().lines(); val i = t.indexOfFirst { it.startsWith("t,") } + 100; val d = Store.open(place("nonsense.db")); val c = t[i].split(',')
         for (x in listOf("NaN", "1e300", "Infinity", "abc")) { val b = (t.take(i) + (listOf(c[0], x) + c.drop(2)).joinToString(",") + t.drop(i + 1)).joinToString("\n").toByteArray(); assertFailsWith<IOException> { Store.import(d, ByteArrayInputStream(b)) }; assertEquals(0, rows(d).first) }
         for (b in listOf(byteArrayOf(0x50, 0x4b, 3, 4), ByteArray(5_000_000) { 1 })) assertEquals("this is not a BarnWX backup", assertFailsWith<IOException> { Store.import(d, ByteArrayInputStream(b)) }.message) }
+    @Test fun whatIsMissingAfterABackupIsRemembered() { val d = Store.open(place("gap.db")); Store.import(d, ByteArrayInputStream(backup)); val (from, to) = Gaps.all(d).single(); assertEquals(TO - 300, from); assertTrue(to > from + 86400) }
 }

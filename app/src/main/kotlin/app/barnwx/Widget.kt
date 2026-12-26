@@ -76,6 +76,7 @@ class Refresh : JobService() {
             if (Today.wanted(db.sql)) try { Forecast.update(db.sql, System.currentTimeMillis() / 1000, { Live.position(db.sql) }, Today::fetch) }
                 catch (e: CancellationException) { throw e } catch (e: Exception) { logBench("forecast: ${e.message}") }          // the last one is shown until it is half a day old
             Widget.draw(applicationContext)
+            try { if (Live.ready(db.sql)) repeat(20) { if (!Live.fill(db.sql)) return@repeat } } catch (e: IOException) { logBench("older days: ${e.message}") }          // a few older days at a time
             jobFinished(p, false)
         }
         return true

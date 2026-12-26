@@ -219,6 +219,8 @@ object Store {
                 if (seen < rows) cut = true
                 if (cut && last == 0L) throw IOException("the file is cut short, before its first reading")
             }
+            // from the end of this file to the next stored reading, or to now, Ambient may have more
+            if (new > 0) { val next = db.query("SELECT MIN(t) FROM obs WHERE t > ?", last) { it.next(); if (it.isNull(0)) null else it.getLong(0) } ?: (System.currentTimeMillis() / 1000); if (next - last > 86400) Gaps.add(db, last, next) }
             Imported(new, last.takeIf { cut })
         }
     }
