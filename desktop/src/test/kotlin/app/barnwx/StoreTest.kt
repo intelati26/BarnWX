@@ -50,4 +50,13 @@ class StoreTest {
     @Test fun everyColumnComesBack() { val a = Store.open(place("every.db")); val big = arrayOfNulls<Long>(Field.entries.size).also { v -> Field.entries.forEach { v[it.ordinal] = if (it == Field.RLAST || it == Field.LTIME) 4_000_000_000 else (99_999 * it.scale).toLong() } }
         Store.add(a, listOf(FROM to big)); val o = ByteArrayOutputStream(); Store.export(a, o); val b = Store.open(place("every2.db")); assertEquals(1, Store.import(b, ByteArrayInputStream(o.toByteArray())).new)
         for (f in Field.entries) assertEquals(big[f.ordinal], b.query("SELECT ${f.col} FROM obs") { it.next(); it.getLong(0) }, f.col) }
+    @Test fun urmaComesBackAndItsHolesAreFound() { val h = 3600L; val end = FROM / (48 * h) * 48 * h + 20 * 48 * h; val first = end - 10 * 48 * h; val a = Store.open(place("urma.db")); Store.add(a, listOf(FROM to arrayOfNulls<Long>(Field.entries.size).also { it[Field.TEMP.ordinal] = 500 }))
+        fun put(from: Long, to: Long, dew: Boolean) = a.transaction { for (t in from until to step h) a.put("urma", "REPLACE", "t" to t, "temp" to 400, "dew" to if (dew) 300 else null) }
+        put(first, end, true); assertEquals(emptyList(), Area.missing(a, first, end))
+        a.exec("DELETE FROM urma WHERE t = ?", first + 5 * h); assertEquals(emptyList(), Area.missing(a, first, end), "one hour the archive lacks")
+        put(first, first + 48 * h, false); a.exec("DELETE FROM urma WHERE t >= ?", end - 60 * h)          // no dew points at first, and stopped before the end
+        assertEquals(listOf(end - 48 * h to end, end - 60 * h to end - 48 * h, first to first + 48 * h), Area.missing(a, first, end))
+        val o = ByteArrayOutputStream(); Store.export(a, o); val b = Store.open(place("urma2.db")); Store.import(b, ByteArrayInputStream(o.toByteArray()))
+        fun all(d: Sql) = d.query("SELECT t, temp, dew FROM urma ORDER BY t") { c -> buildList { while (c.next()) add(Triple(c.getLong(0), c.getInt(1), if (c.isNull(2)) null else c.getInt(2))) } }
+        assertEquals(all(a), all(b)); assertTrue(all(b).size > 400) }
 }

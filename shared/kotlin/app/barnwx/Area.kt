@@ -203,19 +203,26 @@ object Area {
         return withContext(Dispatchers.IO) { "$row,$col".also { Settings.set(db, CELL, it) } }
     }
 
-    /** Fetches the hours after the last stored one, 30 days at most. Returns how many were new. */
+    /** The stretches from [first] until [end], newest first, that lack hours or their dew points, each from its first missing hour. A few are missing in the archive itself: they must not be asked for each time. */
+    internal fun missing(db: Sql, first: Long, end: Long): List<Pair<Long, Long>> {
+        val have = db.query("SELECT t FROM urma WHERE temp IS NOT NULL AND dew IS NOT NULL AND t >= ? AND t < ?", first, end) { c -> buildSet { while (c.next()) add(c.getLong(0)) } }
+        return ((end - 1) / PIECE downTo first / PIECE).mapNotNull { b ->
+            val from = maxOf(b * PIECE, first); val to = minOf((b + 1) * PIECE, end); val lack = (from until to step HOUR).filter { it !in have }
+            if (lack.size > minOf(4, (to - from) / HOUR / 2)) lack[0] to to else null
+        }
+    }
+
+    /** Fetches what is missing of the last 30 days, the newest first. Returns how many hours came. */
     private suspend fun update(db: Sql, now: Long): Int {
-        val cell = withContext(Dispatchers.IO) { Settings.get(db, CELL) } ?: findCell(db)
-        val last = withContext(Dispatchers.IO) { db.query("SELECT MAX(t) FROM urma") { it.next(); if (it.isNull(0)) 0L else it.getLong(0) } }
-        var from = maxOf(last + HOUR, (now - BACK) / HOUR * HOUR); val end = now / HOUR * HOUR + HOUR; var added = 0
-        while (from < end) {
-            val to = minOf(from + PIECE, end)
+        val cell = withContext(Dispatchers.IO) { Settings.get(db, CELL) } ?: findCell(db); var added = 0; owed = true
+        for ((from, to) in withContext(Dispatchers.IO) { missing(db, (now - BACK) / HOUR * HOUR, now / HOUR * HOUR + HOUR) }) {
             val n = piece(db, cell, from, to)
             if (n > 0) { withContext(Dispatchers.IO) { load(db) }; added += n; said = "$added hours fetched" }
-            from = to
         }
+        owed = false
         return added
     }
+    @Volatile private var owed = true                          // the last look did not get to its end
 
     /** What is fetched: the column here and the name there. */
     private val KINDS = listOf("temp" to "temperature_2m", "dew" to "dew_point_temperature_2m")
@@ -257,13 +264,7 @@ object Area {
         val start = withContext(Dispatchers.IO) { db.query("SELECT MIN(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) } } ?: return "There are no readings to compare with yet."
         val first = maxOf(start, back?.atStartOfDay(zone)?.toEpochSecond() ?: 0, START).let { (it + HOUR - 1) / HOUR * HOUR }
         val cell = withContext(Dispatchers.IO) { Settings.get(db, CELL) } ?: findCell(db)
-        val todo = withContext(Dispatchers.IO) {
-            val have = db.query("SELECT t / $PIECE, COUNT(*) FROM urma WHERE temp IS NOT NULL AND dew IS NOT NULL AND t >= ? AND t < ? GROUP BY 1", first, end) { c -> buildMap { while (c.next()) put(c.getLong(0), c.getInt(1)) } }
-            (end / PIECE downTo first / PIECE).mapNotNull { b ->
-                val from = maxOf(b * PIECE, first); val to = minOf((b + 1) * PIECE, end)
-                // a few hours are missing in the archive itself; they must not be asked for each time
-                if ((to - from) / HOUR - (have[b] ?: 0) > minOf(4, (to - from) / HOUR / 2)) from to to else null
-            } }
+        val todo = withContext(Dispatchers.IO) { missing(db, first, end) }
         if (todo.isEmpty()) return "Done: nothing is missing since ${day(first)}."
         val began = System.nanoTime(); var hours = 0
         todo.forEachIndexed { i, (from, to) ->
@@ -278,7 +279,7 @@ object Area {
     private fun day(t: Long) = Daily.dayOf(t, zone).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
     private const val START = 1_493_683_200L                   // 2 May 2017, where the archive begins
 
-    /** Keeps it current while the app can be seen: a request when ten hours or more are missing (URMA itself is about six hours late). */
+    /** Keeps it current while the app can be seen: looks once after the start, and when ten hours or more are missing (URMA itself is about six hours late). */
     @Composable
     fun Keep(db: Sql) {
         val owner = LocalLifecycleOwner.current
@@ -286,7 +287,7 @@ object Area {
             if (on) owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     val now = System.currentTimeMillis() / 1000
-                    if (now - tried >= HOUR && now - (hours.first.lastOrNull() ?: 0) >= 10 * HOUR) try {
+                    if (now - tried >= HOUR && (owed || now - (hours.first.lastOrNull() ?: 0) >= 10 * HOUR)) try {
                         if (withContext(Dispatchers.IO) { Settings.get(db, CELL) == null && !Live.ready(db) }) said = "This needs your Ambient keys once, to find the square your station is in."
                         else { tried = now; said = "Fetching"; val n = update(db, now); said = if (n == 0) "Checked at ${clockTime(now)}: nothing new yet" else "$n hours added at ${clockTime(now)}" }
                     } catch (e: Stop) { said = e.message!!; return@repeatOnLifecycle
