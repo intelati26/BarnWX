@@ -209,7 +209,7 @@ object Store {
                         number++
                         if (line.isEmpty()) continue
                         val p = line.split(','); val t = p[0].toLongOrNull()?.takeIf { it in 946_684_800L..4_102_444_800L }
-                        val v = if (p.size != head.size || t == null) null else cols.map { (i, _) -> if (p[i].isEmpty()) Double.NaN else p[i].toDoubleOrNull()?.takeIf { abs(it) < 1e7 } }
+                        val v = if (p.size != head.size || t == null) null else cols.map { (i, _) -> if (p[i].isEmpty()) Double.NaN else p[i].toDoubleOrNull()?.takeIf { abs(it) < 1e10 } }          // times, in seconds, are the largest there are
                         if (v == null || null in v) { if (next() == null) { cut = true; break }; throw IOException("line $number is damaged; nothing was imported") }          // a last line can be half of one
                         st.clear(); st.bind(1, t!!); seen++
                         cols.forEachIndexed { k, (_, f) -> if (!v[k]!!.isNaN()) st.bind(k + 2, Math.round(v[k]!! * f.scale)) }

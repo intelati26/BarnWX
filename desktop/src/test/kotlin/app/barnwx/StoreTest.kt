@@ -20,7 +20,7 @@ class StoreTest {
         val db: Db by lazy { Db.shared(place("a.db")).also { d -> val r = Random(1); var rain = 0L; var day = 0; var strikes = 0L
             Store.add(d.sql, (FROM until TO step 300).filter { it !in FROM + 20 * 86400..FROM + 22 * 86400 }.map { t -> val at = java.time.Instant.ofEpochSecond(t).atZone(zone); if (at.dayOfYear != day) { day = at.dayOfYear; rain = 0; strikes = 0 }
                 if (at.minute > 5) { if (r.nextInt(40) == 0) rain += r.nextLong(1, 9); if (r.nextInt(300) == 0) strikes++ }
-                t to arrayOfNulls<Long>(Field.entries.size).also { v -> v[Field.TEMP.ordinal] = 500 + r.nextLong(100); v[Field.WIND.ordinal] = r.nextLong(80); v[Field.GUST.ordinal] = r.nextLong(200); v[Field.DIR.ordinal] = (350 + r.nextLong(21)) % 360; v[Field.RDAY.ordinal] = rain; v[Field.LDAY.ordinal] = strikes; v[Field.LDIST.ordinal] = r.nextLong(10, 200) } }) } }
+                t to arrayOfNulls<Long>(Field.entries.size).also { v -> v[Field.TEMP.ordinal] = 500 + r.nextLong(100); v[Field.WIND.ordinal] = r.nextLong(80); v[Field.GUST.ordinal] = r.nextLong(200); v[Field.DIR.ordinal] = (350 + r.nextLong(21)) % 360; v[Field.RDAY.ordinal] = rain; v[Field.LDAY.ordinal] = strikes; v[Field.LDIST.ordinal] = r.nextLong(10, 200); v[Field.RLAST.ordinal] = t - 600; v[Field.LTIME.ordinal] = t - 900 } }) } }
         val backup: ByteArray by lazy { ByteArrayOutputStream().also { Store.export(db.sql, it) }.toByteArray() }
         fun rows(d: Sql) = d.query("SELECT COUNT(*), SUM(temp) FROM obs") { it.next(); it.getLong(0) to it.getLong(1) }
     }
@@ -46,4 +46,8 @@ class StoreTest {
         for (x in listOf("NaN", "1e300", "Infinity", "abc")) { val b = (t.take(i) + (listOf(c[0], x) + c.drop(2)).joinToString(",") + t.drop(i + 1)).joinToString("\n").toByteArray(); assertFailsWith<IOException> { Store.import(d, ByteArrayInputStream(b)) }; assertEquals(0, rows(d).first) }
         for (b in listOf(byteArrayOf(0x50, 0x4b, 3, 4), ByteArray(5_000_000) { 1 })) assertEquals("this is not a BarnWX backup", assertFailsWith<IOException> { Store.import(d, ByteArrayInputStream(b)) }.message) }
     @Test fun whatIsMissingAfterABackupIsRemembered() { val d = Store.open(place("gap.db")); Store.import(d, ByteArrayInputStream(backup)); val (from, to) = Gaps.all(d).single(); assertEquals(TO - 300, from); assertTrue(to > from + 86400) }
+    /** Every sensor there is, at the largest its kind can be, survives a backup: times are far larger than any measurement. */
+    @Test fun everyColumnComesBack() { val a = Store.open(place("every.db")); val big = arrayOfNulls<Long>(Field.entries.size).also { v -> Field.entries.forEach { v[it.ordinal] = if (it == Field.RLAST || it == Field.LTIME) 4_000_000_000 else (99_999 * it.scale).toLong() } }
+        Store.add(a, listOf(FROM to big)); val o = ByteArrayOutputStream(); Store.export(a, o); val b = Store.open(place("every2.db")); assertEquals(1, Store.import(b, ByteArrayInputStream(o.toByteArray())).new)
+        for (f in Field.entries) assertEquals(big[f.ordinal], b.query("SELECT ${f.col} FROM obs") { it.next(); it.getLong(0) }, f.col) }
 }
