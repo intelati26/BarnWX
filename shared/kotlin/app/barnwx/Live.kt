@@ -17,7 +17,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.random.Random
 
 /**
- * Readings from Ambient Weather, the same way on every device: the newest day first, so that the front page is right at once,
+ * Readings from Ambient Weather, the same way on every device: the newest six hours first, so that the front page is right at once,
  * then whatever is missing between it and the last stored reading (the previous week if there is none), backward, a day per request;
  * and older ones back to a chosen month or to the start of the record when asked. What is still missing is kept in [Gaps], so an interrupted catch-up carries on.
  */
@@ -28,6 +28,8 @@ object Live {
     private const val PAGE = 288                               // the most the service returns: one day of 5-minute readings
     private const val WINDOW = 287 * 300L                      // a little under a page, so no reading falls between two pages
     private const val WEEK = 7 * 86400L
+    private const val FIRST = 72                               // the first page after a pause: six hours, a quarter of a day's to send, read and store
+    private const val AGAIN = 12                               // readings asked for at least, so that a late one is still found
 
     /** What the last update did, for the screen. */
     var said by mutableStateOf("")
@@ -203,8 +205,8 @@ object Live {
     private fun newest(db: Sql) = db.query("SELECT MAX(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) }
     private fun oldest(db: Sql) = db.query("SELECT MIN(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) }
 
-    private suspend fun page(db: Sql, station: String, to: Long): List<Pair<Long, Array<Long?>>> {
-        val answer = get(db, "/" + URLEncoder.encode(station, "UTF-8"), "limit" to "$PAGE", "endDate" to "${to * 1000}")
+    private suspend fun page(db: Sql, station: String, to: Long, most: Int = PAGE): List<Pair<Long, Array<Long?>>> {
+        val answer = get(db, "/" + URLEncoder.encode(station, "UTF-8"), "limit" to "$most", "endDate" to "${to * 1000}")
         return withContext(Dispatchers.IO) { val left = ArrayList<Issue>(); parse(answer) { left += it }.also { Unused.report(db, left) } }
     }
 
@@ -212,19 +214,23 @@ object Live {
 
     private val one = Mutex()
 
-    /** Stores the newest readings, up to a day of them, and returns how many were new; one caller at a time. A longer gap before them is left to [fill]. */
-    suspend fun refresh(db: Sql, now: Long = System.currentTimeMillis() / 1000, stored: () -> Unit = {}): Int = one.withLock { update(db, now, stored) }
+    /** Stores the newest readings, up to six hours of them, and returns how many were new; one caller at a time. A longer gap before them is left to [fill]. */
+    suspend fun refresh(db: Sql, now: Long = System.currentTimeMillis() / 1000, stored: () -> Unit = {}): Int = try { one.withLock { update(db, now, stored) } } finally { opening = false }
+    /** Until the first readings have been asked for: other requests let them go ahead. */
+    @Volatile private var opening = true
 
     private suspend fun update(db: Sql, now: Long, stored: () -> Unit): Int {
         val station = station(db)
-        withContext(Dispatchers.IO) {
+        val most = withContext(Dispatchers.IO) {
             // up to here everything is stored, asked for, or already among the gaps
             val asked = db.query("SELECT v FROM meta WHERE k = 'asked_to'") { if (it.next()) it.getString(0).toLongOrNull() else null } ?: 0
             val from = maxOf(newest(db) ?: (now - WEEK), asked.takeIf { it <= now } ?: 0)
-            if (now - from > WINDOW) Gaps.add(db, from, now)          // before the page is stored, so that a stop here loses nothing
+            val n = ((now - from) / 300 + 2).coerceIn(AGAIN.toLong(), FIRST.toLong()).toInt()
+            if (now - from > (n - 1) * 300L) Gaps.add(db, from, now)          // before the page is stored, so that a stop here loses nothing
+            n
         }
-        val rows = page(db, station, now)
-        val n = withContext(Dispatchers.IO) { Store.add(db, rows).also { Gaps.done(db, now - WINDOW, now); db.put("meta", "REPLACE", "k" to "asked_to", "v" to "$now") } }
+        val rows = page(db, station, now, most)
+        val n = withContext(Dispatchers.IO) { Store.add(db, rows).also { Gaps.done(db, now - (most - 1) * 300L, now); db.put("meta", "REPLACE", "k" to "asked_to", "v" to "$now") } }
         if (n > 0) stored()
         return n
     }
@@ -253,7 +259,10 @@ object Live {
     }
 
     /** The station's latitude and longitude, asked for when needed and never stored. */
-    suspend fun position(db: Sql): Pair<Double, Double>? = place(get(db, "").map { it.jsonObject })
+    suspend fun position(db: Sql): Pair<Double, Double>? {
+        withTimeoutOrNull(5000) { while (opening) delay(50) }
+        return place(get(db, "").map { it.jsonObject })
+    }
 
     private suspend fun findStation(db: Sql): String {
         val all = get(db, "").map { it.jsonObject }
@@ -268,13 +277,16 @@ object Live {
     /** One request at a time. Messages are written here, because Java's own can hold the address, and the address holds the keys. */
     private suspend fun get(db: Sql, path: String, vararg more: Pair<String, String>): JsonArray = gate.withLock { withContext(Dispatchers.IO) { request(db, path, *more) } }
 
+    private var before = 0L                                    // when the last request was sent
     private suspend fun request(db: Sql, path: String, vararg more: Pair<String, String>): JsonArray {
         val test = db.query("SELECT v FROM meta WHERE k = 'ambient_server'") { if (it.next()) it.getString(0) else null }       // set only by tests
         val base = test ?: "https://rt.ambientweather.net"
         val query = (listOf("apiKey" to key(db, API_KEY).orEmpty(), "applicationKey" to key(db, APP_KEY).orEmpty()) + more).joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
         var tries = 0
         while (true) {
-            delay(if (test == null) 1200 else 20)                                        // the service allows one request a second per key
+            // the service allows one request a second per key: only what is left of that is waited for, and nothing before the first
+            if (test == null && before != 0L) delay(1200 - (System.nanoTime() - before) / 1_000_000)
+            before = System.nanoTime()
             val (code, text) = try {
                 val c = URI("$base/v1/devices$path?$query").toURL().openConnection() as HttpURLConnection
                 try {
