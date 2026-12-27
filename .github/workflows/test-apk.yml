@@ -4,7 +4,7 @@ name: BarnWX / test APK
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['app/**', 'shared/**', 'gradle/**', '*.kts', 'gradle.properties', '.github/workflows/test-apk.yml']
+    paths: ['app/**', 'shared/**', 'desktop/**', 'gradle/**', '*.kts', 'gradle.properties', '.github/workflows/test-apk.yml']
   workflow_dispatch:
 permissions:
   contents: read
