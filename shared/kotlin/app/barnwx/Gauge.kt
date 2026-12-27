@@ -93,7 +93,7 @@ fun GaugeCard(h: Home, act: @Composable (String, suspend () -> Unit) -> Unit) {
         Text("Rain gauge", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
         if (d != null) {
             Text(if (d.sure) "It is probably clogged" else "It may be clogged", color = c.s2, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 6.dp))
-            Small(d.text() + if (d.radar == null) " A storm can miss one of the two, so let the radar decide: ${d.ask.size} ${if (d.ask.size == 1) "day" else "days"}, about ${num(d.ask.size * 4.5f, 0)} MB."
+            Small(d.text() + if (d.radar == null) " A storm can miss one of the two, so let the radar decide: ${d.ask.size} ${if (d.ask.size == 1) "day" else "days"}, about ${num(d.ask.size * Drought.MB, 0)} MB."
                 else " On the ${if (d.ask.size == 1) "wettest day" else "${d.ask.size} wettest days"} the radar has ${num(d.radar, 2)} in here, your gauge ${num(d.there, 2)}. Look for leaves, webs or insects in the funnel, then mark the dates.")
             if (d.radar == null) act("Check with radar") { Drought.fill(h.db, d.ask) }
             Tap("Mark the dates it was not working") { asking = (Gauge.since(h.days, d.ask.min()) ?: d.from)..today }
@@ -104,7 +104,7 @@ fun GaugeCard(h: Home, act: @Composable (String, suspend () -> Unit) -> Unit) {
         if (Gauge.spans.isNotEmpty()) {
             val days = remember(Gauge.spans, h) { Gauge.spans.flatMap { it.days() }.filter { it < today } }; val gone = days.filter { it.toEpochDay() !in Drought.radar && it >= Drought.first }; val got = days.mapNotNull { Drought.radar[it.toEpochDay()] }
             Small("Rain on these dates counts as unknown, and totals that include them say \u2265, at least. The readings are kept: remove a mark and they are back." + if (got.isEmpty()) "" else " Radar has ${num(got.sum(), 2)} in for ${got.size} of the ${days.size} days; only the drought figures use it.")
-            if (gone.isNotEmpty()) act("Get radar rain for ${gone.size} days, about ${num(gone.size * 4.5f, 0)} MB") { Drought.fill(h.db, gone) }
+            if (gone.isNotEmpty()) act("Get radar rain for ${gone.size} ${if (gone.size == 1) "day" else "days"}, about ${num(gone.size * Drought.MB, 0)} MB") { Drought.fill(h.db, gone) }
         } else if (d == null) Small("If it was clogged or broken for a while, mark the dates, so that they do not count as dry.")
         if (d == null) Tap("Mark dates it was not working") { asking = today..today }
     }

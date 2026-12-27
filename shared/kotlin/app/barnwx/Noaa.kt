@@ -110,4 +110,65 @@ object Noaa {
         val dew = map(at(next) ?: throw odd(), next, z)?.takeIf { it.first.what == DEW } ?: throw odd()
         return value(url, temp, row, col) to value(url, dew, row, col)
     }
+
+    // ---- rain: six hours in a file of about 0.6 MB, packed in groups with each number told as the change from the one before, so it has to be read from the start (the south) up to the wanted row
+
+    /** Reads whole numbers of any width, high bits first. */
+    private class Bits(val b: ByteArray, var at: Long) {
+        fun next(n: Int): Int { var x = 0; var left = n
+            while (left > 0) { val free = 8 - (at and 7).toInt(); val take = minOf(free, left); x = (x shl take) or (((b[(at shr 3).toInt()].toInt() and 255) shr (free - take)) and ((1 shl take) - 1)); at += take; left -= take }
+            return x }
+        fun even() { at = (at + 7) and 7L.inv() }
+    }
+    private const val HEAD = 200_000                           // holds the header and the three lists of groups
+    private const val ROWS = 100                               // read on to a multiple of this, so that the length does not tell the row
+
+    /** Inches of rain in the six hours that end at [t] (0, 6, 12 or 18 UTC) in one square; null when NOAA has no file or no value there. */
+    fun rain(host: String, t: Long, row: Int, col: Int): Float? {
+        val z = Instant.ofEpochSecond(t).atZone(ZoneOffset.UTC); val name = path.format(z)
+        val url = "${host.format("urma")}/urma2p5.$name/urma2p5.$name${"%02d".format(java.util.Locale.ROOT, z.hour)}.pcp_06h.wexp.grb2"
+        val b = bytes(url, 0, HEAD) ?: return null
+        try { return rain(b, z, row, col) { from, n -> bytes(url, from, n) ?: throw odd() } } catch (e: IndexOutOfBoundsException) { throw odd() }
+    }
+
+    /** [b] is the start of the file and [more] gives any later part of it. */
+    internal fun rain(b: ByteArray, hour: ZonedDateTime, row: Int, col: Int, more: (Long, Int) -> ByteArray): Float? {
+        if (b.size < 300 || b.int(0) != 0x47524942) throw odd()
+        var p = 16; var d = -1
+        while (true) { val n = b.int(p); val s = b.u(p + 4); if (s == 7) break; if (n < 5 || n > 1000) throw odd()
+            when (s) {
+                3 -> if (b.u(p + 13) != 30 || b.int(p + 30) != NX || b.int(p + 34) != NY || b.u(p + 64) != 64) throw odd()
+                4 -> if (b.u(p + 8) != 8 || b.u(p + 9) != 1 || b.u(p + 10) != 8 || b.u(p + 48) != 1 || b.int(p + 49) != 6 || (b.u(p + 34) shl 8) + b.u(p + 35) != hour.year || b.u(p + 36) != hour.monthValue || b.u(p + 37) != hour.dayOfMonth || b.u(p + 38) != hour.hour) throw odd()
+                5 -> { if (b.u(p + 9) != 0 || b.u(p + 10) != 3 || b.int(p + 5) != NX * NY) throw odd(); d = p }
+                6 -> if (b.u(p + 5) != 255) throw odd()
+            }
+            p += n }
+        if (d < 0) throw odd()
+        val ref = Float.fromBits(b.int(d + 11)).toDouble(); val two = 2.0.pow(b.signed(d + 15)); val ten = 10.0.pow(-b.signed(d + 17)); val bits = b.u(d + 19); val holes = b.u(d + 22)
+        val groups = b.int(d + 31); val wide0 = b.u(d + 35); val wideBits = b.u(d + 36); val long0 = b.int(d + 37); val step = b.u(d + 41); val lastLong = b.int(d + 42); val longBits = b.u(d + 46); val order = b.u(d + 47); val octets = b.u(d + 48)
+        if (bits !in 0..24 || holes > 1 || groups !in 1..NX * NY || wideBits > 24 || longBits > 24 || order !in 1..2 || octets !in 1..4) throw odd()
+        val start = p + 5; val lists = start + (order + 1) * octets + (groups.toLong() * bits + 7) / 8 + (groups.toLong() * wideBits + 7) / 8 + (groups.toLong() * longBits + 7) / 8
+        val end = p.toLong() + b.int(p)
+        val head = if (lists <= b.size) b else b + more(b.size.toLong(), (lists - b.size).toInt())
+        val r = Bits(head, start * 8L); val sign = 1 shl (octets * 8 - 1)
+        val firsts = IntArray(order) { r.next(octets * 8) }; val least = r.next(octets * 8).let { if (octets < 4 && it and sign != 0) -(it and (sign - 1)) else if (octets == 4 && it < 0) -(it and Int.MAX_VALUE) else it }
+        val refs = IntArray(groups) { r.next(bits) }; r.even(); val wides = IntArray(groups) { wide0 + r.next(wideBits) }; r.even(); val longs = IntArray(groups) { long0 + step * r.next(longBits) }; r.even(); longs[groups - 1] = lastLong
+        if (wides.any { it !in 0..24 } || longs.any { it < 0 }) throw odd()
+        // as far as the groups up to the end of a round number of rows reach
+        val want = (NY - 1 - row) * NX + col; val stop = minOf(NY, ((NY - 1 - row) / ROWS + 1) * ROWS) * NX; var n = 0L; var g = 0; var size = 0L
+        while (g < groups && n < stop) { n += longs[g]; size += longs[g].toLong() * wides[g]; g++ }
+        if (n <= want) throw odd()
+        val to = lists + (size + 7) / 8; if (to > end) throw odd()
+        val all = if (to <= head.size) head else head + more(head.size.toLong(), (to - head.size).toInt()); if (all.size < to) throw odd()
+        val v = Bits(all, lists * 8); var i = 0; var known = 0; var a = 0; var c = 0
+        for (k in 0 until g) { val w = wides[k]; val none = if (holes == 0) -1 else if (w == 0) (1 shl bits) - 1 else (1 shl w) - 1
+            for (j in 0 until longs[k]) {
+                val x = if (w == 0) refs[k] else v.next(w); val gone = holes == 1 && x == none
+                if (!gone) { val y = if (w == 0) x else x + refs[k]          // the first ones are told whole
+                    val now = if (known < order) firsts[known] else if (order == 1) y + least + a else y + least + 2 * a - c
+                    c = a; a = now; known++ }
+                if (i == want) { if (gone) return null; val mm = (ref + a * two) * ten; if (mm !in -0.01..1000.0) throw odd(); return (mm / 25.4).toFloat().coerceAtLeast(0f) }
+                i++ } }
+        throw odd()
+    }
 }

@@ -19,6 +19,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -40,14 +44,15 @@ class Week(val date: LocalDate, val level: Int)
 /**
  * The U.S. Drought Monitor's weeks for the station's county since 2000, and radar rain for days the station's gauge missed. Both are fetched only when asked for, and kept in files beside the
  * database, not in it, as they can be fetched again. weather.gov is told a position rounded to 0.1 degree, once, to name the county; the Drought Monitor is told the county.
- * The rain is MRMS's multi-sensor total, a map of the whole country that the station's square is cut out of here.
+ * The rain is URMA's, six hours at a time: radar corrected by gauges and checked at the river forecast centers. NOAA is not told which square is wanted.
  */
 object Drought {
     private const val COUNTY = "drought_county_key"
-    private const val SINCE = "2020-10-15"                    // the archive's first whole day
+    private const val SINCE = "2018-12-01"                    // the archive has every day from then on at the latest
     val first: LocalDate = LocalDate.parse(SINCE)
     const val BACK = Rarity.DAYS
-    private const val RAIN = "MultiSensor_QPE_24H_Pass2_00.00"
+    /** MB for a day of radar rain, about: less in the south, up to 2.4 at the Canadian border. */
+    const val MB = 1.5f
     private val one = Mutex(); private var dir: File? = null
     var weeks by mutableStateOf(emptyList<Week>())
         private set
@@ -110,15 +115,17 @@ object Drought {
     fun missing(mine: Past): List<LocalDate> { val end = LocalDate.now(zone).minusDays(1); val first = LocalDate.parse(SINCE)
         return (0 until BACK).map { end.minusDays(it.toLong()) }.filter { d -> d >= first && d.toEpochDay() !in radar && mine.rain.getOrNull(mine.index(d))?.isNaN() != false } }
 
-    /** Radar rain for [days]: each a file of about 4.5 MB, the 24 hours that end at the day's midnight. What is there is kept when one fails. */
+    /** The four ends of six hours, UTC, that lie closest to [d]: right at midnight in Central winter, at most two hours off elsewhere. */
+    fun quarters(d: LocalDate, z: java.time.ZoneId = zone): List<Long> { val a = Math.floorDiv(d.atStartOfDay(z).toEpochSecond() + 3 * 3600, 6 * 3600L) * 6 * 3600; return (1..4).map { a + it * 6 * 3600L } }
+
+    /** Radar rain for [days], four files a day, of each only the part up to the station's rows. What is there is kept when one fails. */
     suspend fun fill(db: Db, days: List<LocalDate>) = job("Fetching radar rain") {
         val (lat, lon) = Live.position(db.sql) ?: throw IOException("Ambient gave no position for the station"); var none = 0
-        val stamp = DateTimeFormatter.ofPattern("yyyyMMdd/'MRMS_${RAIN}_'yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC); dir!!.mkdirs()
-        days.forEachIndexed { k, d -> kotlin.coroutines.coroutineContext.ensureActive(); busy = "Fetching radar rain, ${k + 1} of ${days.size}"
-            val end = Instant.ofEpochSecond(d.plusDays(1).atStartOfDay(zone).toEpochSecond())
-            val got = try { Today.fetch("https://noaa-mrms-pds.s3.amazonaws.com/CONUS/$RAIN/${stamp.format(end)}.grib2.gz").use { Today.rain(it, lat, lon) } } catch (e: IOException) { if ("error 404" in "${e.message}") null else throw e }
-            if (got == null || got.here < 0) none++ else { radar = radar + (d.toEpochDay() to got.here); gauge().swap(radar.entries.joinToString("") { "${it.key},${it.value}\n" }.toByteArray()) } }
-        if (none > 0) said = "$none of ${days.size} days are not in the radar archive"
+        val (row, col) = Area.cell(lat, lon, Noaa.X0, Noaa.X1, Noaa.NX, Noaa.Y1, Noaa.Y0, Noaa.NY) ?: throw IOException("NOAA's rain maps cover the lower 48 states only"); dir!!.mkdirs()
+        days.forEachIndexed { k, d -> busy = "Fetching radar rain, ${k + 1} of ${days.size}"
+            val got = coroutineScope { quarters(d).map { t -> async(Dispatchers.IO) { ensureActive(); try { Noaa.rain(Noaa.HOST, t, row, col) } catch (e: IOException) { delay(1500); Noaa.rain(Noaa.HOST, t, row, col) } } }.awaitAll() }
+            if (null in got) none++ else { radar = radar + (d.toEpochDay() to got.sumOf { it!!.toDouble() }.toFloat()); gauge().swap(radar.entries.joinToString("") { "${it.key},${it.value}\n" }.toByteArray()) } }
+        if (none > 0) said = "$none of ${days.size} days are not in NOAA's archive"
     }
 
     private val states = "AL01 AK02 AZ04 AR05 CA06 CO08 CT09 DE10 DC11 FL12 GA13 HI15 ID16 IL17 IN18 IA19 KS20 KY21 LA22 ME23 MD24 MA25 MI26 MN27 MS28 MO29 MT30 NE31 NV32 NH33 NJ34 NM35 NY36 NC37 ND38 OH39 OK40 OR41 PA42 RI44 SC45 SD46 TN47 TX48 UT49 VT50 VA51 WA53 WV54 WI55 WY56".split(' ').associate { it.take(2) to it.drop(2) }
@@ -189,7 +196,7 @@ fun DroughtPage(h: Home) {
                 Small("Temp: degrees F from normal, the 1991\u20132020 average of the same weeks at ${near.name}. Rank: the share of years since 1961 with less rain, or cooler, in the same weeks there; 50% is the middle. Six weeks shows a dry spell early; the longer ones are closer to what the Drought Monitor calls drought. Your station's readings, then radar rain, then that station's. If the last line is far from your own, the difference may be the place or a sensor, not the weather.")
                 val none = (maxOf(0, i - Drought.BACK + 1)..i).count { run.unknown[it] }; if (none > 0) Small("No rain is known for $none of the last ${Drought.BACK} days; they are left out, so the total may be short.")
                 val gone = remember(mine, radar) { Drought.missing(mine) }
-                if (gone.isNotEmpty()) { Small("Your gauge has no whole day of rain for ${gone.size} of the last ${Drought.BACK} days. NOAA's radar rain, corrected by gauges, can stand in: about ${num(gone.size * 4.5f, 0)} MB, better on Wi-Fi. Keep this page open."); act("Get radar rain for ${gone.size} days") { Drought.fill(h.db, gone) } }
+                if (gone.isNotEmpty()) { Small("Your gauge has no whole day of rain for ${gone.size} of the last ${Drought.BACK} days. NOAA's radar rain, corrected by gauges, can stand in: about ${num(gone.size * Drought.MB, 0)} MB. Keep this page open."); act("Get radar rain for ${gone.size} days") { Drought.fill(h.db, gone) } }
             }
         }
         LaunchedEffect(h, near, radar) { SixWeeks.update(h) }
