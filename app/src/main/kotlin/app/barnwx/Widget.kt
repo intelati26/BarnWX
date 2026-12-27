@@ -10,19 +10,22 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.*
 import java.io.IOException
 import java.time.format.DateTimeFormatter
 
-/** Temperature, feels like and today's rain on the home screen, from the stored readings, and the forecast when Today is on; tap opens the app. */
+/** Temperature, feels like, today's rain and the last 24 hours on the home screen, from the stored readings, and the forecast when Today is on; tap opens the app. */
 class Widget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         val wait = goAsync()
         CoroutineScope(Dispatchers.IO).launch { try { draw(context) } finally { wait.finish() } }
     }
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) = onUpdate(context, manager, intArrayOf(id))          // resized
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = onUpdate(context, manager, intArrayOf(id))          // resized
     override fun onDisabled(context: Context) = Refresh.cancel(context)       // the last one was removed
 
     companion object {
@@ -32,12 +35,24 @@ class Widget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(app); val me = ComponentName(app, Widget::class.java)
             val ids = manager.getAppWidgetIds(me); if (ids.isEmpty()) return
             Refresh.schedule(app)                              // Android forgets it after a restart or a forced stop
-            ids.forEach { manager.updateAppWidget(it, view(app, manager.getAppWidgetOptions(it).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT))) }
+            val db = Db.shared(PhonePlace(app)); val day = db.lastTime()?.let { db.readings(it - 86400, it + 1, "widget graph", listOf(Field.TEMP)) }
+            ids.forEach { manager.updateAppWidget(it, sized(manager.getAppWidgetOptions(it)) { w, h -> view(app, w, h, day) }) }
         }
 
-        /** [tall] is its height in dp: in a low one the forecast takes the place of a line. */
-        private fun view(app: Context, tall: Int): RemoteViews {
-            val v = RemoteViews(app.packageName, R.layout.widget); var more = ""
+        /** One view for each size, in dp, that the home screen may show it at: it picks the right one when it is turned. */
+        private fun sized(o: Bundle, make: (Int, Int) -> RemoteViews): RemoteViews {
+            if (Build.VERSION.SDK_INT >= 31) {
+                @Suppress("DEPRECATION") val all = o.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES).orEmpty().distinct().take(4)
+                if (all.isNotEmpty()) return RemoteViews(all.associateWith { make(it.width.toInt(), it.height.toInt()) })
+            }
+            val (w0, w1, h0, h1) = listOf(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).map { o.getInt(it) }
+            return if (w0 <= 0 || h1 <= 0) make(220, 70) else RemoteViews(make(w1, h0), make(w0, h1))          // lying down, upright
+        }
+
+        /** [wide] by [tall] dp: in a low one the forecast takes the place of a line and the graph is behind the numbers. */
+        private fun view(app: Context, wide: Int, tall: Int, past: Readings?): RemoteViews {
+            val full = tall >= 130
+            val v = RemoteViews(app.packageName, if (full) R.layout.widget_tall else R.layout.widget); var more = ""
             v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
             val db = Db.shared(PhonePlace(app)); val last = db.lastTime()
             if (last == null) { v.setTextViewText(R.id.w_temp, "-"); v.setTextViewText(R.id.w_time, "Open to add your station") }
@@ -60,6 +75,9 @@ class Widget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.w_feels, if (low && wet) View.GONE else View.VISIBLE); v.setViewVisibility(R.id.w_rain, if (low && !wet) View.GONE else View.VISIBLE)
             }
             v.setTextViewText(R.id.w_more, more); v.setViewVisibility(R.id.w_more, if (more.isEmpty()) View.GONE else View.VISIBLE)
+            if (past != null) WidgetGraph.draw(app, past, if (full) wide - 28 else wide - 20, if (full) tall - 12 - 54 - (if (more.isEmpty()) 0 else 18) else tall - 12, full)?.let { g ->
+                v.setImageViewBitmap(R.id.w_line, g.line); v.setViewVisibility(R.id.w_line, View.VISIBLE)
+                if (full) { v.setImageViewBitmap(R.id.w_marks, g.marks); v.setViewVisibility(R.id.w_marks, View.VISIBLE); v.setContentDescription(R.id.w_graph, g.words) } }
             return v
         }
     }

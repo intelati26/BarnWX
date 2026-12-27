@@ -3,5 +3,6 @@
     <color name="w_card">#F2F4F4F4</color>
     <color name="w_ink">#1B1B1B</color>
     <color name="w_soft">#5A5A5A</color>
-    <string name="widget_about">Temperature, feels like, today\'s rain and the forecast</string>
+    <string name="widget_about">Temperature, feels like, today\'s rain, the forecast and the last 24 hours. Taller, it shows a graph</string>
+    <color name="w_line">#1F6FC9</color>
 </resources>
