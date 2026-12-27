@@ -89,7 +89,7 @@ private fun Totals(name: String, days: List<Day>, of: Int, last: LocalDate) {
         val b = n?.balance(days)?.takeIf { !it.mean.isNaN() }
         add("Average ${num(mean, 1)}\u00B0" + (b?.let { ", ${off(it.mean, 1)}\u00B0 against the 1991\u20132020 average" } ?: ""))
         if (b != null) add("Days: ${b.text}")
-        val rain = if (days.any { !it.rain.isNaN() }) "Rain ${num(rained(days), 2)} in on ${days.count { it.rain > 0.01f }} days" else null
+        val rain = if (days.any { !it.rain.isNaN() }) "Rain ${rainSum(days)} in on ${days.count { it.rain > 0.01f }} days" else null
         val strikes = days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }.takeIf { it > 0 }?.let { "\u26A1${"%,d".format(Locale.US, it)}" }
         listOfNotNull(rain, strikes).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(" \u00B7 ")) }
         add("Hottest ${days.maxBy { it.tmax }.date.format(short)} \u00B7 coldest ${days.minBy { it.tmin }.date.format(short)}")

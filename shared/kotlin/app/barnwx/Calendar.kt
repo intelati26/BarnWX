@@ -179,7 +179,7 @@ private fun Summary(days: List<Day>, r: Readings?) {
         days.filter { !it.dmax.isNaN() }.maxByOrNull { it.dmax }?.let { add("Highest dew point" to on(it.dmax, it)) }
         days.filter { !it.dmin.isNaN() }.minByOrNull { it.dmin }?.let { add("Lowest dew point" to on(it.dmin, it)) }
         r?.let { q -> val dew = q[Field.DEW].filter { !it.isNaN() }; if (dew.isNotEmpty()) add("Average dew point" to "${num(dew.average().toFloat(), 1)}\u00B0") }
-        if (days.any { !it.rain.isNaN() }) add("Rain" to "${num(rained(days), 2)} in on ${days.count { it.rain > 0.01f }} days")
+        if (days.any { !it.rain.isNaN() }) add("Rain" to "${rainSum(days)} in on ${days.count { it.rain > 0.01f }} days")
         r?.let { q -> for ((name, seconds) in listOf("Wettest hour" to 3600L, "Wettest 24 hours" to 86400L)) wettest(q, seconds)?.let { (v, t) -> add(name to "${num(v, 2)} in (${Daily.dayOf(t, zone).format(short)})") } }
         r?.let { q -> mean(q[Field.RH])?.let { add("Average humidity" to "${num(it, 0)}%") }; mean(q[Field.WIND])?.let { add("Average wind" to "${num(it, 1)} mph") } }
         days.filter { !it.gust.isNaN() }.maxByOrNull { it.gust }?.let { add("Peak gust" to on(it.gust, it, " mph")) }
@@ -222,7 +222,7 @@ fun MonthList(h: Home, open: (YearMonth) -> Unit) {
                 Climate.normals?.balance(days)?.takeIf { !it.mean.isNaN() }?.let { Text("${off(it.mean, 1)}\u00B0 against the average \u00B7 ${it.text}", color = c.ink, fontSize = 12.sp) }
                 val strikes = days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }
                 val gust = days.filter { !it.gust.isNaN() }.maxOfOrNull { it.gust } ?: Float.NaN
-                Text("Average ${num(mean, 1)}\u00B0" + (if (days.any { !it.rain.isNaN() }) " \u00B7 rain ${num(rained(days), 2)} in on ${days.count { it.rain > 0.01f }} days" else "") + (if (gust.isNaN()) "" else " \u00B7 gust ${num(gust, 0)} mph") +
+                Text("Average ${num(mean, 1)}\u00B0" + (if (days.any { !it.rain.isNaN() }) " \u00B7 rain ${rainSum(days)} in on ${days.count { it.rain > 0.01f }} days" else "") + (if (gust.isNaN()) "" else " \u00B7 gust ${num(gust, 0)} mph") +
                     (if (strikes > 0) " \u00B7 \u26A1$strikes" else "") + (if (days.size < month.lengthOfMonth()) " \u00B7 ${days.size} days" else ""), color = c.soft, fontSize = 12.sp)
             }
         }

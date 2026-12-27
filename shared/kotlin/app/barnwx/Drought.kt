@@ -45,6 +45,7 @@ class Week(val date: LocalDate, val level: Int)
 object Drought {
     private const val COUNTY = "drought_county_key"
     private const val SINCE = "2020-10-15"                    // the archive's first whole day
+    val first: LocalDate = LocalDate.parse(SINCE)
     const val BACK = Rarity.DAYS
     private const val RAIN = "MultiSensor_QPE_24H_Pass2_00.00"
     private val one = Mutex(); private var dir: File? = null
@@ -191,6 +192,8 @@ fun DroughtPage(h: Home) {
                 if (gone.isNotEmpty()) { Small("Your gauge has no whole day of rain for ${gone.size} of the last ${Drought.BACK} days. NOAA's radar rain, corrected by gauges, can stand in: about ${num(gone.size * 4.5f, 0)} MB, better on Wi-Fi. Keep this page open."); act("Get radar rain for ${gone.size} days") { Drought.fill(h.db, gone) } }
             }
         }
+        LaunchedEffect(h, near, radar) { SixWeeks.update(h) }
+        if (h.days.any { !it.rain.isNaN() || it.gaugeOff }) GaugeCard(h) { text, go -> act(text, go) }
         if (weeks.isNotEmpty()) Card { History(weeks, run) { map = it.toEpochDay() } }
     }
 }
@@ -223,7 +226,8 @@ object SixWeeks {
     private var made: List<Any?> = emptyList()
     suspend fun update(h: Home) {
         Nearby.load(h.db); Drought.load(h.db)
-        val near = Nearby.sites.firstNotNullOfOrNull { Nearby.records[it.first] }; val on = listOf(LocalDate.now(zone), h.days.size, h.days.firstOrNull { it.end <= h.last }?.day, near, Drought.radar)
+        val near = Nearby.sites.firstNotNullOfOrNull { Nearby.records[it.first] }; val on = listOf(LocalDate.now(zone), h.days.size, h.days.firstOrNull { it.end <= h.last }?.day, near, Drought.radar, Gauge.spans)
+        if (near != null && h.days.isNotEmpty()) withContext(Dispatchers.Default) { Past.mine(h.days) }.let { mine -> withContext(Dispatchers.IO) { Gauge.look(h.db.sql, mine, near, Drought.radar) } }
         if (on == made) return
         run = if (near == null || h.days.isEmpty()) null else withContext(Dispatchers.Default) { Rarity.run(Past.mine(h.days), near, Drought.radar) }; made = on
     }
@@ -237,7 +241,8 @@ internal fun sinceText(s: Rarity.Since, less: String, more: String) = (if (s.les
 /** On the front page once a long-term record is stored. */
 @Composable
 fun SixWeeksCard(h: Home, open: () -> Unit) {
-    LaunchedEffect(h) { SixWeeks.update(h) }
+    // the long-term station's last days, once a day: the gauge is compared with them
+    LaunchedEffect(h) { SixWeeks.update(h); Nearby.sites.firstOrNull { it.first in Nearby.records }?.let { val had = Nearby.records[it.first]; Nearby.freshen(it.first); if (Nearby.records[it.first] !== had) SixWeeks.update(h) } }
     val run = SixWeeks.run ?: return; val i = run.size - 1; val c = look(); if (run.rain.share[i].isNaN() && run.temp.share[i].isNaN()) return
     val since = remember(run) { listOfNotNull(Rarity.since(run, run.rain)?.let { sinceText(it, "Driest", "Wettest") }, Rarity.since(run, run.temp)?.let { sinceText(it, "Coolest", "Warmest") }) }; val level = Rarity.level(run.rain.share[i])
     Card(Modifier.clickable(onClick = open)) {

@@ -62,7 +62,9 @@ class Day(
     val pmin: Float, val pmax: Float, val dp3: Float, val dp3T: Long, val rain: Float, val wet: Int, val solar: Float, val uv: Float,
     val strikes: Float, val near: Float, val d24: Float, val d24T: Long,
     /** Readings are missing where the real low, or high, may have been. */
-    val lowOpen: Boolean, val highOpen: Boolean
+    val lowOpen: Boolean, val highOpen: Boolean,
+    /** The user says that the rain gauge did not work: [rain] is unknown. */
+    val gaugeOff: Boolean = false
 ) {
     /** Enough readings to compare with other days (a full day has 288). */
     val whole get() = n >= 200
@@ -91,7 +93,9 @@ class Db private constructor(place: Place) {
         fun shared(place: Place): Db = one ?: Db(place).also { one = it }
     }
 
-    fun rainOn(day: java.time.LocalDate): Float = sql.query("SELECT rain FROM daily WHERE day = ?", day.year * 10000 + day.monthValue * 100 + day.dayOfMonth) {
+    /** A day as the daily table has it: 20261231. */
+    private fun number(d: java.time.LocalDate) = d.year * 10000 + d.monthValue * 100 + d.dayOfMonth
+    fun rainOn(day: java.time.LocalDate): Float = if (Gauge.stored(sql).any { day in it }) Float.NaN else sql.query("SELECT rain FROM daily WHERE day = ?", day.year * 10000 + day.monthValue * 100 + day.dayOfMonth) {
         if (it.next() && !it.isNull(0)) it.getFloat(0) else Float.NaN
     }
 
@@ -157,13 +161,13 @@ class Db private constructor(place: Place) {
     }
 
     fun days(): List<Day> = timed("daily table, newest first") {
-        val out = ArrayList<Day>(800)
+        val out = ArrayList<Day>(800); val off = Gauge.stored(sql).map { s -> number(s.start)..number(s.endInclusive) }
         sql.query("SELECT day,start_t,end_t,n,tmin,tmin_t,tmax,tmax_t,tmean,dmin,dmax,rhmin,rhmax,vp,gust,gust_t,wmean,wdir,pmin,pmax,dp3,dp3_t,rain,wet,solar,uv,strikes,near,d24,d24_t,low_open,high_open " +
             "FROM daily ORDER BY day DESC") { c ->
             fun Rows.f(i: Int) = if (isNull(i)) Float.NaN else getFloat(i)
-            while (c.next()) out += Day(
+            while (c.next()) { val none = off.any { c.getInt(0) in it }; out += Day(
                 c.getInt(0), c.getLong(1), c.getLong(2), c.getInt(3), c.f(4), c.getLong(5), c.f(6), c.getLong(7), c.f(8), c.f(9), c.f(10), c.f(11), c.f(12), c.f(13),
-                c.f(14), c.getLong(15), c.f(16), c.f(17), c.f(18), c.f(19), c.f(20), c.getLong(21), c.f(22), c.getInt(23), c.f(24), c.f(25), c.f(26), c.f(27), c.f(28), c.getLong(29), c.getInt(30) == 1, c.getInt(31) == 1)
+                c.f(14), c.getLong(15), c.f(16), c.f(17), c.f(18), c.f(19), c.f(20), c.getLong(21), if (none) Float.NaN else c.f(22), if (none) 0 else c.getInt(23), c.f(24), c.f(25), c.f(26), c.f(27), c.f(28), c.getLong(29), c.getInt(30) == 1, c.getInt(31) == 1, none) }
         }
         out
     }

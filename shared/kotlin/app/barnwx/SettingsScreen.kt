@@ -56,7 +56,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         onOpen = { from ->
             work("Importing") {
                 val got = from().use { Store.import(db.sql, it) }; val n = got.new
-                scope.launch { themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Names.load(db.sql); Places.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql) }; if (n > 0) changed() }
+                scope.launch { var marks = false; themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Names.load(db.sql); Places.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql); val had = Gauge.spans; Gauge.load(db.sql); marks = Gauge.spans != had }; if (n > 0 || marks) changed() }
                 val cut = got.cut?.let { "That file is cut short: it could be read up to ${Daily.dayOf(it, zone).format(dayName)}, ${clockTime(it)}. For the rest, make a new backup and import that too. " } ?: ""
                 cut + if (n > 0) "Added $n readings" else "Nothing new: every reading in ${if (cut.isEmpty()) "that file" else "that part"} is already stored"
             }

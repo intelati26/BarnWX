@@ -76,6 +76,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
         if (remember(Live.asked) { Live.ready(h.db.sql) }) TodayCard(h.db.sql, r)
 
         SixWeeksCard(h) { open("drought") }
+        GaugeWarning { open("drought") }
 
         val leak = leaks(r, h.seen)
         if (leak.isNotEmpty()) Card(Modifier.clickable { open("leak") }) { Text("Water leak: ${leak.joinToString { leakName(it) }}", color = c.s2, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
