@@ -46,14 +46,30 @@ class Widget : AppWidgetProvider() {
                 if (all.isNotEmpty()) return RemoteViews(all.associateWith { make(it.width.toInt(), it.height.toInt()) })
             }
             val (w0, w1, h0, h1) = listOf(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).map { o.getInt(it) }
-            return if (w0 <= 0 || h1 <= 0) make(220, 70) else RemoteViews(make(w1, h0), make(w0, h1))          // lying down, upright
+            return if (w0 <= 0 || h1 <= 0) make(70, 70) else RemoteViews(make(w1, h0), make(w0, h1))          // lying down, upright
+        }
+
+        private fun tap(app: Context) = PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+
+        /** About the size of an icon: whole degrees, as large as they fit, and one line under them. */
+        private fun small(app: Context, wide: Int, tall: Int, past: Readings?): RemoteViews {
+            val v = RemoteViews(app.packageName, R.layout.widget_small); v.setOnClickPendingIntent(R.id.w_root, tap(app))
+            val db = Db.shared(PhonePlace(app)); val last = db.lastTime()
+            if (last == null) { v.setTextViewText(R.id.w_temp, "-"); v.setTextViewText(R.id.w_feels, "Tap to set up"); return v }
+            val r = db.readings(last - 1800, last + 1, "widget"); val temp = r.last(Field.TEMP); v.setTextViewText(R.id.w_temp, "${num(temp, 0)}\u00B0")
+            // an old reading must not pass for a current one: its time, or its day, takes the place of what it feels like
+            val day = Daily.dayOf(last, zone); val old = System.currentTimeMillis() / 1000 - last > 2700; val feels = r.feels10.lastOrNull { !it.isNaN() } ?: temp
+            v.setTextViewText(R.id.w_feels, if (!old) "Feels ${num(feels, 0)}\u00B0" else if (day == java.time.LocalDate.now(zone)) clockTime(last) else day.format(DateTimeFormatter.ofPattern("d MMM")))
+            if (past != null) WidgetGraph.draw(app, past, wide - 12, tall - 12, false)?.let { v.setImageViewBitmap(R.id.w_line, it.line); v.setViewVisibility(R.id.w_line, View.VISIBLE) }
+            return v
         }
 
         /** [wide] by [tall] dp: in a low one the forecast takes the place of a line and the graph is behind the numbers. */
         private fun view(app: Context, wide: Int, tall: Int, past: Readings?): RemoteViews {
+            if (wide < 150) return small(app, wide, tall, past)
             val full = tall >= 130
             val v = RemoteViews(app.packageName, if (full) R.layout.widget_tall else R.layout.widget); var more = ""
-            v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(app, 0, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
+            v.setOnClickPendingIntent(R.id.w_root, tap(app))
             val db = Db.shared(PhonePlace(app)); val last = db.lastTime()
             if (last == null) { v.setTextViewText(R.id.w_temp, "-"); v.setTextViewText(R.id.w_time, "Open to add your station") }
             else {

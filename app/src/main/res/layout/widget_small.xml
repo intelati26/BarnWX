@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The size of an icon: whole degrees, what it feels like (or, when the reading is old, its time) and the last 24 hours as a faint shape. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_card">
+    <ImageView android:id="@+id/w_line" android:visibility="gone" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_margin="6dp" android:scaleType="fitXY" android:tint="@color/w_line" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:padding="5dp">
+        <TextView android:id="@+id/w_temp" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="16sp" android:autoSizeMaxTextSize="48sp" android:textColor="@color/w_ink" />
+        <TextView android:id="@+id/w_feels" android:layout_width="match_parent" android:layout_height="17dp" android:gravity="center" android:maxLines="1" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="7sp" android:autoSizeMaxTextSize="13sp" android:textColor="@color/w_ink" />
+    </LinearLayout>
+</FrameLayout>
