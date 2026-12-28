@@ -19,9 +19,9 @@ fun outdoor(temp: Float, feels: Float): Condition? = when {
     else -> null
 }
 
-/** The front card [key], judged on readings no older than half an hour at [now]; null when nothing stands out. */
+/** The front card [key], judged on readings no older than half an hour at [now], or an hour and a half where they are hourly; null when nothing stands out. */
 fun condition(key: String, r: Readings, now: Long): Condition? {
-    if (r.size == 0 || now - r.t.last() > 1800) return null
+    if (r.size == 0 || now - r.t.last() > maxOf(1800, usualStep(r.t) * 3 / 2)) return null
     fun most(a: FloatArray, seconds: Long): Float { var m = Float.NaN; var i = r.size - 1; while (i >= 0 && r.t.last() - r.t[i] < seconds) { if (!a[i].isNaN() && !(m >= a[i])) m = a[i]; i-- }; return m }
     return when {
         key == "wind" -> most(r[Field.GUST], 900).let { if (it >= 58f) Condition("Severe", Tone.BAD) else if (it >= 40f) Condition("Very windy", Tone.WARN) else if (it >= 25f) Condition("Windy", Tone.NOTE) else null }

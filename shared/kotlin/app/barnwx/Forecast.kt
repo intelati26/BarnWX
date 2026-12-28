@@ -40,8 +40,8 @@ class Part(val from: Long, val to: Long, val day: Boolean, val temp: Float, val 
  * Both settings end in _key, so they stay out of backups.
  */
 object Forecast {
-    private const val GRID = "forecast_grid_key"
-    private const val KEPT = "forecast_key"
+    const val GRID = "forecast_grid_key"
+    const val KEPT = "forecast_key"
     private const val ROOT = "https://api.weather.gov"
     private val one = Mutex()
     private var parts by mutableStateOf<List<Part>>(emptyList())

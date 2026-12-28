@@ -47,7 +47,7 @@ class Week(val date: LocalDate, val level: Int)
  * The rain is URMA's, six hours at a time: radar corrected by gauges and checked at the river forecast centers. NOAA is not told which square is wanted.
  */
 object Drought {
-    private const val COUNTY = "drought_county_key"
+    const val COUNTY = "drought_county_key"
     private const val SINCE = "2018-12-01"                    // the archive has every day from then on at the latest
     val first: LocalDate = LocalDate.parse(SINCE)
     const val BACK = Rarity.DAYS
@@ -72,6 +72,9 @@ object Drought {
         if (weeks.isEmpty() && monitor().isFile) try { read(monitor().readLines()) } catch (e: Exception) { monitor().delete() }
         if (radar.isEmpty() && gauge().isFile) radar = gauge().readLines().mapNotNull { l -> l.split(',').let { p -> (p[0].toLongOrNull() ?: return@mapNotNull null) to (p.getOrNull(1)?.toFloatOrNull() ?: return@mapNotNull null) } }.toMap()
     } }
+
+    /** The station is another: the county and the radar rain are looked up again. */
+    fun moved(db: Db) { dir = File(db.folder, "nearby"); monitor().delete(); gauge().delete(); weeks = emptyList(); radar = emptyMap(); county = ""; said = "" }
 
     /** The Monitor's file: a line a week with the share of the county in D0 or worse, D1 or worse and so on. */
     fun parse(lines: List<String>): Pair<String, List<Week>> {

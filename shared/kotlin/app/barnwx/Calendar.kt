@@ -46,7 +46,7 @@ private class Cell(val day: Day, val from: Int, val to: Int, val rainByHour: Flo
 @Composable
 fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int) -> Unit) {
     val c = look()
-    val canAsk = remember(Live.asked) { Live.ready(h.db.sql) }          // with keys, earlier months can be downloaded
+    val canAsk = remember(Live.asked) { Live.ready(h.db.sql) }          // with a source, earlier months can be downloaded
     val byDate = remember(h) { h.days.withIndex().associate { it.value.date to it.index } }
     val first = h.days.last().date; val last = h.days.first().date
     val days = remember(h, month) { (1..month.lengthOfMonth()).mapNotNull { byDate[month.atDay(it)]?.let { i -> h.days[i] } } }
@@ -98,7 +98,7 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
 @Composable
 private fun Download(db: Sql, month: YearMonth) {
     val c = look(); val running = Live.want?.area == false
-    Text("Download from Ambient", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    Text("Download older readings", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     if (Live.last?.area == false && Live.progress.isNotEmpty()) Text(Live.progress, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
     if (running) TextButton({ Live.stop() }) { Text("Stop") }
     else if (Live.want != null) Text("The area download is running; this can start after it.", color = c.soft, fontSize = 13.sp)

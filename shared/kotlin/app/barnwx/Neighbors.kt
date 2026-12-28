@@ -102,6 +102,7 @@ object Neighbors {
     }
     fun setKey(db: Sql, key: String) { Settings.set(db, KEY, key.trim()); forget(); load(db) }
     fun removeKey(db: Sql) { Settings.remove(db, KEY); Settings.remove(db, PICKS); forget(); load(db) }
+    fun moved() = forget()
     private fun forget() { stations = emptyList(); reports = emptyMap(); lines = emptyMap(); said = ""; spot = null; asked = 0; searched = 0; drawnAt.clear() }
 
     fun picked(id: String) = picks.any { it.id == id }

@@ -79,6 +79,8 @@ object Today {
     var open by mutableStateOf(false)
         private set
     fun load(db: Sql) { on = Settings.get(db, ON) == "yes"; open = Settings.get(db, "today_open") == "yes"; Alerts.load(db); Forecast.load(db) }
+    /** The station is another: nothing found for the old place holds. */
+    fun moved() { spot = null; asked = 0; heatAsked = 0; heatDay = null; heat = null; rain = null; said = "" }
     /** For the widget's background update, where nothing has been loaded. */
     fun wanted(db: Sql) = Settings.get(db, ON) == "yes"
     fun open(db: Sql, yes: Boolean) { Settings.set(db, "today_open", if (yes) "yes" else "no"); open = yes }

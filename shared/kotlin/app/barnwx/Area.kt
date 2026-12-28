@@ -56,7 +56,7 @@ class AreaHour(val t: Long, val gap: Float, val wind: Float, val dew: Float = Fl
  */
 object Area {
     private const val ON = "urma_on"
-    private const val CELL = "urma_cell_key"                  // a place to within 2.5 km; named so that it stays out of backups
+    const val CELL = "urma_cell_key"                  // a place to within 2.5 km; named so that it stays out of backups
     private const val HOST = "https://api.dynamical.org"
     private var host = HOST
     private var files: String? = Noaa.HOST                   // null: only dynamical.org, in tests
@@ -67,7 +67,7 @@ object Area {
     private const val BACK = 30 * 24 * HOUR
     private const val LATE = 47 * 60L                          // RTMA comes 48 minutes after its hour
     private const val RUN = 7
-    private const val MODEL = "hrrr_key"                      // of the square too, so out of backups as well
+    const val MODEL = "hrrr_key"                      // of the square too, so out of backups as well
 
     var on by mutableStateOf(false)
         private set
@@ -350,7 +350,7 @@ object Area {
                 while (true) {
                     val now = System.currentTimeMillis() / 1000
                     if (now - tried >= HOUR && (owed || now - (hours.first.lastOrNull() ?: 0) >= 10 * HOUR)) try {
-                        if (withContext(Dispatchers.IO) { Settings.get(db, CELL) == null && !Live.ready(db) }) said = "This needs your Ambient keys once, to find the square your station is in."
+                        if (withContext(Dispatchers.IO) { Settings.get(db, CELL) == null && !Live.ready(db) }) said = "This needs your station once, to find the square your station is in."
                         else { tried = now; said = "Fetching"; val n = update(db, now); said = if (n == 0) "Checked at ${clockTime(now)}: nothing new yet" else "$n hours added at ${clockTime(now)}" }
                     } catch (e: Stop) { said = e.message!!; return@repeatOnLifecycle
                     } catch (e: IOException) { said = "Stopped: ${e.why}. It tries again in an hour."

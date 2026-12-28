@@ -106,7 +106,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        remember(h) { Backup.due(h.db.sql, h.days.size) }?.let { Text(it, color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable(onClick = settings).padding(8.dp)) }
+        remember(h) { if (Airport.home(h.db.sql) != null) null else Backup.due(h.db.sql, h.days.size) }?.let { Text(it, color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable(onClick = settings).padding(8.dp)) }
         val low = batteries(r, h.seen).filter { it.second == true }
         if (low.isNotEmpty()) Text("Low battery: ${low.joinToString { it.first }}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
     }

@@ -58,7 +58,7 @@ class Widget : AppWidgetProvider() {
             if (last == null) { v.setTextViewText(R.id.w_temp, "-"); v.setTextViewText(R.id.w_feels, "Tap to set up"); return v }
             val r = db.readings(last - 1800, last + 1, "widget"); val temp = r.last(Field.TEMP); v.setTextViewText(R.id.w_temp, Show.TEMP(temp))
             // an old reading must not pass for a current one: its time, or its day, takes the place of what it feels like
-            val day = Daily.dayOf(last, zone); val old = System.currentTimeMillis() / 1000 - last > 2700; val feels = r.feels10.lastOrNull { !it.isNaN() } ?: temp
+            val day = Daily.dayOf(last, zone); val old = System.currentTimeMillis() / 1000 - last > (if (Airport.home(db.sql) != null) Airport.LATE else 2700); val feels = r.feels10.lastOrNull { !it.isNaN() } ?: temp
             v.setTextViewText(R.id.w_feels, if (!old) "Feels ${Show.TEMP(feels)}" else if (day == java.time.LocalDate.now(zone)) clockTime(last) else day.format(DateTimeFormatter.ofPattern("d MMM")))
             if (past != null) WidgetGraph.draw(app, past, wide - 12, tall - 12, false)?.let { v.setImageViewBitmap(R.id.w_line, it.line); v.setViewVisibility(R.id.w_line, View.VISIBLE) }
             return v

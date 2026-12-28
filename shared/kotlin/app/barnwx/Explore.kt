@@ -137,7 +137,7 @@ private fun plain(name: String) = name.removeSuffix(" Airport").replace(" Airpor
 
 @Composable internal fun Scroller(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), content = content)
 /** One of a row of choices; the chosen one scrolls into view when the page opens. */
-@Composable internal fun Choice(text: String, on: Boolean, go: () -> Unit) { val seen = remember { BringIntoViewRequester() }; LaunchedEffect(Unit) { if (on) { withFrameNanos {}; seen.bringIntoView() } }
+@Composable internal fun Choice(text: String, on: Boolean, seek: Boolean = true, go: () -> Unit) { val seen = remember { BringIntoViewRequester() }; LaunchedEffect(Unit) { if (on && seek) { withFrameNanos {}; seen.bringIntoView() } }
     Text(text, color = if (on) look().ink else look().soft, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1, modifier = Modifier.bringIntoViewRequester(seen).clickable(onClick = go).padding(horizontal = 8.dp, vertical = 10.dp)) }
 @Composable internal fun Head(text: String, note: String = "") = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Text(text, color = look().ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); if (note.isNotEmpty()) Text(note, color = look().soft, fontSize = 12.sp) }
 @Composable internal fun Small(text: String) = Text(text, color = look().soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))

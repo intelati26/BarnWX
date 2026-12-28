@@ -56,13 +56,14 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         onOpen = { from ->
             work("Importing") {
                 val got = from().use { Store.import(db.sql, it) }; val n = got.new
-                scope.launch { var marks = false; themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Units.load(db.sql); Names.load(db.sql); Places.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql); val had = Gauge.spans; Gauge.load(db.sql); marks = Gauge.spans != had }; if (n > 0 || marks) changed() }
+                scope.launch { var marks = false; themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Units.load(db.sql); Names.load(db.sql); Places.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql); val had = Gauge.spans; Gauge.load(db.sql); marks = Gauge.spans != had }; if (n > 0 || marks) changed(); if (withContext(Dispatchers.IO) { Airport.home(db.sql) } != null) Live.asked++ }
                 val cut = got.cut?.let { "That file is cut short: it could be read up to ${Daily.dayOf(it, zone).format(dayName)}, ${clockTime(it)}. For the rest, make a new backup and import that too. " } ?: ""
                 cut + if (n > 0) "Added $n readings" else "Nothing new: every reading in ${if (cut.isEmpty()) "that file" else "that part"} is already stored"
             }
         })
 
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (readings == 0L) Keys(db, true, changed)          // at the first start this comes before all else
         Text("Theme", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         themes.forEach { (value, name) ->
             Row(Modifier.fillMaxWidth().selectable(themeChoice == value) { themeChoice = value; Settings.set(db.sql, "theme", value) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -71,7 +72,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
             }
         }
         UnitsChoice(db.sql, changed)
-        Keys(db)
+        if (readings > 0) Keys(db, false, changed)
         if (Unused.list.isNotEmpty()) {
             Text("New or unreadable values", color = c.s2, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Text("These arrived but could not be stored. Report one that BarnWX should know at github.com/intelati26/BarnWX.", color = c.soft, fontSize = 13.sp)
@@ -108,12 +109,15 @@ private fun PlaceChoice(db: Db, id: String) = Row(Modifier.fillMaxWidth(), horiz
         Row(Modifier.selectable(on) { Places.set(db.sql, id, inside) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = on, onClick = null); Text("  $name", color = look().ink, fontSize = 15.sp) } }
 }
 
-/** The Ambient keys and what the last update did. */
+/** Where the readings come from, and what the last update did. An airport can only be chosen while [empty]. */
 @Composable
-private fun Keys(db: Db) {
+private fun Keys(db: Db, empty: Boolean, changed: () -> Unit) {
     val c = look()
-    val ready = remember(Live.asked) { Live.ready(db.sql) }
-    Text("Live readings", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    val airport = remember(Live.asked) { Airport.home(db.sql) }; val ready = remember(Live.asked) { Live.keyed(db.sql) }
+    Text(if (empty) "Your station" else "Live readings", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    if (airport != null) { AirportHome(db, airport, changed); return }
+    var public by remember { mutableStateOf(false) }
+    if (empty && !ready) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Choice("My Ambient station", !public, false) { public = false }; Choice("An airport near me", public, false) { public = true } }; if (public) { AirportChoice(db); return } }
     if (ready) {
         Text(if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" } + if (Live.left > 0) ". ${Live.left} older days still to fill in; this goes on while the app is open" else "", color = c.ink, fontSize = 14.sp)
         Text("While the app is open it looks for new readings every 5 minutes, and fills in whatever it missed. The keys stay on this $deviceName.", color = c.soft, fontSize = 13.sp)

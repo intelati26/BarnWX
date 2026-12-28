@@ -104,6 +104,8 @@ object Daily {
         fun slots(f: Field) = HashMap<Long, Double?>(r.t.size * 2).also { m -> for (i in r.t.indices) m[r.t[i] / 300] = if (r.has(f, i)) r[f, i] else null }
         val tempAt = slots(Field.TEMP); val presAt = slots(Field.PRES)
 
+        // hourly reports carry the rain of the hour before them
+        val (apart, each) = if (Airport.home(db) != null) 4500L to 60 else 1800L to 5
         for (day in days) {
             val start = midnight(day, zone); val end = midnight(day.plusDays(1), zone)
             val a = index(start); val b = index(end)
@@ -119,10 +121,10 @@ object Daily {
                     val v = r[Field.RDAY, i]; val p = prevRain
                     val inc = grown(p, v, r.t[i], zone)
                     prevRain = v to r.t[i]; rain += inc
-                    if (inc > 0) {                      // a wet spell: rain tips no more than 30 minutes apart
+                    if (inc > 0) {                      // a wet spell: rain tips no more than 30 minutes apart, or hours that follow each other
                         val last = lastWet
-                        if (last == null || r.t[i] - last > 1800) spell = r.t[i]
-                        lastWet = r.t[i]; wet = max(wet, (r.t[i] - spell) / 60 + 5)
+                        if (last == null || r.t[i] - last > apart) spell = r.t[i]
+                        lastWet = r.t[i]; wet = max(wet, (r.t[i] - spell) / 60 + each)
                     }
                 }
                 if (r.has(Field.LDAY, i)) {

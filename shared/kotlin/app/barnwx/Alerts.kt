@@ -33,8 +33,8 @@ class Alert(val event: String, val from: Long, val to: Long) {
  * The zone is looked up once from the position rounded to 0.1 degree; after that only the zone is asked about. Both settings end in _key, so they stay out of backups.
  */
 object Alerts {
-    private const val ZONE = "nws_zone_key"
-    private const val NAME = "nws_zone_name_key"
+    const val ZONE = "nws_zone_key"
+    const val NAME = "nws_zone_name_key"
     private const val ROOT = "https://api.weather.gov"
     private val events = setOf("Cold Weather Advisory", "Extreme Cold Warning", "Heat Advisory", "Extreme Heat Warning")
     class Zone(val id: String, val name: String)

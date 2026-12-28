@@ -67,7 +67,7 @@ fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" el
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -103,7 +103,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
             when {
                 h != null -> App(h, bench, added)
                 d != null && loaded -> Page {          // nothing is stored yet
-                    Text("No readings yet. Import a backup or add your Ambient keys to start.", color = look().ink, modifier = Modifier.padding(16.dp))
+                    Text("No readings yet. Choose where they come from, or import a backup below.", color = look().ink, modifier = Modifier.padding(16.dp))
                     DataScreen(d, 0, emptySet(), added)
                 }
                 else -> Text("Reading stored data", color = look().soft, modifier = Modifier.padding(16.dp))

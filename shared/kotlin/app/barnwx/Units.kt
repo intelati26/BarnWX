@@ -96,6 +96,6 @@ fun UnitsChoice(db: Sql, changed: () -> Unit) {
     Text("Units", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     Units.groups.forEach { g -> Row(verticalAlignment = Alignment.CenterVertically) {
         Text(g.name, color = c.soft, fontSize = 13.sp, modifier = Modifier.width(110.dp).padding(end = 4.dp))
-        Scroller { g.all.forEach { o -> Choice(o.name, o == g.now) { if (o != g.now) { g.set(db, o); changed() } } } } } }
-    Text("Readings are kept as Ambient sends them, so this can be changed at any time. Pressure is always in hPa.", color = c.soft, fontSize = 13.sp)
+        Scroller { g.all.forEach { o -> Choice(o.name, o == g.now, false) { if (o != g.now) { g.set(db, o); changed() } } } } } }
+    Text("Readings are kept as they arrive, so this can be changed at any time. Pressure is always in hPa.", color = c.soft, fontSize = 13.sp)
 }

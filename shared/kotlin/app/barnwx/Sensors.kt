@@ -118,7 +118,8 @@ class Tile(val key: String, val name: String, val value: String, val note: Strin
 fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
     fun any(vararg f: Field) = f.any { it in seen }
     val speed = speeds.firstOrNull { it in seen }; val from = listOf(Field.DIR, Field.DIR10, Field.DIR2).firstOrNull { it in seen }
-    val toward = from?.let { compass(r.last(it)) }; val gust = if (any(Field.GUST)) "gust ${Show.WIND.n(r.last(Field.GUST))}" else null
+    val toward = from?.let { compass(r.last(it)) }; val gusts = any(Field.GUST) && (speed == null || !r[Field.GUST].isEmpty() && !r[Field.GUST].last().isNaN())          // airports name a gust only when there is one
+    val gust = if (gusts) "gust ${Show.WIND.n(r.last(Field.GUST))}" else null
     if (speed != null || gust != null) add(Tile("wind", "Wind", if (speed != null) Show.WIND(r.last(speed)) else gust + Show.WIND.unit, listOfNotNull(toward, gust.takeIf { speed != null }).joinToString(), r[if (gust != null) Field.GUST else speed!!], 10f, (if (gust != null) "Gust, " else "Speed, ") + Show.WIND.short) { Show.WIND.n(it) })
     else if (from != null) add(Tile("wind", "Wind", toward!!, "direction only", FloatArray(r.size) { Float.NaN }, 1f, ""))
     if (any(Field.RH)) add(Tile("rh", "Humidity", "${num(r.last(Field.RH), 0)}%", "outdoor", r[Field.RH], 20f, "Humidity, %"))

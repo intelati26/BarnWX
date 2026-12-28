@@ -165,7 +165,7 @@ fun DroughtMapPage(h: Home, start: LocalDate?, close: () -> Unit) {
         if (spot != null && m != null) Text((if (tapped == null) "Blue dot: " else "Circle: ") + dmWords[remember(spot, m) { m.level(spot.x, spot.y) }] + (shift?.let { s -> ", " + remember(spot, s) { shiftText(s.now.level(spot.x, spot.y) - s.then.level(spot.x, spot.y)) } } ?: ""), color = c.ink, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).background(c.card.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
     }
     @Composable fun tools() {
-        Row(verticalAlignment = Alignment.CenterVertically) { Choice("Close", false, close); Choice("\u2212 year", false) { step(-52) }; Choice("\u2039 week", false) { step(-1) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Choice("Close", false, go = close); Choice("\u2212 year", false) { step(-52) }; Choice("\u2039 week", false) { step(-1) }
             Text(date.format(long), color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1); if (date < last) { Choice("week \u203A", false) { step(1) }; Choice("year +", false) { step(52) } } }
     }
     @Composable fun buttons() = Scroller {

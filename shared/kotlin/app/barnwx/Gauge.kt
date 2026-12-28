@@ -20,7 +20,7 @@ import java.time.format.DateTimeFormatter
  * themselves are never changed: taking the mark away brings the rain back. The dates are a setting, so they are part of every backup.
  */
 object Gauge {
-    private const val OFF = "rain_off"; private const val FINE = "rain_fine"
+    const val OFF = "rain_off"; const val FINE = "rain_fine"
     /** What the warning looks at: this many finished days, and at least [KNOWN] of them known at both places. */
     const val DAYS = 14; private const val KNOWN = 10
 

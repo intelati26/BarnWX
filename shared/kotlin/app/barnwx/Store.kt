@@ -113,18 +113,19 @@ object Store {
         n
     }
 
-    /** Stores the readings of an update that are not already there; returns how many were new. */
-    fun add(db: Sql, rows: List<Pair<Long, Array<Long?>>>): Int = change(db) { touched ->
+    /** Stores the readings of an update that are not already there; returns how many were new. With [over] those that are there are written again. */
+    fun add(db: Sql, rows: List<Pair<Long, Array<Long?>>>, over: Boolean = false): Int { var had = 0; return change(db) { touched ->
         val fields = Field.entries.filter { f -> rows.any { it.second[f.ordinal] != null } }
         addColumns(db, fields)
-        db.insert("INSERT OR IGNORE INTO obs (${(listOf("t") + fields.map { it.col }).joinToString(",")}) VALUES (?${",?".repeat(fields.size)})").use { st ->
+        db.insert("INSERT OR ${if (over) "REPLACE" else "IGNORE"} INTO obs (${(listOf("t") + fields.map { it.col }).joinToString(",")}) VALUES (?${",?".repeat(fields.size)})").use { st ->
             for ((t, v) in rows) {
+                if (over && db.query("SELECT 1 FROM obs WHERE t = ?", t) { it.next() }) had++
                 st.clear(); st.bind(1, t)
                 fields.forEachIndexed { i, f -> v[f.ordinal]?.let { st.bind(i + 2, it) } }
                 if (st.run()) touched(t)
             }
         }
-    }
+    } - had }
 
     /** Writes every reading to [out], which is left open; returns how many. The file is only finished when all of it is there: one that stops halfway is seen to be cut short. */
     fun export(db: Sql, out: OutputStream): Int {
@@ -197,6 +198,9 @@ object Store {
             val head = first?.split(',') ?: throw IOException(if (cut) "the file is cut short, before its first reading" else "the file is empty")
             if (head.firstOrNull() != "t" || head.none { it == Field.TEMP.col }) throw IOException("this is not a BarnWX backup")
             val cols = head.mapIndexedNotNull { i, name -> Field.entries.firstOrNull { it.col == name }?.let { i to it } }
+            // one database holds one station
+            val mine = Airport.home(db)?.id; val theirs = Airport.named(settings)
+            if (mine != theirs && (mine != null || Live.keyed(db) || db.query("SELECT 1 FROM obs LIMIT 1") { it.next() })) throw IOException("this backup is " + (if (theirs == null) "from a weather station" else "of the airport $theirs") + ", and here are readings of " + (if (mine == null) "your own station" else "the airport $mine; choose Change station first") + ". They are not mixed")
             val sql = "INSERT OR IGNORE INTO obs (t,${cols.joinToString(",") { it.second.col }}) VALUES (?${",?".repeat(cols.size)})"
             Unused.report(db, head.drop(1).filter { n -> Field.entries.none { it.col == n } }.map { Issue(it.take(60), "", "this version of BarnWX does not know that column of the backup", System.currentTimeMillis() / 1000) })
             val new = change(db) { touched ->

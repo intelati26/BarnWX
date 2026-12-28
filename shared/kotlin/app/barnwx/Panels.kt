@@ -86,7 +86,7 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
         val i = if (at == null || at < r.from || at > r.to) -1 else nearest(r.t, at)
         FlowRow(Modifier.padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             p.series.forEachIndexed { k, q ->
-                val v = if (i >= 0) vals[k][i] else vals[k].lastOrNull { !it.isNaN() } ?: Float.NaN
+                val v = if (i >= 0) vals[k][i] else if (q.label == "Gust" && usualStep(r.t) >= Airport.STEP) vals[k].lastOrNull() ?: Float.NaN else vals[k].lastOrNull { !it.isNaN() } ?: Float.NaN          // an airport names a gust only when there is one
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(8.dp)) { drawCircle(q.color(c)) }
                     Text(" ${q.label} ", color = c.soft, fontSize = 12.sp)

@@ -37,24 +37,12 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Rain gauge**: dates it did not work count as unknown rain, and a warning when it may be clogged. Radar rain from URMA fills in for the drought figures.
 - **Drought**: the Drought Monitor's history, map, change and discussion, six weeks of rain and heat against past years, and vapor pressure among the graphs.
 - **Nearby stations**: Weather Underground's personal stations around yours on a map and in a list, the odd ones marked, and up to three beside your own on a graph.
+- **An airport as home**, for people without a station: hourly reports from IEM, chosen by state or airport code, so no location is asked for. Every page works on them. One database holds one station: an airport can only be chosen while nothing is stored, and backups of another station are refused.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
 1. **First numbered release**: a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.)
-2. **Choose home** (below).
-
-## Choose home (for people without an Ambient station)
-On first start, pick where "home" comes from. Panels and cards show only the sensors that source has.
-
-| You have | Home can be | Key |
-|---|---|---|
-| Ambient station | your station, every sensor | Ambient |
-| Another station that uploads to Weather Underground | your station, or one nearby | your Weather Underground key |
-| No station | a nearby airport or public weather station (IEM, api.weather.gov) | none |
-
-- A Weather Underground key only goes to station owners, so the no-station path cannot depend on it.
-- Public stations usually report hourly or so, not every 5 minutes, and have no indoor, air quality or lightning sensors.
-- Picking by location sends only a position rounded to 0.1 degree, or let the user type a station code.
+2. **Another make of station as home**: one that uploads to Weather Underground, yours or a nearby one, with your Weather Underground key. Such a key only goes to station owners.
 
 ## Heat so far (sketch, not built)
 How hard the heat has been, 0 to 4, from the station's own readings. After NWS HeatRisk, which rates a forecast high and low against local thresholds that are not published; so this is a separate score and must not be called HeatRisk.

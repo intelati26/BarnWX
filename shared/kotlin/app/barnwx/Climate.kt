@@ -44,8 +44,8 @@ class DewNormals(val name: String, val miles: Int, private val mid: ShortArray, 
  * All of them are in the app (tools/normals.py), so finding the nearest sends nothing anywhere. Settings keep which stations are near, never the position.
  */
 object Climate {
-    private const val CHOSEN = "climate_station"
-    private const val NEAR = "climate_near"
+    const val CHOSEN = "climate_station"
+    const val NEAR = "climate_near"
     class Site(val id: String, val name: String, val lat: Double, val lon: Double, val years: Int, val index: Int)
 
     var normals by mutableStateOf<Normals?>(null)
@@ -150,7 +150,7 @@ internal fun closeText(v: Float) = Show.GAP.n(v, 1).removeSuffix(".0") + Show.GA
 @Composable
 fun CloseChoice(db: Db) = Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
     Text("Near average, within", color = look().soft, fontSize = 13.sp)
-    Units.close.forEach { v -> Choice(closeText(v), v == Climate.close) { Climate.close(db.sql, v) } }
+    Units.close.forEach { v -> Choice(closeText(v), v == Climate.close, false) { Climate.close(db.sql, v) } }
 }
 
 /** Which station the average comes from: the nearest ones, or any by name. */
@@ -164,7 +164,7 @@ fun ClimateChoice(db: Db) {
     Text(if (n == null) "Choose a long-term station to see which days are above or below average." else "${n.name}, ${n.years} years of 1991\u20132020", color = c.ink, fontSize = 14.sp)
     if (n != null) CloseChoice(db)
     if (n != null) Text(Climate.dew?.let { "Dew point normals: ${it.name}" + if (it.miles > 0) ", ${Show.FAR.words(it.miles.toFloat())} from there" else "" } ?: "No dew point normals within ${Show.FAR.words(100f)} of there", color = c.soft, fontSize = 13.sp)
-    Text("NOAA averages for 2,272 U.S. stations are part of the app. With Ambient keys the nearest is found on this $deviceName; your location is not sent anywhere, and only the names of the nearby stations are kept.", color = c.soft, fontSize = 13.sp)
+    Text("NOAA averages for 2,272 U.S. stations are part of the app. With Ambient keys or an airport the nearest is found on this $deviceName; your location is not sent anywhere, and only the names of the nearby stations are kept.", color = c.soft, fontSize = 13.sp)
     val shown = if (find.length >= 3) sites.filter { it.name.contains(find.trim(), ignoreCase = true) }.take(8) else near.mapNotNull { id -> sites.firstOrNull { it.id == id } }
     if (find.length < 3 && shown.isNotEmpty()) Text("Nearest first", color = c.soft, fontSize = 12.sp)
     shown.forEach { s ->

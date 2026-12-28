@@ -59,6 +59,10 @@ object Live {
             fetching = true
             val now = System.currentTimeMillis() / 1000
             try {
+                if (withContext(Dispatchers.IO) { Airport.home(db) } != null) {
+                    refresh(db, now); said = "Refreshed at ${clockTime(now)}" + (withContext(Dispatchers.IO) { newest(db) }?.let { ": the airport last reported at ${clockTime(it)}" } ?: ""); failed = false
+                    tell(); return@LaunchedEffect
+                }
                 val id = station(db)
                 val mine = get(db, "").firstOrNull { ((it as? JsonObject)?.get("macAddress") as? JsonPrimitive)?.contentOrNull == id } as? JsonObject
                 val got = (mine?.get("lastData") as? JsonObject)?.let { parse(JsonArray(listOf(it))).firstOrNull() }
@@ -84,7 +88,14 @@ object Live {
     private class Refused(m: String) : IOException(m)
 
     private fun key(db: Sql, name: String) = Settings.get(db, name)?.ifBlank { null } ?: System.getenv(name.uppercase())?.ifBlank { null }
-    fun ready(db: Sql) = key(db, API_KEY) != null && key(db, APP_KEY) != null
+    /** With the user's own station's keys. */
+    fun keyed(db: Sql) = key(db, API_KEY) != null && key(db, APP_KEY) != null
+    /** There is somewhere to fetch from: an airport, or a station with its keys. */
+    fun ready(db: Sql) = Airport.home(db) != null || keyed(db)
+    /** Runs [block] while no update is under way. */
+    private suspend fun <T> alone(block: suspend () -> T): T = one.withLock { block() }
+    /** Gives up the airport that is home. */
+    suspend fun leave(db: Db) { stop(); last = null; progress = ""; alone { withContext(Dispatchers.IO) { Airport.leave(db); Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql); Gauge.load(db.sql) }; left = 0 }; latest = null; said = ""; failed = false; asked++ }
 
     fun setKeys(db: Sql, api: String, app: String) {
         Settings.set(db, API_KEY, api.trim()); Settings.set(db, APP_KEY, app.trim()); Settings.remove(db, STATION); asked++
@@ -106,7 +117,7 @@ object Live {
                         val n = refresh(db, now) { tell() }
                         said = "Checked at ${clockTime(now)}: " + if (n == 0) "nothing new" else if (n == 1) "1 new reading" else "$n new readings"
                         failed = false
-                        if (!located && withContext(Dispatchers.IO) { !Climate.known(db) }) { located = true; findStation(db) }          // set up before this was part of the app
+                        if (!located && withContext(Dispatchers.IO) { !Climate.known(db) && Airport.home(db) == null }) { located = true; findStation(db) }          // set up before this was part of the app
                         // the widget's background update may have stored some just before
                         if (n == 0 && withContext(Dispatchers.IO) { newest(db) ?: 0 } > seen) tell()
                     } catch (e: IOException) {
@@ -115,7 +126,9 @@ object Live {
                     } finally { busy = false }
                     // a reading shows up within a minute of its mark; the random part keeps two devices from asking at the same moment
                     val at = System.currentTimeMillis()
-                    val next = at + 300_000 - at % 300_000 + 60_000 + Random.nextLong(45_000)
+                    var next = at + 300_000 - at % 300_000 + 60_000 + Random.nextLong(45_000)
+                    // an airport's next report is out an hour and a few minutes after its last; one that is late is asked about every 10 minutes
+                    if (withContext(Dispatchers.IO) { Airport.home(db) } != null) next = maxOf(withContext(Dispatchers.IO) { newest(db) ?: 0 }.let { (it + Airport.STEP + 480) * 1000 }, at + 540_000) + Random.nextLong(60_000)
                     // meanwhile the older days; the first is needed at once for the change from yesterday, the rest are shown now and then
                     var days = 0
                     try { while (System.currentTimeMillis() < next && fill(db)) if (days++ % 25 == 0) tell() } catch (e: IOException) { said = "$said. Older days wait: ${e.why}" }
@@ -138,7 +151,10 @@ object Live {
         if (want != null) return
         want = w; last = w; progress = "Starting"
         work = behind.launch {
-            try { progress = if (w.area) Area.backfill(db, w.back, { progress = it }) { stored++ } else history(db, w.back) { stored++ } } catch (e: IOException) { progress = "$progress. Stopped: ${e.why}. Start it again to carry on." }
+            try { progress = if (w.area) Area.backfill(db, w.back, { progress = it }) { stored++ } else {
+                val s = withContext(Dispatchers.IO) { Airport.home(db) }; val from = withContext(Dispatchers.IO) { oldest(db) } ?: (System.currentTimeMillis() / 1000)
+                if (s == null) history(db, w.back) { stored++ } else Airport.history(db, s, from, w.back, { progress = it }, { alone(it) }) { stored++ }
+            } } catch (e: IOException) { progress = "$progress. Stopped: ${e.why}. Start it again to carry on." }
             finally { if (want === w) want = null; stored++ }
         }
     }
@@ -220,6 +236,7 @@ object Live {
     @Volatile private var opening = true
 
     private suspend fun update(db: Sql, now: Long, stored: () -> Unit): Int {
+        withContext(Dispatchers.IO) { Airport.home(db)?.let { it to newest(db) } }?.let { (s, last) -> return Airport.update(db, s, last, now).also { if (it > 0) stored() } }
         val station = station(db)
         val most = withContext(Dispatchers.IO) {
             // up to here everything is stored, asked for, or already among the gaps
@@ -244,6 +261,7 @@ object Live {
     suspend fun fill(db: Sql): Boolean = one.withLock {
         while (true) {
             val (from, to) = withContext(Dispatchers.IO) { count(db); Gaps.all(db).maxByOrNull { it.second } } ?: return@withLock false
+            withContext(Dispatchers.IO) { Airport.home(db) }?.let { Airport.fill(db, it, from to to); withContext(Dispatchers.IO) { count(db) }; return@withLock true }
             val start = maxOf(from, to - WINDOW)
             val held = withContext(Dispatchers.IO) { db.query("SELECT COUNT(*) FROM obs WHERE t > ? AND t <= ?", start, to) { it.next(); it.getLong(0) } }
             if (held < (to - start) / 300 - (if (to - start > 3600) 2 else 0)) { val rows = page(db, station(db), to); withContext(Dispatchers.IO) { Store.add(db, rows); Gaps.done(db, start, to); count(db) }; return@withLock true }
@@ -258,8 +276,9 @@ object Live {
         return ((at?.get("lat") as? JsonPrimitive)?.doubleOrNull ?: return null) to ((at["lon"] as? JsonPrimitive)?.doubleOrNull ?: return null)
     }
 
-    /** The station's latitude and longitude, asked for when needed and never stored. */
+    /** The station's latitude and longitude, asked for when needed and never stored; an airport's is known. */
     suspend fun position(db: Sql): Pair<Double, Double>? {
+        withContext(Dispatchers.IO) { Airport.home(db) }?.let { return it.lat to it.lon }
         withTimeoutOrNull(5000) { while (opening) delay(50) }
         return place(get(db, "").map { it.jsonObject })
     }
