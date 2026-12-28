@@ -104,7 +104,7 @@ internal fun ThisDate(p: Past, mine: Past, a: Value, own: Boolean, name: String)
         val y0 = at.value?.plus(first)
         Marks { if (y0 != null) Tag(c.s1, "$y0", say(by[y0]?.v ?: Float.NaN, a), true) else Tag(c.s2, "${on.year}", say(now?.v ?: Float.NaN, a), true); your?.let { Tag(c.s3, "Your station", say(it.v, a), true) }; if (rest.isNotEmpty()) Tag(c.ink, "Average", say(avg, a, if (a.temp) 1 else a.dec)) }
         Frame(n, all.map { it.v } + listOfNotNull(your?.v), (0 until n).filter { (first + it) % (if (n > 60) 20 else if (n > 20) 10 else if (n > 6) 5 else 1) == 0 }.map { it to "${first + it}" }, at, if (a.temp) "\u00B0" else "", !a.temp, 190, a.show) { x, y, w ->
-            if (!sd.isNaN() && a.temp) drawRect(c.mute.copy(alpha = 0.35f), Offset(x(0) - w / 2, y(avg + sd)), Size(size.width - x(0) + w / 2, y(avg - sd) - y(avg + sd)))
+            if (!sd.isNaN() && a.temp) drawRect(c.usual, Offset(x(0) - w / 2, y(avg + sd)), Size(size.width - x(0) + w / 2, y(avg - sd) - y(avg + sd)))
             if (rest.isNotEmpty()) drawLine(c.ink, Offset(x(0) - w / 2, y(avg)), Offset(size.width, y(avg)), 1.5.dp.toPx())
             if (a.temp) rest.forEach { drawCircle(c.s1, 2.5.dp.toPx(), Offset(x(it.year - first), y(it.v))) } else rest.forEach { if (it.v > 0) drawRect(c.s1, Offset(x(it.year - first) - w * 0.4f, y(it.v)), Size(max(1f, w * 0.8f), y(0f) - y(it.v))) }
             now?.let { drawCircle(c.card, 6.dp.toPx(), Offset(x(it.year - first), y(it.v))); drawCircle(c.s2, 4.5.dp.toPx(), Offset(x(it.year - first), y(it.v))) }

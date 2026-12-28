@@ -447,7 +447,7 @@ private fun ByHour(gaps: List<AreaHour>) {
     Text("Through the day, ${Show.TEMP.short} against the area", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
     Marks { Tag(c.s1, hourOf(i), Show.GAP.off(r[i].mean, 1)); Tag(c.mute, "8 of 10", "${off(Show.GAP.to(r[i].lo), 1)} to ${Show.GAP.off(r[i].hi, 1)}") }
     Frame(24, listOf(0f) + r.flatMap { listOf(it.lo, it.hi) }, (0 until 24 step 6).map { it to hourOf(it) }, at, "\u00B0", true, 150, Show.GAP) { x, y, _ ->
-        band(FloatArray(24) { r[it].lo }, FloatArray(24) { r[it].hi }, c.mute.copy(alpha = 0.4f), x, y); drawLine(c.soft, Offset(x(0), y(0f)), Offset(size.width, y(0f)), 1.5.dp.toPx()); curve(FloatArray(24) { r[it].mean }, c.s1, 2.5f, x, y) }
+        band(FloatArray(24) { r[it].lo }, FloatArray(24) { r[it].hi }, c.usual, x, y); drawLine(c.soft, Offset(x(0), y(0f)), Offset(size.width, y(0f)), 1.5.dp.toPx()); curve(FloatArray(24) { r[it].mean }, c.s1, 2.5f, x, y) }
 }
 
 /** Every hour's difference against how warm it was: a tilt means the station swings more or less than the area. */
@@ -462,7 +462,7 @@ private fun Scatter(gaps: List<AreaHour>) {
         val left = 34.dp.toPx(); val foot = 16.dp.toPx(); val top = 6.dp.toPx(); val w = size.width - left - 8.dp.toPx(); val h = size.height - top - foot
         fun x(v: Float) = left + w * (v - a) / (b - a)
         fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
-        drawRect(c.mute.copy(alpha = 0.3f), Offset(left, y(f.hi.coerceAtMost(hi))), androidx.compose.ui.geometry.Size(w, y(f.lo.coerceAtLeast(lo)) - y(f.hi.coerceAtMost(hi))))
+        drawRect(c.usual, Offset(left, y(f.hi.coerceAtMost(hi))), androidx.compose.ui.geometry.Size(w, y(f.lo.coerceAtLeast(lo)) - y(f.hi.coerceAtMost(hi))))
         levels(m, style, c.grid, up.marks, left, ::y, left + w) { Show.GAP.off(it) }
         for (v in across) if (v in a..b) { val t = m.measure(Show.TEMP(v), style); drawText(t, topLeft = Offset((x(v) - t.size.width / 2).coerceAtMost(size.width - t.size.width), top + h + 2.dp.toPx())) }
         drawPoints(gaps.map { Offset(x(it.area), y(it.gap)) }, androidx.compose.ui.graphics.PointMode.Points, c.s1.copy(alpha = 0.18f), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)

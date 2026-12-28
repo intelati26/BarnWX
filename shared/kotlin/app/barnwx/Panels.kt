@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -46,6 +47,13 @@ private val lightLook = Look(Color(0xFFF3F3F3), Color.White, Color(0xFF191919), 
 private val darkLook = Look(Color.Black, Color(0xFF191919), Color(0xFFEFEFEF), Color(0xFF9C9C9C), Color(0xFF333333), Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFF55595D))
 // OLED: every surface truly black, so those pixels are off; cards are told apart by their outline
 private val oledLook = Look(Color.Black, Color.Black, Color(0xFFD6D6D6), Color(0xFF8E8E8E), Color(0xFF2A2A2A), Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFF44484B))
+
+/** What is usual, behind the lines of a graph: [far] reaches the records, and [usual] is what most days keep to, drawn over it or alone. Veils, so that the grid shows through; strong enough to see on every theme. */
+private val Look.dark get() = ink.red > 0.5f
+val Look.far get() = if (dark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.08f)
+val Look.usual get() = if (dark) Color.White.copy(alpha = 0.21f) else Color.Black.copy(alpha = 0.15f)
+/** The same as they come out on a card, for the legend. */
+val Look.farKey get() = far.compositeOver(card); val Look.usualKey get() = usual.compositeOver(farKey)
 
 /** The theme setting and its choices; "auto" follows the device. */
 val themes = listOf("auto" to followName, "light" to "Light gray", "dark" to "Dark", "oled" to "OLED black")
@@ -130,7 +138,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         val lo = scale.lo; val span = (r.to - r.from).toFloat()
         fun x(t: Long) = l + w * (t - r.from) / span
         fun y(v: Float) = top + h * (1 - scale.up(v))
-        band?.let { all -> val path = Path(); all.forEachIndexed { i, (t, _, b) -> if (i == 0) path.moveTo(x(t), y(b)) else path.lineTo(x(t), y(b)) }; all.asReversed().forEach { (t, a, _) -> path.lineTo(x(t), y(a)) }; path.close(); drawPath(path, c.mute.copy(alpha = 0.35f)) }
+        band?.let { all -> val path = Path(); all.forEachIndexed { i, (t, _, b) -> if (i == 0) path.moveTo(x(t), y(b)) else path.lineTo(x(t), y(b)) }; all.asReversed().forEach { (t, a, _) -> path.lineTo(x(t), y(a)) }; path.close(); drawPath(path, c.usual) }
         levels(measurer, style, c.grid, scale.marks, l, ::y) { v -> if (p.direction) compass(v % 360f) else if (p.words != null) p.text(v) else scale.say(v) }
         times(measurer, style, c.grid, hours, l, top, top + h, ::x)
         // the first series named is the main one, so lines are drawn last to first

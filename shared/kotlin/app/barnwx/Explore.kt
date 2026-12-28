@@ -272,13 +272,13 @@ internal fun Pacing(p: Past, mine: Past, a: Ask, own: Boolean, note: String? = n
     fun t(v: Float) = amount(v, a.value, a.way)
     Card {
         Head(title(a) + ", so far", days(i, s.july))
-        Marks { Tag(c.s2, a.name(s.year), t(s.now[i])); if (me != null) Tag(c.s3, "Your station", t(me[i])); Tag(c.ink, if (s.years == 1) "The other year" else "Average", t(s.avg[i])); if (s.years >= 5) Tag(c.mute, "8 of 10 years", "${short(s.p10[i], a)} to ${short(s.p90[i], a)}") }
+        Marks { Tag(c.s2, a.name(s.year), t(s.now[i])); if (me != null) Tag(c.s3, "Your station", t(me[i])); Tag(c.ink, if (s.years == 1) "The other year" else "Average", t(s.avg[i])); if (s.years >= 5) Tag(c.usualKey, "8 of 10 years", "${short(s.p10[i], a)} to ${short(s.p90[i], a)}") }
         Frame(366, listOf(*s.low.toTypedArray(), *s.high.toTypedArray(), *s.now.toTypedArray(), *(me ?: FloatArray(0)).toTypedArray()), monthNames(s.july), at, if (a.value.temp && a.way != Way.DAYS) "\u00B0" else "", !(a.value.temp && a.way != Way.DAYS), show = a.scale) { x, y, _ ->
-            if (s.years > 2) { band(s.low, s.high, c.mute.copy(alpha = 0.3f), x, y); band(s.p10, s.p90, c.mute.copy(alpha = 0.7f), x, y) }
+            if (s.years > 2) { band(s.low, s.high, c.far, x, y); band(s.p10, s.p90, c.usual, x, y) }
             curve(s.avg, c.ink, 1.5f, x, y); me?.let { curve(it, c.s3, 2f, x, y) }; curve(s.now, c.s2, 2.5f, x, y)
         }
         note?.let { Small(it) }
-        if (s.years == 1) Small("Only one whole year to compare with so far.") else Small((if (s.years > 2) "Pale gray reaches the lowest and highest of ${s.years} years" else "The average is of 2 years") + (if (s.july) ", each from 1 July." else ".") + " On ${days(i, s.july)} they run from ${short(s.low[i], a)} to ${short(s.high[i], a)}.")
+        if (s.years == 1) Small("Only one whole year to compare with so far.") else Small((if (s.years > 2) "The outer gray reaches the lowest and highest of ${s.years} years" else "The average is of 2 years") + (if (s.july) ", each from 1 July." else ".") + " On ${days(i, s.july)} they run from ${short(s.low[i], a)} to ${short(s.high[i], a)}.")
         if (me != null && me[0].isNaN() && me.any { !it.isNaN() }) Small("Your station's line starts with its first whole day of that year.")
     }
 }
@@ -289,14 +289,16 @@ private fun Range(p: Past, mine: Past, a: Ask, own: Boolean) {
     val r = figured(p, mine, a) { Triple(Study.usual(p, a.value), Study.latest(p, a.value), if (own) null else Study.latest(mine, a.value)) }; if (r == null) { Wait(); return }; val (u, now, me) = r
     val i = at.value ?: (now.indexOfLast { !it.isNaN() }.coerceAtLeast(0)); val year = p.on.last() / 10000
     fun t(v: Float) = if (v.isNaN()) "-" else Show.TEMP(v)
+    // a home station's own average is of a few years only; the 1991-2020 normal beside it says what is usual here
+    val n = if (own) Climate.normals else null; val normal = remember(n, a.value) { n?.let { FloatArray(366) { k -> val d = slotDate(k, false); when (a.value) { Value.HIGH -> it.high(d); Value.LOW -> it.low(d); else -> (it.high(d) + it.low(d)) / 2 } } } }
     Card {
         Head(a.value.label + " through the year", days(i, false))
-        Marks { Tag(c.s2, "$year", t(now[i])); if (me != null) Tag(c.s3, "Your station", t(me[i])); Tag(c.ink, "Average", t(u.mid[i])); Tag(c.mute, "8 of 10 days", "${t(u.p10[i])} to ${t(u.p90[i])}") }
-        Frame(366, listOf(*u.low.toTypedArray(), *u.high.toTypedArray(), *(me ?: FloatArray(0)).toTypedArray()), monthNames(false), at, "\u00B0", show = Show.TEMP) { x, y, _ ->
-            band(u.low, u.high, c.mute.copy(alpha = 0.3f), x, y); band(u.p10, u.p90, c.mute.copy(alpha = 0.7f), x, y); curve(u.mid, c.ink, 1.5f, x, y)
+        Marks { Tag(c.s2, "$year", t(now[i])); if (me != null) Tag(c.s3, "Your station", t(me[i])); if (normal != null) Tag(c.s1, "Normal, 1991\u20132020", t(normal[i])); Tag(c.ink, if (own) "Your average" else "Average", t(u.mid[i])); Tag(c.usualKey, "8 of 10 days", "${t(u.p10[i])} to ${t(u.p90[i])}"); Tag(c.farKey, "Records", "${t(u.low[i])} to ${t(u.high[i])}") }
+        Frame(366, listOf(*u.low.toTypedArray(), *u.high.toTypedArray(), *(me ?: FloatArray(0)).toTypedArray(), *(normal ?: FloatArray(0)).toTypedArray()), monthNames(false), at, "\u00B0", show = Show.TEMP) { x, y, _ ->
+            band(u.low, u.high, c.far, x, y); band(u.p10, u.p90, c.usual, x, y); curve(u.mid, c.ink, 1.5f, x, y); normal?.let { curve(it, c.s1, 2.5f, x, y) }
             me?.let { curve(it, c.s3, 1.2f, x, y) }; curve(now, c.s2, 1.2f, x, y)
         }
-        Small((if (u.low[i].isNaN()) "No ${days(i, false)} is stored yet. " else "Records for ${days(i, false)}: ${t(u.low[i])} in ${u.lowYear[i]} and ${t(u.high[i])} in ${u.highYear[i]}. ") + "Pale gray reaches the records; the darker band holds 8 of 10 days within a week of the date.")
+        Small((if (u.low[i].isNaN()) "No ${days(i, false)} is stored yet. " else "Records for ${days(i, false)}: ${t(u.low[i])} in ${u.lowYear[i]} and ${t(u.high[i])} in ${u.highYear[i]}. ") + "The outer gray reaches the records; the inner band holds 8 of 10 days within a week of the date." + (n?.let { " The normal is for ${it.name}." } ?: ""))
     }
 }
 

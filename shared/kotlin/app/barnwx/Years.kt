@@ -134,7 +134,7 @@ private fun YearGraph(days: List<Day>, n: Normals?, range: Pair<Float, Float>, p
             val band = Path(); val all = (0 until SLOTS).map { LocalDate.of(2020, 1, 1).plusDays(it.toLong()) }
             all.forEachIndexed { i, d -> if (i == 0) band.moveTo(x(0), y(n.high(d), h)) else band.lineTo(x(i), y(n.high(d), h)) }
             all.indices.reversed().forEach { band.lineTo(x(it), y(n.low(all[it]), h)) }; band.close()
-            drawPath(band, c.grid)
+            drawPath(band, c.usual)
         }
         for (d in days) {
             val v = n?.off(d); val color = if (n == null) c.s1 else if (v == null || abs(v) <= Climate.close) c.soft else if (v > 0) c.s2 else c.s1
