@@ -59,6 +59,13 @@ fun rememberFiles(onSave: (() -> OutputStream, () -> InputStream) -> Unit, onOpe
         { ask("Import a backup", FileDialog.LOAD, null)?.let { f -> onOpen { f.inputStream() } } })
 }
 
+/** Saves a picture where the user says. */
+@Composable
+fun rememberGive(): suspend (String, ByteArray) -> Unit = { name, data ->
+    val d = FileDialog(null as Frame?, "Save station check", FileDialog.SAVE).apply { file = name; isVisible = true }
+    d.file?.let { File(d.directory, it).writeBytes(data) }
+}
+
 /** The database in the user's data folder (or BARNWX_HOME), seeded from the file prep_db.py makes; run that again and the next start adds what is new. */
 class ComputerPlace : Place {
     private val home = System.getProperty("user.home")

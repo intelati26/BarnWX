@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
@@ -109,6 +110,7 @@ fun Compare(h: Home, open: (Int) -> Unit) {
                 a.r.size == 0 -> Text("No readings on these days", color = c.soft, fontSize = 13.sp)
                 else -> Graphs(a, span, dew, t0, t1, cursor)
             }
+            if (a != null && a.r.size > 0 && !dew) CheckButton(h, a, t0, t1, back == 0)
         }
         val a = data?.takeIf { it.first == key }?.second
         if (a != null && a.days.isNotEmpty()) Card {
@@ -123,6 +125,21 @@ fun Compare(h: Home, open: (Int) -> Unit) {
         Card { AreaCard(h) { d -> index[d]?.let(open) } }
         Card { AreaBack(h.db.sql, YearMonth.from(start)) }
     }
+}
+
+/** Hands the shown days to other apps as a picture, a check of the station in the manner of plotter.py. */
+@Composable
+private fun CheckButton(h: Home, a: Against, t0: Long, t1: Long, live: Boolean) {
+    val c = look(); val scope = rememberCoroutineScope(); val give = rememberGive(); var said by remember(t0) { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.TextButton({ busy = true; scope.launch {
+            said = try { val from = maxOf(t0, h.days.minOf { it.start }); val r = withContext(Dispatchers.IO) { h.db.readings(t0, t1, "check", listOf(Field.TEMP, Field.WIND, Field.SOLAR, Field.RDAY)) }
+                val end = if (live) System.currentTimeMillis() / 1000 else t1 - 1; val svg = Area.check(h.db, r, from, end, live) { said = it }.let { k -> withContext(Dispatchers.Default) { k.svg() } }
+                give("barnwx-check-" + java.time.Instant.ofEpochSecond(end).atOffset(java.time.ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm")) + ".svg", svg.toByteArray()); ""
+            } catch (e: java.io.IOException) { "Stopped: ${e.message}" } finally { busy = false } } }, enabled = !busy) { Text("Share station check (SVG)") }
+        Text(said, color = c.soft, fontSize = 12.sp)
+    }
+    Text("In that picture the difference is model minus station, as in plotter.py: above 0 your station reads colder. Times are UTC.", color = c.soft, fontSize = 11.sp)
 }
 
 @Composable

@@ -46,6 +46,17 @@ fun rememberFiles(onSave: (() -> OutputStream, () -> InputStream) -> Unit, onOpe
     return Files({ name, write -> share(context, name, write) }, { save.launch(it) }, { open.launch(arrayOf("*/*")) })
 }
 
+/** Hands a picture to another app: its name, and the file whole. */
+@Composable
+fun rememberGive(): suspend (String, ByteArray) -> Unit {
+    val context = LocalContext.current.applicationContext
+    return { name, data ->
+        val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { File(context.cacheDir, "backup").apply { mkdirs(); listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() } }.let { File(it, name) }.apply { writeBytes(data) } }
+        val send = Intent(Intent.ACTION_SEND).setType("image/svg+xml").putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(context, "${context.packageName}.files", f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(send, "Share station check").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
 private fun share(context: Context, name: String, write: (OutputStream) -> Int): Int {
     val dir = File(context.cacheDir, "backup").apply { mkdirs() }
     // another app may still be reading the one shared before: it is left for a day, and one of the same name is replaced whole

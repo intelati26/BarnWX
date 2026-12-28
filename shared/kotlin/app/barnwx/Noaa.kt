@@ -86,28 +86,43 @@ object Noaa {
         return ((c * 9 / 5 + 32) * 10).roundToInt()
     }
 
-    /** Temperature and dew point at [t], a full hour, in one square; null if NOAA has no file for it. [kind]: urma or rtma. */
-    fun hour(host: String, kind: String, t: Long, row: Int, col: Int): Pair<Int, Int>? {
+    /** The file of the hour [t], where its temperature map begins, and that map; null if NOAA has no such file. [kind]: urma or rtma. */
+    private fun temperature(host: String, kind: String, t: Long): Triple<String, Long, Pair<Map, Pair<Double, Double>>>? {
         val z = Instant.ofEpochSecond(t).atZone(ZoneOffset.UTC)
         val url = "${host.format(kind)}/${kind}2p5.${path.format(z)}/${kind}2p5.t${"%02d".format(java.util.Locale.ROOT, z.hour)}z.2dvaranl_ndfd.grb2_wexp"
         fun at(p: Long) = bytes(url, p, 200)
-        var spot = spots[kind]; var temp: Pair<Map, Pair<Double, Double>>? = null
-        if (spot != null) temp = map(at(spot) ?: return null, spot, z)?.takeIf { it.first.what == TEMP }
-        if (temp == null) {
-            val index = bytes("$url.idx", 0, 20_000)
-            if (index != null) spot = index.decodeToString().lines().firstOrNull { ":TMP:2 m above ground:" in it }?.split(':')?.get(1)?.toLongOrNull() ?: throw odd()
-            else if (t >= INDEXED) return null
-            else {                                             // no index: go from map to map
-                var p = 0L; spot = null
-                for (i in 1..10) { val m = map(at(p) ?: return null, p, z)?.first ?: break; if (m.what == TEMP) { spot = p; break }; p += m.length }
-            }
-            if (spot == null) throw odd()
-            temp = map(at(spot) ?: return null, spot, z)?.takeIf { it.first.what == TEMP } ?: throw odd()
-            spots[kind] = spot
+        var spot = spots[kind]
+        if (spot != null) map(at(spot) ?: return null, spot, z)?.takeIf { it.first.what == TEMP }?.let { return Triple(url, spot!!, it) }
+        val index = bytes("$url.idx", 0, 20_000)
+        if (index != null) spot = index.decodeToString().lines().firstOrNull { ":TMP:2 m above ground:" in it }?.split(':')?.get(1)?.toLongOrNull() ?: throw odd()
+        else if (t >= INDEXED) return null
+        else {                                                 // no index: go from map to map
+            var p = 0L; spot = null
+            for (i in 1..10) { val m = map(at(p) ?: return null, p, z)?.first ?: break; if (m.what == TEMP) { spot = p; break }; p += m.length }
         }
-        val next = spot!! + temp.first.length                   // the dew point is always the map after it
-        val dew = map(at(next) ?: throw odd(), next, z)?.takeIf { it.first.what == DEW } ?: throw odd()
+        if (spot == null) throw odd()
+        val temp = map(at(spot) ?: return null, spot, z)?.takeIf { it.first.what == TEMP } ?: throw odd()
+        spots[kind] = spot
+        return Triple(url, spot, temp)
+    }
+
+    /** Temperature and dew point at [t], a full hour, in one square; null if NOAA has no file for it. */
+    fun hour(host: String, kind: String, t: Long, row: Int, col: Int): Pair<Int, Int>? {
+        val (url, spot, temp) = temperature(host, kind, t) ?: return null
+        val next = spot + temp.first.length                     // the dew point is always the map after it
+        val dew = map(bytes(url, next, 200) ?: throw odd(), next, Instant.ofEpochSecond(t).atZone(ZoneOffset.UTC))?.takeIf { it.first.what == DEW } ?: throw odd()
         return value(url, temp, row, col) to value(url, dew, row, col)
+    }
+
+    /** How much the temperatures of a square and the eight around it differ: their standard deviation, F. Reads three whole rows, about 12 KB. Null without a file, or at the map's edge. */
+    fun spread(host: String, kind: String, t: Long, row: Int, col: Int): Float? {
+        if (row !in 1..NY - 2 || col !in 1..NX - 2) return null
+        val (url, _, found) = temperature(host, kind, t) ?: return null; val (m, scale) = found
+        val start = (NY - 2L - row) * NX * m.bits; val shift = (start % 8).toInt(); val n = ((shift + 3L * NX * m.bits + 7) / 8).toInt()          // from the row south of it
+        val b = bytes(url, m.data + start / 8, n); if (b == null || b.size != n) throw odd()
+        val nine = (0..2).flatMap { r -> (-1..1).map { c -> val r0 = Bits(b, shift + (r.toLong() * NX + col + c) * m.bits); (m.ref + r0.next(m.bits) * scale.first) * scale.second } }
+        if (nine.any { it !in 183.0..343.0 }) throw odd()
+        val mean = nine.average(); return (sqrt(nine.sumOf { (it - mean) * (it - mean) } / 9) * 9 / 5).toFloat()
     }
 
     // ---- maps packed in groups, with each number told as the change from the one before: rain and HRRR. They have to be read from the start (the south) up to the wanted row

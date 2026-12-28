@@ -192,6 +192,23 @@ object Area {
         return if (row in 0 until ny && col in 0 until nx) row to col else null
     }
 
+    private val spreads = java.util.concurrent.ConcurrentHashMap<Long, Float>()          // 0.01 MB each, and only for a picture: not stored
+
+    /**
+     * The picture of [from] to [now] for [Check]. [say] is told how far it is. [live]: [now] is now, so RTMA and the guess belong in it.
+     * How much the squares around the station differ is fetched for up to a week, 0.3 MB a day; it is left out where it cannot be had.
+     */
+    suspend fun check(db: Db, r: Readings, from: Long, now: Long, live: Boolean, say: (String) -> Unit): Check = withContext(Dispatchers.IO) {
+        val end = hours.first.lastOrNull() ?: 0; val q = quick; val (at, model) = run { val a = hours.first.indices.filter { hours.first[it] in from - HOUR..now + HOUR }; val b = q?.t?.indices?.filter { q.t[it] > end && q.t[it] in from - HOUR..now + HOUR }.orEmpty()
+            (a.map { hours.first[it] } + b.map { q!!.t[it] }).toLongArray() to (a.map { hours.second[it] } + b.map { q!!.temp[it] }).toFloatArray() }
+        val cell = Settings.get(db.sql, CELL)?.split(',')?.map { it.toInt() }; val place = files
+        if (cell != null && place != null && now - from <= 8 * 24 * HOUR) { val lack = at.filter { it !in spreads }; val four = Semaphore(4); val done = java.util.concurrent.atomic.AtomicInteger(); val failed = java.util.concurrent.atomic.AtomicInteger()
+            coroutineScope { lack.forEach { t -> launch { four.withPermit { ensureActive(); if (failed.get() < 5) try { Noaa.spread(place, if (t > end) "rtma" else "urma", t, cell[0], cell[1])?.let { spreads[t] = it } } catch (e: IOException) { failed.incrementAndGet() }; say("Fetching the squares around, ${done.incrementAndGet()} of ${lack.size}") } } } } }
+        say("Drawing"); val g = if (live && guessed != null) guess else null; val site = Climate.place; val day = r.rainTotal; var was = Float.NaN
+        val rain = FloatArray(r.size) { val v = day[it]; val more = if (v.isNaN()) Float.NaN else if (was.isNaN()) 0f else v - was; if (!v.isNaN()) was = v; more }
+        Check(from, now, zone, r.t, r[Field.TEMP], r.get(Field.WIND), rain, r[Field.SOLAR], Sun.sky?.line(r.t), at, model, FloatArray(at.size) { spreads[at[it]] ?: Float.NaN }, end.takeIf { it > 0 && it <= now }, g?.t ?: LongArray(0), g?.temp ?: FloatArray(0), site?.let { (lat, lon) -> { s: Long -> Sun.height(s, lat, lon) } })
+    }
+
     private class Stop(m: String) : IOException(m)
     private class Spent : Exception()                          // not worth trying again today
 
