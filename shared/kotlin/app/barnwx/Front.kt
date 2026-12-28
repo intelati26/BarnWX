@@ -80,6 +80,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
         SixWeeksCard(h) { open("drought") }
         GaugeWarning { open("drought") }
 
+        WatchCard(h, settings)
         val leak = leaks(r, h.seen)
         if (leak.isNotEmpty()) Card(Modifier.clickable { open("leak") }) { Text("Water leak: ${leak.joinToString { leakName(it) }}", color = c.s2, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         // anything the station sent within the last day that could not be used

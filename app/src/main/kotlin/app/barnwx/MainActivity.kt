@@ -27,8 +27,8 @@ class MainActivity : ComponentActivity() {
         val place by lazy { PhonePlace(applicationContext) }
         val bench = intent.getBooleanExtra("bench", false)
         setContent {
-            LaunchedEffect(Live.want != null) {          // asked when a download first needs it, not at the start
-                if (Live.want != null && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) allow.launch(Manifest.permission.POST_NOTIFICATIONS)
+            LaunchedEffect(Live.want != null, Watch.changes) {          // asked when a download or an alert first needs it, not at the start
+                if ((Live.want != null || Watch.changes > 0 && Watch.rules.isNotEmpty()) && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) allow.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
             Root(place, bench,
                 bars = { dark ->      // status and navigation bar icons must contrast with the chosen theme, not the phone's

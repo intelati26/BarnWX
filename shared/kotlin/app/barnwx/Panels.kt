@@ -62,8 +62,8 @@ var themeChoice by mutableStateOf("auto")
 @Composable fun look(): Look = when { !isDark() -> lightLook; themeChoice == "oled" -> oledLook; else -> darkLook }
 
 enum class Mark { LINE, BAR, DOT }
-/** [need] is the sensor it comes from. */
-class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mark.LINE, val need: Field, val get: (Readings) -> FloatArray)
+/** [need] is the sensor it comes from. An [extra] one is not named where it has no values. From [loose] on it is a guess, drawn as dots. */
+class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mark.LINE, val need: Field, val extra: Boolean = false, val loose: Long? = null, val get: (Readings) -> FloatArray)
 
 /** One chart; the charts themselves are in Sensors.kt. [show] is what its values are, [unit] what is written beside the title. [words] names the values 0, 1, 2 of a sensor that reports a state. [from] and [to] fix the scale's ends; [least] is the smallest top or span, so a flat line does not fill the panel with noise. */
 class Panel(val id: String, val title: String, val show: Show, val unit: String, val dec: Int, val series: List<Series>, val tiles: List<String>, val from: Float?, val to: Float?, val least: Float,
@@ -96,6 +96,7 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
         val i = if (at == null || at < r.from || at > r.to) -1 else nearest(r.t, at)
         FlowRow(Modifier.padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             p.series.forEachIndexed { k, q ->
+                if (q.extra && vals[k].all { it.isNaN() }) return@forEachIndexed
                 val v = if (i >= 0) vals[k][i] else if (q.label == "Gust" && usualStep(r.t) >= Airport.STEP) vals[k].lastOrNull() ?: Float.NaN else vals[k].lastOrNull { !it.isNaN() } ?: Float.NaN          // an airport names a gust only when there is one
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(8.dp)) { drawCircle(q.color(c)) }
@@ -148,7 +149,10 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
                 Mark.BAR -> { val bw = max(1f, w * (if (r.raw == null) 300f else 3600f) / span * 0.7f); val top1 = if (v.size > 2 * w) highest(v, w.toInt()) { ((x(r.t[it]) - l)).toInt() } else null
                     for (i in v.indices) if (v[i] > lo && (top1 == null || top1[(x(r.t[i]) - l).toInt().coerceIn(0, top1.size - 1)] == i)) drawRect(col, Offset(x(r.t[i]) - bw / 2, y(v[i])), Size(bw, y(lo) - y(v[i]))) }
                 Mark.DOT -> for (i in v.indices step (v.size / 2500 + 1).let { if (p.direction) it else 1 }) if (!v[i].isNaN()) drawCircle(col, (if (p.direction) 1.5.dp else 4.dp).toPx(), Offset(x(r.t[i]), y(v[i])))
-                Mark.LINE -> drawPath(if (v.size > 3 * w) densePath(r.t, v, r.gap, ::x, ::y) else linePath(r.t, v, ::x, ::y, r.gap), col, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+                Mark.LINE -> if (q.loose != null && q.loose < r.to) { val from = r.t.indexOfFirst { it >= q.loose }.let { if (it < 0) v.size else it }
+                    drawPath(linePath(r.t, FloatArray(v.size) { if (it <= from) v[it] else Float.NaN }, ::x, ::y, r.gap), col, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+                    drawPath(linePath(r.t, FloatArray(v.size) { if (it >= from) v[it] else Float.NaN }, ::x, ::y, r.gap), col, style = Stroke(2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(0.1f, 5.dp.toPx())))) }
+                else drawPath(if (v.size > 3 * w) densePath(r.t, v, r.gap, ::x, ::y) else linePath(r.t, v, ::x, ::y, r.gap), col, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
             }
         }
         if (at >= 0) {

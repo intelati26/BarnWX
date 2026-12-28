@@ -231,7 +231,7 @@ object Live {
     private val one = Mutex()
 
     /** Stores the newest readings, up to six hours of them, and returns how many were new; one caller at a time. A longer gap before them is left to [fill]. */
-    suspend fun refresh(db: Sql, now: Long = System.currentTimeMillis() / 1000, stored: () -> Unit = {}): Int = try { one.withLock { update(db, now, stored) } } finally { opening = false }
+    suspend fun refresh(db: Sql, now: Long = System.currentTimeMillis() / 1000, stored: () -> Unit = {}): Int = try { one.withLock { update(db, now, stored).also { withContext(Dispatchers.IO) { db.put("meta", "REPLACE", "k" to Watch.LOOKED, "v" to "$now") } } } } finally { opening = false }
     /** Until the first readings have been asked for: other requests let them go ahead. */
     @Volatile private var opening = true
 

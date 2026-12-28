@@ -69,7 +69,7 @@ fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" el
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates, Watch) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -86,7 +86,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
             home = withContext(Dispatchers.IO) {
                 val d = db ?: Db.shared(place).also { db = it }
                 Store.cut(d.sql)
-                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Units.load(d.sql); Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql)
+                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Units.load(d.sql); Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql); Watch.load(d.sql)
                 d.lastTime()?.let { last ->
                     val days = d.days()
                     val now = d.readings(last - 86400 + 1, last + 1, "24 h, every sensor").let { r -> Live.latest?.takeIf { (t, _) -> t > last && t - last < 7200 }?.let { (t, row) -> r.plus(t, row) } ?: r }.also { it.change = d.change24(it) }
@@ -102,6 +102,10 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         LaunchedEffect(Live.stored) { if (Live.stored > 0) added() }
         LaunchedEffect(Gauge.changes) { if (Gauge.changes > 0) added() }
         LaunchedEffect(Live.want != null) { if (Live.want != null) place.downloading() }
+        // after every update, and now and then without one: that readings stay away can be an alert too
+        LaunchedEffect(db, loaded, version, Watch.changes) { val d = db ?: return@LaunchedEffect; if (!loaded) return@LaunchedEffect
+            while (true) { try { withContext(Dispatchers.IO) { Watch.check(d) }.let { if (it.isNotEmpty()) place.tell(it) } } catch (e: java.io.IOException) { logBench("alerts: ${e.why}") }; delay(300_000) } }
+        LaunchedEffect(Watch.changes) { if (Watch.changes > 0) place.watching() }
         Box(Modifier.fillMaxSize().background(look().page).statusBarsPadding()) {
             val h = home; val d = db
             when {

@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
@@ -23,6 +26,14 @@ import java.io.OutputStream
 const val deviceName = "phone"
 const val followName = "Follow phone"
 fun logBench(s: String) { Log.i("BENCH", s) }
+
+const val watchNote = "A notification when a sensor passes a limit, or rises or falls fast. With the app closed it looks about every 15 minutes, as often as Android allows; Android may wait longer to save power."
+/** Says so when Android keeps the notifications back. */
+@Composable fun NotesBlocked() {
+    val context = LocalContext.current; val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current; var off by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(owner) { owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { off = !Notes.allowed(context) } }
+    if (off) androidx.compose.material3.TextButton({ context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }) { androidx.compose.material3.Text("Android does not let BarnWX show notifications. Open its settings") }
+}
 
 /** Phones show how far a page is scrolled by themselves. */
 val barRoom = 0.dp
@@ -80,6 +91,8 @@ class PhonePlace(private val context: Context) : Place {
     override fun seed(to: File) { context.assets.open("seed.db").use { i -> to.outputStream().use { o -> i.copyTo(o, 1 shl 16) } } }
     override fun updated() { Thread { Widget.draw(context) }.start() }
     override fun downloading() = Download.start(context)
+    override fun watching() { Thread { Widget.draw(context) }.start() }
+    override fun tell(notes: List<Watch.Note>) = Notes.show(context, notes)
     override fun connect(f: File): Sql = PhoneSql(SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY,
         { logBench("the database is damaged") }))          // Android's own answer to a damaged file is to delete it
 }

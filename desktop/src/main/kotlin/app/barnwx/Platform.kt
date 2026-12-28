@@ -28,6 +28,17 @@ const val followName = "Follow system"
 private val verbose = System.getenv("BARNWX_BENCH") != null
 fun logBench(s: String) { if (verbose) println("BENCH $s") }
 
+const val watchNote = "A notification when a sensor passes a limit, or rises or falls fast. On a computer only while BarnWX is open; on a phone with the app closed too."
+@Composable fun NotesBlocked() {}
+
+/** Linux has a program for it; elsewhere it goes through an icon that is there for as long as the message. */
+private fun notice(n: Watch.Note) { try {
+    if ("Linux" in System.getProperty("os.name")) { ProcessBuilder("notify-send", "--app-name=BarnWX", "--", n.title, n.text).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start(); return }
+    if (!java.awt.SystemTray.isSupported()) return
+    val tray = java.awt.SystemTray.getSystemTray(); val icon = java.awt.TrayIcon(javax.imageio.ImageIO.read(ComputerPlace::class.java.getResource("/icon.png")), "BarnWX").apply { isImageAutoSize = true }
+    tray.add(icon); icon.displayMessage(n.title, n.text, java.awt.TrayIcon.MessageType.INFO); Thread { Thread.sleep(20_000); tray.remove(icon) }.apply { isDaemon = true }.start()
+} catch (e: Exception) { logBench("notification: ${e.message}") } }          // the front page shows it as well
+
 /** The scroll bar beside every page. */
 val barRoom = 14.dp
 @Composable fun BoxScope.Bar(s: ScrollState) = Bar(rememberScrollbarAdapter(s))
@@ -91,6 +102,7 @@ class ComputerPlace(at: File? = null) : Place {
     override val scratch = File(dir, "seed.tmp.db")
     override val stamp = from?.lastModified()?.toString()
     override fun seed(to: File) { from!!.copyTo(to, overwrite = true) }
+    override fun tell(notes: List<Watch.Note>) = notes.forEach(::notice)
     override fun connect(f: File): Sql {
         f.createNewFile(); f.setReadable(false, false); f.setReadable(true, true)          // it can hold the API keys: for this user only
         return ComputerSql(DriverManager.getConnection("jdbc:sqlite:${f.path}"))

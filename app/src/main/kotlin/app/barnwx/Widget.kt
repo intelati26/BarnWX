@@ -26,17 +26,16 @@ class Widget : AppWidgetProvider() {
         CoroutineScope(Dispatchers.IO).launch { try { draw(context) } finally { wait.finish() } }
     }
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = onUpdate(context, manager, intArrayOf(id))          // resized
-    override fun onDisabled(context: Context) = Refresh.cancel(context)       // the last one was removed
+    override fun onDisabled(context: Context) = Refresh.keep(context)       // the last one was removed
 
     companion object {
         /** Redraws every widget and keeps the background update going; does nothing when there is no widget. */
-        fun draw(context: Context) = try { all(context) } catch (e: Exception) { logBench("widget: $e") }          // nobody asked for it just now: it must not bring the app down
+        fun draw(context: Context) = try { Refresh.keep(context.applicationContext); all(context) } catch (e: Exception) { logBench("widget: $e") }          // nobody asked for it just now: it must not bring the app down
 
         private fun all(context: Context) {
             val app = context.applicationContext
             val manager = AppWidgetManager.getInstance(app); val me = ComponentName(app, Widget::class.java)
             val ids = manager.getAppWidgetIds(me); if (ids.isEmpty()) return
-            Refresh.schedule(app)                              // Android forgets it after a restart or a forced stop
             val db = Db.shared(PhonePlace(app)); Units.load(db.sql); val day = db.lastTime()?.let { db.readings(it - 86400, it + 1, "widget graph", listOf(Field.TEMP)) }
             ids.forEach { manager.updateAppWidget(it, sized(manager.getAppWidgetOptions(it)) { w, h -> view(app, w, h, day) }) }
         }
@@ -101,7 +100,7 @@ class Widget : AppWidgetProvider() {
     }
 }
 
-/** Fetches new readings about every 15 minutes (the shortest Android allows) while there is a widget to show them, then redraws it. */
+/** Fetches new readings about every 15 minutes (the shortest Android allows) while there is a widget to show them or an alert to look after, then redraws the one and checks the other. */
 class Refresh : JobService() {
     private var work: Job? = null
 
@@ -113,6 +112,7 @@ class Refresh : JobService() {
             if (Today.wanted(db.sql)) try { Forecast.update(db.sql, System.currentTimeMillis() / 1000, { Live.position(db.sql) }, Today::fetch) }
                 catch (e: Exception) { logBench("forecast: ${e.real().why}") }          // the last one is shown until it is half a day old
             Widget.draw(applicationContext)
+            try { Units.load(db.sql); Names.load(db.sql); Notes.show(applicationContext, Watch.check(db)) } catch (e: Exception) { logBench("alerts: ${e.real().why}") }
             try { if (Live.ready(db.sql)) for (i in 1..20) if (!Live.fill(db.sql)) break } catch (e: Exception) { logBench("older days: ${e.real().why}") }          // a few older days at a time
             } catch (e: Exception) { logBench("background update: ${e.real().why}") }
             jobFinished(p, false)
@@ -123,11 +123,12 @@ class Refresh : JobService() {
 
     companion object {
         private const val ID = 1
-        fun schedule(context: Context) {
-            val jobs = context.getSystemService(JobScheduler::class.java)
-            if (jobs.getPendingJob(ID) == null) jobs.schedule(JobInfo.Builder(ID, ComponentName(context, Refresh::class.java))
-                .setPeriodic(15 * 60_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build())
+        /** Starts it where it is needed, or ends it. Android forgets it after a forced stop, and after a restart unless it is told to keep it. */
+        fun keep(context: Context) {
+            val jobs = context.getSystemService(JobScheduler::class.java); val widgets = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, Widget::class.java)).isNotEmpty()
+            if (!widgets && !Watch.any(Db.shared(PhonePlace(context)).sql)) { jobs.cancel(ID); return }
+            if (jobs.getPendingJob(ID)?.isPersisted != true) jobs.schedule(JobInfo.Builder(ID, ComponentName(context, Refresh::class.java))
+                .setPeriodic(15 * 60_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
         }
-        fun cancel(context: Context) = context.getSystemService(JobScheduler::class.java).cancel(ID)
     }
 }

@@ -56,7 +56,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         onOpen = { from ->
             work("Importing") {
                 val got = from().use { Store.import(db.sql, it) }; val n = got.new
-                scope.launch { var marks = false; themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Units.load(db.sql); Names.load(db.sql); Places.load(db.sql); withContext(Dispatchers.IO) { Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql); val had = Gauge.spans; Gauge.load(db.sql); marks = Gauge.spans != had }; if (n > 0 || marks) changed(); if (withContext(Dispatchers.IO) { Airport.home(db.sql) } != null) Live.asked++ }
+                scope.launch { var marks = false; themeChoice = Settings.get(db.sql, "theme") ?: "auto"; Units.load(db.sql); Names.load(db.sql); Places.load(db.sql); Watch.load(db.sql); if (Watch.rules.isNotEmpty()) Watch.touched(); withContext(Dispatchers.IO) { Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql); val had = Gauge.spans; Gauge.load(db.sql); marks = Gauge.spans != had }; if (n > 0 || marks) changed(); if (withContext(Dispatchers.IO) { Airport.home(db.sql) } != null) Live.asked++ }
                 val cut = got.cut?.let { "That file is cut short: it could be read up to ${Daily.dayOf(it, zone).format(dayName)}, ${clockTime(it)}. For the rest, make a new backup and import that too. " } ?: ""
                 cut + if (n > 0) "Added $n readings" else "Nothing new: every reading in ${if (cut.isEmpty()) "that file" else "that part"} is already stored"
             }
@@ -73,6 +73,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         }
         UnitsChoice(db.sql, changed)
         if (readings > 0) Keys(db, false, changed)
+        if (readings > 0) WatchChoice(db, seen)
         if (Unused.list.isNotEmpty()) {
             Text("New or unreadable values", color = c.s2, fontSize = 18.sp, fontWeight = FontWeight.Medium)
             Text("These arrived but could not be stored. Report one that BarnWX should know at github.com/intelati26/BarnWX.", color = c.soft, fontSize = 13.sp)

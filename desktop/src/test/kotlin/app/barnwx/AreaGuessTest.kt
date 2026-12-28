@@ -16,6 +16,7 @@ class AreaGuessTest {
         Area.carry(52f, listOf(h, h + 3600, h + 7200), listOf(60f, 63f, 61f))          // the model is 8 too warm: only its change counts
         assertEquals(h, Area.guessed); assertContentEquals(floatArrayOf(51f, 52f, 53.5f, 55f, 54f, 53f, Float.NaN), Area.line(at, on = true))
         assertTrue(Area.line(at).drop(2).all { it.isNaN() }); assertTrue(Area.line(at, dew = true, on = true).drop(2).all { it.isNaN() })
+        panels(setOf(Field.TEMP)).first { it.id == "temp" }.series.last().let { assertEquals("Area", it.label); assertEquals(h, it.loose); assertTrue(it.extra) }
         d.put("urma", "IGNORE", "t" to h + 3600, "temp" to 540, "dew" to 410); Area.load(d)          // a newer hour came: the old guess is no longer used
         assertNull(Area.guessed); assertTrue(Area.line(at, on = true).drop(4).all { it.isNaN() }); assertEquals(54f, Area.line(at, on = true)[3])
         Area.turn(d, false); assertNull(Area.guess) } finally { dir.deleteRecursively() } }

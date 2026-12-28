@@ -35,7 +35,7 @@ class HoursTest {
 
     @Test fun everyChangeIsCountedOncePerHour() {
         put(start, start + 4 * 86400, 300) { t -> mapOf(Field.PRES to if (hour(t) < 48) 1010.0 else 1020.0) }
-        val r = Hours.changes(db, 6, Field.PRES); assertEquals(1, r.rises.size); assertEquals(10f, r.rises[0].by, 0.01f); assertEquals(91, r.all.size, "96 hours, less 5: the sixth has a reading 10 minutes short of 6 hours after the first"); assertEquals(6, r.all.count { it > 9 }); assertTrue(Hours.changes(db, 6).all.isEmpty()) }
+        val r = Hours.changes(db, 6, Sense.all(setOf(Field.PRES))[0]); assertEquals(1, r.rises.size); assertEquals(10f, r.rises[0].by, 0.01f); assertEquals(91, r.all.size, "96 hours, less 5: the sixth has a reading 10 minutes short of 6 hours after the first"); assertEquals(6, r.all.count { it > 9 }); assertTrue(Hours.changes(db, 6).all.isEmpty()) }
     @Test fun aRunOfHoursEndsWithAGap() {
         put(start, start + 5 * 86400, 1800) { t -> mapOf(Field.TEMP to if (hour(t) in 10..39 || hour(t) in 60..69) 95.0 else 70.0) }; put(start + 6 * 86400, start + 7 * 86400, 3600) { mapOf(Field.TEMP to 95.0) }
         val s = Hourly.of(db, Air.TEMP); assertEquals(listOf(30, 24, 10), s.runs(true, 90f).map { it.hours }); val a = s.runs(true, 90f)[0]; assertEquals(10, a.clock); assertEquals(LocalDate.of(2026, 7, 1), a.from); assertTrue(s.runs(true, 96f).isEmpty()); assertEquals(listOf(144 - 40 - 24), listOf(s.runs(false, 70f).sumOf { it.hours })) }

@@ -48,6 +48,10 @@ interface Place {
     fun updated() {}
     /** Called when a long download has started: the platform keeps it alive once the app is out of sight. */
     fun downloading() {}
+    /** Called when the user's own alerts changed: the platform looks after them once the app is out of sight, if it can. */
+    fun watching() {}
+    /** Shows the user's own alerts that have come true. */
+    fun tell(notes: List<Watch.Note>) {}
 }
 
 /** Where a backup goes: [write] it, [read] it back, then [keep] it, or [drop] it when either failed. An older file of that name is only replaced by [keep], where the platform can do that. */

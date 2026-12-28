@@ -1,6 +1,7 @@
 package app.barnwx
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -42,15 +43,14 @@ object Hours {
     class Change(val t: Long, val from: Float, val to: Float) { val by get() = to - from }
     /** The largest rise and the largest fall ending in each day, between two readings [hours] apart (10 minutes more or less), the largest first and no two about the same event. */
     class Changes(val rises: List<Change>, val falls: List<Change>, /** Every change, one for each clock hour, sorted. */ val all: FloatArray) { fun of(month: Int?) = if (month == null) this else Changes(rises.filter { local(it.t).monthValue == month }, falls.filter { local(it.t).monthValue == month }, all) }
-    fun changes(db: Sql, hours: Int, of: Field = Field.TEMP): Changes {
+    fun changes(db: Sql, hours: Int, of: Sense = Sense.all(setOf(Field.TEMP))[0]): Changes {
         val back = hours * 3600L; val up = HashMap<LocalDate, Change>(); val down = HashMap<LocalDate, Change>()
         val t = ArrayDeque<Long>(); val v = ArrayDeque<Float>(); var day = LocalDate.MIN; var until = Long.MIN_VALUE; val every = ArrayList<Float>(); var hour = Long.MIN_VALUE
-        db.query("SELECT t, ${of.col} FROM obs WHERE ${of.col} IS NOT NULL ORDER BY t") { r -> while (r.next()) {
-            val now = r.getLong(0); val x = r.getInt(1) / of.scale; t += now; v += x
+        of.each(db, Long.MIN_VALUE) { now, x -> if (x.isNaN()) return@each; t += now; v += x
             while (t.size > 1 && abs(t[1] - (now - back)) <= abs(t[0] - (now - back))) { t.removeFirst(); v.removeFirst() }
-            if (abs(t[0] - (now - back)) > 600) continue
+            if (abs(t[0] - (now - back)) > 600) return@each
             if (now >= until) { day = Daily.dayOf(now, zone); until = day.plusDays(1).atStartOfDay(zone).toEpochSecond() }
-            val c = Change(now, v[0], x); if (now / 3600 != hour) { hour = now / 3600; every += c.by }; if (c.by > 0 && c.by > (up[day]?.by ?: 0f)) up[day] = c; if (c.by < 0 && c.by < (down[day]?.by ?: 0f)) down[day] = c } }
+            val c = Change(now, v[0], x); if (now / 3600 != hour) { hour = now / 3600; every += c.by }; if (c.by > 0 && c.by > (up[day]?.by ?: 0f)) up[day] = c; if (c.by < 0 && c.by < (down[day]?.by ?: 0f)) down[day] = c }
         fun apart(all: Collection<Change>): List<Change> { val out = ArrayList<Change>(); val taken = java.util.TreeSet<Long>()
             for (c in all.sortedByDescending { abs(it.by) }) { val a = taken.floor(c.t); val b = taken.ceiling(c.t); if ((a == null || c.t - a >= back) && (b == null || b - c.t >= back)) { out += c; taken += c.t } }; return out }
         return Changes(apart(up.values), apart(down.values), every.toFloatArray().also { it.sort() })
@@ -116,9 +116,9 @@ private val gaps = listOf(1, 3, 6, 12, 24); internal val wholeDate = DateTimeFor
 /** The largest rises and falls of a reading over a number of hours, and how common each size of change is. */
 @Composable
 internal fun RiseAndFall(h: Home, go: (LocalDate) -> Unit) {
-    val c = look(); var hours by remember { mutableIntStateOf(6) }; var a by remember { mutableStateOf(Air.TEMP) }; val at = remember { mutableStateOf<Int?>(null) }
-    Card { Scroller { listOf(Air.TEMP, Air.DEW, Air.RH, Air.PRES).filter { it.need in h.seen }.forEach { Choice(it.label, it == a) { a = it } } }; Scroller { gaps.forEach { n -> Choice(if (n == 1) "1 hour" else "$n hours", n == hours) { hours = n } } } }
-    val r = figured(h, hours, a) { Hours.changes(h.db.sql, hours, a.need) }; if (r == null) { Card { Wait() }; return }
+    val c = look(); var hours by remember { mutableIntStateOf(6) }; val all = remember(h, Units.celsius) { Sense.all(h.seen).filter { it.moves } }; var key by remember { mutableStateOf("temp") }; val a = all.firstOrNull { it.key == key } ?: all.firstOrNull() ?: return None("No sensor for this"); var adding by remember { mutableStateOf(false) }; val at = remember { mutableStateOf<Int?>(null) }
+    Card { Scroller { all.forEach { Choice(it.name, it.key == a.key) { key = it.key } } }; Scroller { gaps.forEach { n -> Choice(if (n == 1) "1 hour" else "$n hours", n == hours) { hours = n } } } }
+    val r = figured(h, hours, a.key) { Hours.changes(h.db.sql, hours, a) }; if (r == null) { Card { Wait() }; return }
     if (r.rises.isEmpty() && r.falls.isEmpty()) return None("No two readings that far apart yet")
     val m = at.value; val span = if (hours == 1) "1 hour" else "$hours hours"
     val up = remember(r) { (1..12).map { r.of(it).rises.firstOrNull()?.by ?: Float.NaN } }; val down = remember(r) { (1..12).map { r.of(it).falls.firstOrNull()?.by ?: Float.NaN } }
@@ -131,14 +131,19 @@ internal fun RiseAndFall(h: Home, go: (LocalDate) -> Unit) {
         Small("Tap a month for its own list below." + if (m != null) " The lists are of ${monthName(m)} now." else "")
     }
     if (r.all.size >= 100) Card {
-        val step = when (a) { Air.RH -> 5f; Air.PRES -> if (Units.mercury) 0.03f else 1f; else -> if (Units.celsius) 1f else 2f }
+        val step = if (a.show == Show.TEMP) (if (Units.celsius) 1f else 2f) else if (a.show == Show.PRESS && Units.mercury) 0.03f else a.step
         fun bin(v: Float) = (a.gap.to(v) / step).roundToInt()
         val lo = bin(quantile(r.all, 0.001f)); val n = bin(quantile(r.all, 0.999f)) - lo + 1; val zero = -lo
         val share = remember(r, step) { FloatArray(n).also { s -> r.all.forEach { val k = bin(it) - lo; if (k in 0 until n) s[k] += 100f / r.all.size } } }; val mark = remember(r) { mutableStateOf<Int?>(null) }; val i = (mark.value ?: zero).coerceIn(0, n - 1)
-        fun e(k: Int) = off((k + lo) * step, if (step < 1) 2 else 0) + a.gap.unit + if (a == Air.RH) "%" else ""
+        fun e(k: Int) = off((k + lo) * step, if (step < 1) 2 else 0) + a.mark
         Head("How common each change is", "about ${e(i)}: ${num(share[i], 1)}%")
         Frame(n, listOf(0f) + share.toList(), (0 until n).filter { (it + lo) % max(1, n / 8) == 0 }.map { it to off((it + lo) * step, if (step < 1) 2 else 0) + a.mark }, mark, "%", true, 180) { x, y, w -> share.forEachIndexed { k, q -> if (q > 0) drawRect(if (k > zero) c.s2 else if (k < zero) c.s1 else c.mute, Offset(x(k) - w * 0.45f, y(q)), Size(max(1f, w * 0.9f), y(0f) - y(q))) } }
         Small("Eight times in ten the change over $span is between ${a.off(quantile(r.all, 0.1f))} and ${a.off(quantile(r.all, 0.9f))}. The rarest 1 in 1,000 at each end are left off.")
+    }
+    Card {
+        if (adding) WatchEdit(h.db, all, Watch.Rule(0, a.key, Sense.Kind.FALL, a.round(abs(r.falls.getOrNull(min(9, r.falls.size - 1))?.by ?: a.gap.back(a.step * 10)), 0, true), hours), h.last) { adding = false }
+        else Text("Alert me when it rises or falls like this", color = c.s1, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth().clickable { adding = true }.padding(vertical = 6.dp))
+        val n = Watch.rules.count { it.sense == a.key && it.kind >= Sense.Kind.RISE }; if (n > 0 && !adding) Small("${if (n == 1) "1 alert" else "$n alerts"} of this kind. They are listed in Settings.")
     }
     val some = r.of(m?.plus(1)); for ((title, list) in listOf("Rises" to some.rises, "Falls" to some.falls)) if (list.isNotEmpty()) Card {
         Head(title, "in $span" + if (m == null) "" else ", ${monthName(m)}")
