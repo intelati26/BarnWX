@@ -9,9 +9,9 @@ import java.util.Locale
 import kotlin.math.*
 
 /**
- * The station checked against NOAA's analysis, as a picture (SVG) in the manner of plotter.py of StationComparisonScripts: its colors, labels, UTC times, six-hour blocks and daily
- * summary, and its sign, model minus station, so above 0 the station reads low. (The app's own Area page has it the other way round.) One thing differs: what follows the last
- * analysis hour is drawn, but is in no average, because a forecast cannot check a sensor. It says nothing of where the station is.
+ * The station checked against NOAA's analysis, as a picture (SVG) in the manner of plotter.py of StationComparisonScripts: its colors, labels, UTC times, six-hour blocks and summary
+ * of each local day, and its sign, model minus station, so above 0 the station reads low. (The app's own Area page has it the other way round.) What follows the last analysis hour
+ * is drawn, but is in no average, because a forecast cannot check a sensor. It says nothing of where the station is.
  */
 class Check(
     val from: Long, /** Now, or the end of an earlier stretch. */ val now: Long, private val zone: ZoneId,
@@ -42,14 +42,15 @@ class Check(
         while (a < end + 2 * DAY) { val b = a + 600; val now = h(b) > HORIZON; if (now != up) { var lo = a; var hi = b; while (hi - lo > 20) { val m = (lo + hi) / 2; if ((h(m) > HORIZON) == up) lo = m else hi = m }; out += hi to now; up = now }; a = b }
         out } ?: emptyList()
 
-    /** Bias and SD for each UTC day, its daylight and the night after it. */
+    /** Bias and SD for each day of the station's clock, its daylight and the night after it. */
     val summary: List<String> = buildList {
-        val first = Instant.ofEpochSecond(t.indices.firstOrNull { !error[it].isNaN() }?.let { t[it] } ?: return@buildList).atOffset(ZoneOffset.UTC).toLocalDate(); val last = Instant.ofEpochSecond(minOf(split, now)).atOffset(ZoneOffset.UTC).toLocalDate(); val today = Instant.ofEpochSecond(now).atOffset(ZoneOffset.UTC).toLocalDate()
+        fun day(s: Long) = Instant.ofEpochSecond(s).atZone(zone).toLocalDate()
+        val first = day(t.indices.firstOrNull { !error[it].isNaN() }?.let { t[it] } ?: return@buildList); val last = day(minOf(split, now)); val today = day(now)
         var days = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList()
         if (days.size > MOST) { add("  (showing most recent $MOST of ${days.size} days -- ${days.size - MOST} earlier day(s) omitted)"); add(""); days = days.takeLast(MOST) }
         fun say(p: Part) = if (p.n == 0) "no data" else "Bias ${signed(p.mean, 2)}F  SD ${if (p.sd.isNaN()) "  \u2014" else f(p.sd, 2) + "F"}  n=${p.n}"
-        for (d in days) { val a = d.atStartOfDay(ZoneOffset.UTC).toEpochSecond(); val dd = d.format(MD)
-            add("  $dd${if (d == today) " (in progress)" else ""}  Full Day     ${say(part(a, a + DAY))}")
+        for (d in days) { val a = d.atStartOfDay(zone).toEpochSecond(); val b = d.plusDays(1).atStartOfDay(zone).toEpochSecond(); val dd = d.format(MD)
+            add("  $dd${if (d == today) " (in progress)" else ""}  Full Day     ${say(part(a, b))}")
             val rise = events.firstOrNull { it.second && it.first >= a }?.first; val set = rise?.let { r -> events.firstOrNull { !it.second && it.first > r }?.first }; val next = set?.let { s -> events.firstOrNull { it.second && it.first > s }?.first }
             if (rise != null && set != null) add("           Daytime      ${if (rise >= now) "not yet started" else say(part(rise, set))}")
             if (set != null && next != null) add("           Night of $dd into ${d.plusDays(1).format(MD)}${if (now in set until next) " (in progress)" else ""}  ${if (set >= now) "not yet started" else say(part(set, next))}")

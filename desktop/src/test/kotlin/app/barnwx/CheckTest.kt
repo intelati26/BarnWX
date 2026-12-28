@@ -16,7 +16,7 @@ class CheckTest {
 
     @Test fun modelMinusStationAndNothingMadeUp() { val c = check(); val all = c.part(from, from + 60 * h)
         assertEquals(2f, all.mean); assertEquals(0f, all.sd); assertEquals(38 * 12 + 1, all.n, "neither the silent hours nor those after the last analysis count"); assertEquals(0, c.part(from + 10 * h, from + 20 * h).n)
-        assertTrue(c.summary.any { it.contains("12-20  Full Day     Bias +2.00F  SD 0.00F  n=168") }, c.summary.joinToString("\n")); assertTrue(c.summary.any { "Night of 12-20 into 12-21" in it }) }
+        assertTrue(c.summary.any { "12-19  Full Day     Bias +2.00F  SD 0.00F  n=72" in it }, "6 hours of it, up to midnight in Chicago"); assertTrue(c.summary.any { "12-20  Full Day     Bias +2.00F  SD 0.00F  n=168" in it }, c.summary.joinToString("\n")); assertTrue(c.summary.any { "Night of 12-20 into 12-21" in it }) }
 
     @Test fun thePictureIsWhole() { val s = check().svg(); val d = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(s.byteInputStream()); assertEquals("svg", d.documentElement.tagName)
         assertFalse("NaN" in s || "Infinity" in s); for (x in listOf("Mean: +2.00F", "+2.0F", "3mph", "URMA Frontier (16:00 UTC)", "RTMA Frontier (00:00 UTC)", "(Model - Station)")) assertTrue(x in s, x) }
