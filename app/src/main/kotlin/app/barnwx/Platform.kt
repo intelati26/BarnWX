@@ -34,11 +34,11 @@ val barRoom = 0.dp
 fun Back(go: () -> Unit) = BackHandler(onBack = go)
 
 @Composable
-fun rememberFiles(onSave: (() -> OutputStream, () -> InputStream) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
+fun rememberFiles(onSave: (Saving) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
     val context = LocalContext.current.applicationContext
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-xz")) { uri ->
-        if (uri != null) onSave({ context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("the phone could not write that file") },
-            { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the phone could not open that file") })
+        if (uri != null) onSave(Saving({ context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("the phone could not write that file") },
+            { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the phone could not open that file") }))
     }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onOpen { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the phone could not open that file") }
@@ -80,10 +80,12 @@ class PhonePlace(private val context: Context) : Place {
     override fun seed(to: File) { context.assets.open("seed.db").use { i -> to.outputStream().use { o -> i.copyTo(o, 1 shl 16) } } }
     override fun updated() { Thread { Widget.draw(context) }.start() }
     override fun downloading() = Download.start(context)
-    override fun connect(f: File): Sql = PhoneSql(SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY))
+    override fun connect(f: File): Sql = PhoneSql(SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY,
+        { logBench("the database is damaged") }))          // Android's own answer to a damaged file is to delete it
 }
 
 private class PhoneSql(private val db: SQLiteDatabase) : Sql {
+    override fun close() = db.close()
     private class PhoneRows(private val c: Cursor) : Rows {
         override val count get() = c.count
         override fun next() = c.moveToNext()

@@ -93,6 +93,9 @@ class Db private constructor(place: Place) {
         /** The one database of this process: the screens, the widget and the background update must not each open their own. */
         @Synchronized
         fun shared(place: Place): Db = one ?: Db(place).also { one = it }
+        /** Starts over beside a damaged database; returns the name that one has now (see Store.aside). */
+        @Synchronized
+        fun again(place: Place): String { one?.let { runCatching { it.sql.close() } }; one = null; return Store.aside(place.db) }
     }
 
     /** A day as the daily table has it: 20261231. */

@@ -13,8 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
@@ -79,9 +81,11 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         var home by remember { mutableStateOf<Home?>(null) }
         var loaded by remember { mutableStateOf(false) }
         var version by remember { mutableIntStateOf(0) }          // bumped when an import adds readings
-        LaunchedEffect(version) {
+        var wrong by remember { mutableStateOf<Exception?>(null) }
+        LaunchedEffect(version) { try {
             home = withContext(Dispatchers.IO) {
                 val d = db ?: Db.shared(place).also { db = it }
+                Store.cut(d.sql)
                 themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Units.load(d.sql); Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql)
                 d.lastTime()?.let { last ->
                     val days = d.days()
@@ -89,8 +93,8 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
                     Home(d, d.count(), last, now, d.tempNear(now.t.last() - 86400), days, DayContext(days), d.seen(last) + now.seen)
                 }
             }
-            loaded = true
-        }
+            loaded = true; wrong = null
+        } catch (e: Exception) { wrong = e.real(); logBench("not opened: $e") } }
         var told by remember { mutableStateOf(false) }
         LaunchedEffect(home != null) { if (home != null && !told) withFrameNanos { told = true; drawn() } }
         val added = { version++; place.updated() }
@@ -102,6 +106,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
             val h = home; val d = db
             when {
                 h != null -> App(h, bench, added)
+                wrong != null -> Unopened(wrong!!, place, { db = null; loaded = false; version++ }) { version++ }
                 d != null && loaded -> Page {          // nothing is stored yet
                     Text("No readings yet. Choose where they come from, or import a backup below.", color = look().ink, modifier = Modifier.padding(16.dp))
                     DataScreen(d, 0, emptySet(), added)
@@ -110,6 +115,21 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
             }
         }
     }
+}
+
+/** Shown when the stored readings cannot be read: why, and what can be done. */
+@Composable
+private fun Unopened(e: Exception, place: Place, start: () -> Unit, again: () -> Unit) {
+    val c = look(); val scope = rememberCoroutineScope(); var said by remember { mutableStateOf("") }; val bad = Store.damaged(e)
+    Page { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("The stored readings could not be opened: ${if (bad) "their file is damaged" else e.why}.", color = c.ink, fontSize = 16.sp)
+        Button(again) { Text("Try again") }
+        if (bad) {
+            Text("Or start again with an empty app, then import a backup or add your keys. The damaged file is kept under another name, not deleted.", color = c.soft, fontSize = 14.sp)
+            TextButton({ scope.launch { try { withContext(Dispatchers.IO) { Db.again(place) }; start() } catch (x: Exception) { said = "Not possible: ${x.real().why}" } } }) { Text("Start again") }
+        }
+        if (said.isNotEmpty()) Text(said, color = c.ink, fontSize = 14.sp)
+    } }
 }
 
 /** The three sizes of calendar: the page, and what it is called there. */

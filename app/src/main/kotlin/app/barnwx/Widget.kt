@@ -30,7 +30,9 @@ class Widget : AppWidgetProvider() {
 
     companion object {
         /** Redraws every widget and keeps the background update going; does nothing when there is no widget. */
-        fun draw(context: Context) {
+        fun draw(context: Context) = try { all(context) } catch (e: Exception) { logBench("widget: $e") }          // nobody asked for it just now: it must not bring the app down
+
+        private fun all(context: Context) {
             val app = context.applicationContext
             val manager = AppWidgetManager.getInstance(app); val me = ComponentName(app, Widget::class.java)
             val ids = manager.getAppWidgetIds(me); if (ids.isEmpty()) return
@@ -105,12 +107,14 @@ class Refresh : JobService() {
 
     override fun onStartJob(p: JobParameters): Boolean {
         work = CoroutineScope(Dispatchers.IO).launch {
+            try {
             val db = Db.shared(PhonePlace(applicationContext))
-            try { if (Live.ready(db.sql)) Live.refresh(db.sql) } catch (e: IOException) { logBench("background update: ${e.message}") }
+            try { if (Live.ready(db.sql)) Live.refresh(db.sql) } catch (e: Exception) { logBench("background update: ${e.real().why}") }
             if (Today.wanted(db.sql)) try { Forecast.update(db.sql, System.currentTimeMillis() / 1000, { Live.position(db.sql) }, Today::fetch) }
-                catch (e: CancellationException) { throw e } catch (e: Exception) { logBench("forecast: ${e.message}") }          // the last one is shown until it is half a day old
+                catch (e: Exception) { logBench("forecast: ${e.real().why}") }          // the last one is shown until it is half a day old
             Widget.draw(applicationContext)
-            try { if (Live.ready(db.sql)) repeat(20) { if (!Live.fill(db.sql)) return@repeat } } catch (e: IOException) { logBench("older days: ${e.message}") }          // a few older days at a time
+            try { if (Live.ready(db.sql)) for (i in 1..20) if (!Live.fill(db.sql)) break } catch (e: Exception) { logBench("older days: ${e.real().why}") }          // a few older days at a time
+            } catch (e: Exception) { logBench("background update: ${e.real().why}") }
             jobFinished(p, false)
         }
         return true

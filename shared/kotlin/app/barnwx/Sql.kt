@@ -26,7 +26,7 @@ interface Insert : Closeable {
     fun run(): Boolean
 }
 
-interface Sql {
+interface Sql : Closeable {
     fun <T> query(sql: String, vararg args: Any, read: (Rows) -> T): T
     fun exec(sql: String, vararg args: Any?)
     fun insert(sql: String): Insert
@@ -49,6 +49,9 @@ interface Place {
     /** Called when a long download has started: the platform keeps it alive once the app is out of sight. */
     fun downloading() {}
 }
+
+/** Where a backup goes: [write] it, [read] it back, then [keep] it, or [drop] it when either failed. An older file of that name is only replaced by [keep], where the platform can do that. */
+class Saving(val write: () -> OutputStream, val read: () -> InputStream, val keep: () -> Unit = {}, val drop: () -> Unit = {})
 
 /** The platform's file windows. [share] writes a file by that name, hands it to other apps and returns the count written; null where there is no such thing. */
 class Files(val share: ((String, (OutputStream) -> Int) -> Int)?, val save: (String) -> Unit, val open: () -> Unit)

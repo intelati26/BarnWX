@@ -43,6 +43,10 @@ object Store {
         val fresh = !f.exists()
         if (fresh && stamp != null) unpack(place, f)
         val db = place.connect(f)
+        return try { ready(db, place, fresh, stamp); db } catch (e: Throwable) { runCatching { db.close() }; throw e }          // an open file could not be set aside
+    }
+
+    private fun ready(db: Sql, place: Place, fresh: Boolean, stamp: String?) {
         db.exec("CREATE TABLE IF NOT EXISTS $META")          // a first start that was cut short leaves an empty file
         if (!fresh && meta(db, "daily") != DAILY) db.exec("DROP TABLE IF EXISTS daily")      // an older version's; redone below
         TABLES.forEach { db.exec("CREATE TABLE IF NOT EXISTS $it") }
@@ -71,7 +75,11 @@ object Store {
             }
         }
         if (stamp != null) setMeta(db, "seed", stamp)
-        // days are cut in the device's time zone; redo them all if it is not the one they were cut in, or if the daily table has gained something
+        cut(db)
+    }
+
+    /** Days are cut in the device's time zone: redoes them all if it is not the one they were cut in, as after a journey, or if the daily table has gained something. */
+    fun cut(db: Sql) {
         if (meta(db, "zone") != zone.id || meta(db, "daily") != DAILY) {
             db.transaction {
                 db.exec("DELETE FROM daily")
@@ -84,7 +92,20 @@ object Store {
             }
             logBench("daily table redone, time zone ${zone.id}")
         }
-        return db
+    }
+
+    /** A time a reading can have: from 2000 to a day from now, as clocks differ. One in the future would pass for the newest for good. */
+    fun possible(t: Long) = t in 946_684_800L..System.currentTimeMillis() / 1000 + 86400
+
+    /** The file is damaged: trying again cannot help. */
+    fun damaged(e: Throwable) = "Corrupt" in e.javaClass.name || e.message.orEmpty().let { m -> listOf("NOTADB", "CORRUPT", "not a database", "malformed").any { it in m } }
+
+    /** Puts a database that cannot be read out of the way, for a new one to take its place. Nothing is deleted; what SQLite keeps beside it goes along, as it must never meet the new one. Returns its new name. */
+    fun aside(f: File): String {
+        val to = File("${f.path}.damaged-${System.currentTimeMillis() / 1000}")
+        java.nio.file.Files.move(f.toPath(), to.toPath())
+        for (end in listOf("-journal", "-wal", "-shm")) File(f.path + end).let { if (it.exists()) java.nio.file.Files.move(it.toPath(), File(to.path + end).toPath()) }
+        return to.name
     }
 
     /** The columns obs has now: the core ones and those of every other sensor that has reported. [of] is "" or an attached database's "name.". */
@@ -127,6 +148,7 @@ object Store {
         }
     } - had }
 
+    private const val PART = 5000
     /** Writes every reading to [out], which is left open; returns how many. The file is only finished when all of it is there: one that stops halfway is seen to be cut short. */
     fun export(db: Sql, out: OutputStream): Int {
         val have = columns(db); val fields = Field.entries.filter { it.col in have }
@@ -138,9 +160,11 @@ object Store {
         // one line per hour: time, temperature and, where there is one, dew point; versions that do not know these lines or the last number skip them
         db.query("SELECT t, temp, dew FROM urma WHERE temp IS NOT NULL ORDER BY t") { c -> while (c.next()) w.write("#urma ${c.getLong(0)} ${c.getInt(1)}${if (c.isNull(2)) "" else " ${c.getInt(2)}"}\n") }
         w.write("t," + fields.joinToString(",") { it.col } + "\n")
-        db.query("SELECT t,${fields.joinToString(",") { it.col }} FROM obs ORDER BY t") { c ->
-            val line = StringBuilder()
+        // a part at a time: packing takes long, and nothing else can use the database while a query is open
+        var last = Long.MIN_VALUE; val line = StringBuilder()
+        do { val had = n; db.query("SELECT t,${fields.joinToString(",") { it.col }} FROM obs WHERE t > ? ORDER BY t LIMIT $PART", last) { c ->
             while (c.next()) {
+                last = c.getLong(0)
                 line.setLength(0); line.append(c.getLong(0))
                 fields.forEachIndexed { k, f ->
                     line.append(',')
@@ -151,7 +175,7 @@ object Store {
                 }
                 w.write(line.append('\n').toString()); n++
             }
-        }
+        } } while (n - had == PART)
         w.flush(); xz.finish(); out.flush()
         return n
     }
@@ -215,7 +239,8 @@ object Store {
                         val p = line.split(','); val t = p[0].toLongOrNull()?.takeIf { it in 946_684_800L..4_102_444_800L }
                         val v = if (p.size != head.size || t == null) null else cols.map { (i, _) -> if (p[i].isEmpty()) Double.NaN else p[i].toDoubleOrNull()?.takeIf { abs(it) < 1e10 } }          // times, in seconds, are the largest there are
                         if (v == null || null in v) { if (next() == null) { cut = true; break }; throw IOException("line $number is damaged; nothing was imported") }          // a last line can be half of one
-                        st.clear(); st.bind(1, t!!); seen++
+                        seen++; if (!possible(t!!)) continue
+                        st.clear(); st.bind(1, t)
                         cols.forEachIndexed { k, (_, f) -> if (!v[k]!!.isNaN()) st.bind(k + 2, Math.round(v[k]!! * f.scale)) }
                         if (st.run()) touched(t); last = t
                     }

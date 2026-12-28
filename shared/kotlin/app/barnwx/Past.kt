@@ -36,6 +36,7 @@ class Past(val id: String, val name: String, val start: Long, val hi: FloatArray
     companion object {
         /** The user's own days, those that are over, are whole and have their real high and low. [newestFirst] as the app keeps them. */
         fun mine(newestFirst: List<Day>, now: Long = System.currentTimeMillis() / 1000): Past {
+            if (newestFirst.isEmpty()) return FloatArray(1) { Float.NaN }.let { Past("", "Your station", LocalDate.now().toEpochDay(), it, it, it, it) }          // no outdoor thermometer
             val a = newestFirst.last().date.toEpochDay(); val n = (newestFirst.first().date.toEpochDay() - a).toInt() + 1
             val p = Array(4) { FloatArray(n) { Float.NaN } }
             for (d in newestFirst) { val i = (d.date.toEpochDay() - a).toInt(); if (!d.whole || d.end > now) continue; if (!d.highOpen) p[0][i] = d.tmax; if (!d.lowOpen) p[1][i] = d.tmin; p[2][i] = d.rain }
@@ -243,7 +244,7 @@ object Nearby {
             dir!!.mkdirs(); val part = File(dir, "part"); GZIPOutputStream(part.outputStream()).bufferedWriter().use { w -> all.forEach { w.write(it); w.write("\n") } }
             file(id).delete(); if (!part.renameTo(file(id))) throw IOException("the record could not be stored")
             records = records + (id to p)
-        } catch (e: IOException) { said = id to when (e) { is java.net.UnknownHostException, is java.net.ConnectException -> "No connection"; is java.net.SocketTimeoutException -> "ACIS took too long"; else -> "Not fetched: ${e.why}" }; if (id in records) file(id).setLastModified(System.currentTimeMillis()) }          // next try tomorrow
+        } catch (e: Exception) { said = id to when (e.real()) { is java.net.UnknownHostException, is java.net.ConnectException -> "No connection"; is java.net.SocketTimeoutException -> "ACIS took too long"; else -> "Not fetched: ${e.why}" }; if (id in records) file(id).setLastModified(System.currentTimeMillis()) }          // next try tomorrow
         finally { busy = null }
     } }
     /** A stored record is brought up to date at most once a day, and only when it is looked at. */

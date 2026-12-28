@@ -353,8 +353,8 @@ object Area {
                         if (withContext(Dispatchers.IO) { Settings.get(db, CELL) == null && !Live.ready(db) }) said = "This needs your station once, to find the square your station is in."
                         else { tried = now; said = "Fetching"; val n = update(db, now); said = if (n == 0) "Checked at ${clockTime(now)}: nothing new yet" else "$n hours added at ${clockTime(now)}" }
                     } catch (e: Stop) { said = e.message!!; return@repeatOnLifecycle
-                    } catch (e: IOException) { said = "Stopped: ${e.why}. It tries again in an hour."
-                    } catch (e: Spent) { said = "NOAA's files cannot be read now. It tries again in an hour." }
+                    } catch (e: Spent) { said = "NOAA's files cannot be read now. It tries again in an hour."
+                    } catch (e: Exception) { said = "Stopped: ${e.real().why}. It tries again in an hour." }
                     delay(HOUR * 1000 + Random.nextLong(300_000))
                 }
             }

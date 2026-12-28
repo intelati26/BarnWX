@@ -186,10 +186,10 @@ fun AirportChoice(db: Db) {
     val c = look(); val scope = rememberCoroutineScope()
     var typed by remember { mutableStateOf("") }; var some by remember { mutableStateOf("") }
     var found by remember { mutableStateOf(emptyList<Airport.Site>()) }; var said by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
-    fun take(s: Airport.Site) { busy = true; scope.launch { withContext(Dispatchers.IO) { Airport.choose(db.sql, s) }; busy = false; Live.asked++ } }
+    fun take(s: Airport.Site) { busy = true; scope.launch { try { withContext(Dispatchers.IO) { Airport.choose(db.sql, s) }; Live.asked++ } catch (e: Exception) { said = "Not stored: ${e.real().why}" } finally { busy = false } } }
     Text("Type your state's two letters to see its airports, or an airport's code. Your location is not asked for. Reports are hourly, without indoor, lightning or air quality sensors.", color = c.soft, fontSize = 13.sp)
     OutlinedTextField(typed, { typed = it.take(4) }, Modifier.fillMaxWidth(), label = { Text("State or airport code, such as IA or KDSM") }, singleLine = true)
-    Button({ busy = true; said = "Looking"; found = emptyList(); some = ""; scope.launch { try { found = Airport.find(db.sql, typed); said = "" } catch (e: IOException) { said = "Not found: ${e.why}" } finally { busy = false } } }, enabled = !busy && typed.trim().length >= 2) { Text("Find airports") }
+    Button({ busy = true; said = "Looking"; found = emptyList(); some = ""; scope.launch { try { found = Airport.find(db.sql, typed); said = "" } catch (e: Exception) { said = "Not found: ${e.real().why}" } finally { busy = false } } }, enabled = !busy && typed.trim().length >= 2) { Text("Find airports") }
     if (said.isNotEmpty()) Text(said, color = c.ink, fontSize = 14.sp)
     if (found.size > 12) OutlinedTextField(some, { some = it }, Modifier.fillMaxWidth(), label = { Text("Search these ${found.size}") }, singleLine = true)
     found.filter { some.isBlank() || some.trim().uppercase() in "${it.name} ${it.id}".uppercase() }.forEach { s ->

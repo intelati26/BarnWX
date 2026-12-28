@@ -49,10 +49,10 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         }
     }
     val files = rememberFiles(
-        onSave = { out, back -> work("Saving") {
-            val n = out().use { Store.export(db.sql, it) }; val b = try { back() } catch (e: Exception) { null }
+        onSave = { to -> work("Saving") { try {
+            val n = to.write().use { Store.export(db.sql, it) }; val b = try { to.read() } catch (e: Exception) { null }
             if (b != null) try { check(b.use { Store.check(it) } == n) } catch (e: Exception) { throw java.io.IOException("the file was written but does not read back whole. Save it again, or somewhere else") }
-            Backup.made(db.sql); if (b != null) "Saved $n readings, and the file reads back whole" else "Saved $n readings; the file could not be opened again to check it" } },
+            to.keep(); Backup.made(db.sql); if (b != null) "Saved $n readings, and the file reads back whole" else "Saved $n readings; the file could not be opened again to check it" } catch (e: Throwable) { to.drop(); throw e } } },
         onOpen = { from ->
             work("Importing") {
                 val got = from().use { Store.import(db.sql, it) }; val n = got.new

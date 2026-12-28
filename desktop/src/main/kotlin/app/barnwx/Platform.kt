@@ -49,13 +49,13 @@ fun Back(go: () -> Unit) {
 }
 
 @Composable
-fun rememberFiles(onSave: (() -> OutputStream, () -> InputStream) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
+fun rememberFiles(onSave: (Saving) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
     fun ask(title: String, mode: Int, name: String?): File? {
         val d = FileDialog(null as Frame?, title, mode).apply { file = name; isVisible = true }
         return d.file?.let { File(d.directory, it) }
     }
     return Files(null,
-        { name -> ask("Save backup", FileDialog.SAVE, name)?.let { f -> onSave({ f.outputStream() }, { f.inputStream() }) } },
+        { name -> ask("Save backup", FileDialog.SAVE, name)?.let { f -> val part = File("${f.path}.part"); onSave(Saving({ part.outputStream() }, { part.inputStream() }, { java.nio.file.Files.move(part.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }, { part.delete() })) } },
         { ask("Import a backup", FileDialog.LOAD, null)?.let { f -> onOpen { f.inputStream() } } })
 }
 
@@ -87,6 +87,8 @@ class ComputerPlace : Place {
 
 /** One connection, one user at a time. */
 internal class ComputerSql(private val c: Connection) : Sql {
+    init { c.createStatement().use { it.execute("PRAGMA busy_timeout = 20000") } }          // a second window waits for the first
+    @Synchronized override fun close() = c.close()
     private class ComputerRows(private val r: ResultSet, private val counted: () -> Int) : Rows {
         override val count by lazy { counted() }
         override fun next() = r.next()

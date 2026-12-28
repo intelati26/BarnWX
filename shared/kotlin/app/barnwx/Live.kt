@@ -71,7 +71,7 @@ object Live {
                 if (due) refresh(db, now)
                 said = "Refreshed at ${clockTime(now)}" + (got?.let { ": the station last reported at ${clockTime(it.first)}" } ?: ""); failed = false
                 tell()
-            } catch (e: IOException) { said = "Refresh failed at ${clockTime(now)}: ${e.why}"; failed = true } finally { fetching = false }
+            } catch (e: Exception) { said = "Refresh failed at ${clockTime(now)}: ${e.real().why}"; failed = true } finally { fetching = false }
         }
     }
 
@@ -120,8 +120,8 @@ object Live {
                         if (!located && withContext(Dispatchers.IO) { !Climate.known(db) && Airport.home(db) == null }) { located = true; findStation(db) }          // set up before this was part of the app
                         // the widget's background update may have stored some just before
                         if (n == 0 && withContext(Dispatchers.IO) { newest(db) ?: 0 } > seen) tell()
-                    } catch (e: IOException) {
-                        said = "Update failed at ${clockTime(now)}: ${e.why}"; failed = true
+                    } catch (e: Exception) {
+                        said = "Update failed at ${clockTime(now)}: ${e.real().why}"; failed = true
                         if (e is Refused) return@repeatOnLifecycle           // asking again with the same keys cannot help
                     } finally { busy = false }
                     // a reading shows up within a minute of its mark; the random part keeps two devices from asking at the same moment
@@ -131,7 +131,7 @@ object Live {
                     if (withContext(Dispatchers.IO) { Airport.home(db) } != null) next = maxOf(withContext(Dispatchers.IO) { newest(db) ?: 0 }.let { (it + Airport.STEP + 480) * 1000 }, at + 540_000) + Random.nextLong(60_000)
                     // meanwhile the older days; the first is needed at once for the change from yesterday, the rest are shown now and then
                     var days = 0
-                    try { while (System.currentTimeMillis() < next && fill(db)) if (days++ % 25 == 0) tell() } catch (e: IOException) { said = "$said. Older days wait: ${e.why}" }
+                    try { while (System.currentTimeMillis() < next && fill(db)) if (days++ % 25 == 0) tell() } catch (e: Exception) { said = "$said. Older days wait: ${e.real().why}" }
                     if (days > 1) tell()
                     delay(maxOf(0, next - System.currentTimeMillis()))
                 }
@@ -154,7 +154,7 @@ object Live {
             try { progress = if (w.area) Area.backfill(db, w.back, { progress = it }) { stored++ } else {
                 val s = withContext(Dispatchers.IO) { Airport.home(db) }; val from = withContext(Dispatchers.IO) { oldest(db) } ?: (System.currentTimeMillis() / 1000)
                 if (s == null) history(db, w.back) { stored++ } else Airport.history(db, s, from, w.back, { progress = it }, { alone(it) }) { stored++ }
-            } } catch (e: IOException) { progress = "$progress. Stopped: ${e.why}. Start it again to carry on." }
+            } } catch (e: Exception) { progress = "$progress. Stopped: ${e.real().why}. Start it again to carry on." }
             finally { if (want === w) want = null; stored++ }
         }
     }
@@ -280,15 +280,15 @@ object Live {
     suspend fun position(db: Sql): Pair<Double, Double>? {
         withContext(Dispatchers.IO) { Airport.home(db) }?.let { return it.lat to it.lon }
         withTimeoutOrNull(5000) { while (opening) delay(50) }
-        return place(get(db, "").map { it.jsonObject })
+        return place(get(db, "").mapNotNull { it as? JsonObject })
     }
 
     private suspend fun findStation(db: Sql): String {
-        val all = get(db, "").map { it.jsonObject }
+        val all = get(db, "").mapNotNull { it as? JsonObject }
         // its position is used once, here, to find the nearest climate station
         place(all)?.let { (lat, lon) -> withContext(Dispatchers.IO) { Climate.locate(db, lat, lon) } }
         if (all.size != 1) throw Refused(if (all.isEmpty()) "these keys have no station" else "these keys have ${all.size} stations; only one is supported")
-        return all[0]["macAddress"]?.jsonPrimitive?.contentOrNull ?: throw IOException("Ambient sent something unexpected")
+        return (all[0]["macAddress"] as? JsonPrimitive)?.contentOrNull ?: throw IOException("Ambient sent something unexpected")
     }
 
     private val gate = Mutex()
@@ -326,8 +326,8 @@ object Live {
     /** Time and whole-number values in Field order; whatever cannot be used goes to [unused]. The same rules as convert() in tools/prep_db.py: change one, change the other. */
     fun parse(rows: JsonArray, unused: (Issue) -> Unit = {}): List<Pair<Long, Array<Long?>>> = rows.mapNotNull { row ->
         val d = row as? JsonObject ?: return@mapNotNull null
-        fun v(name: String) = (d[name] as? JsonPrimitive)?.doubleOrNull
-        val t = v("dateutc")?.let { (it / 1000).toLong() } ?: return@mapNotNull null
+        fun v(name: String) = (d[name] as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }
+        val t = v("dateutc")?.let { (it / 1000).toLong() }?.takeIf(Store::possible) ?: return@mapNotNull null
         // only numbers are quoted: text could be a name, a place or a key
         for ((name, x) in d) if (!Unused.known(name)) unused(Issue(name.take(60), (x as? JsonPrimitive)?.doubleOrNull?.let { x.content.take(20) } ?: "", Unused.UNKNOWN, t))
         t to Array(Field.entries.size) { i ->

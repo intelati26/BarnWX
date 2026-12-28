@@ -1,7 +1,7 @@
 # BarnWX
 
 An Android app, with a desktop version, for an Ambient Weather station: stored readings first, never wait on the network. Kotlin, Jetpack Compose, plain SQLite.
-It covers the past up to now, not forecasts. Plans are in `IDEAS.md`. Times are shown in the device's time zone.
+It is about the past up to now; the only forecast is the National Weather Service's, on the Today card. Plans are in `IDEAS.md`. Times are shown in the device's time zone.
 
 - **Now**: one screen with the temperature, its 24-hour line and a small graph per sensor; tap one for the full graph. Cards take a color and a word when something stands out (Freezing, Windy, Raining, Close lightning). Refresh asks for the station's newest reading between the 5-minute ones.
 - **Graphs**: every sensor's panel, over the past 24 hours or any stretch: choose a length from 2 hours to 7 days, or the date and time to start and to end. Pick a time on a graph first and the length is centered on it. Over 14 days the panels show hourly values. Tap or drag across any panel, or point at it with a mouse, to read every panel at that time.
@@ -46,7 +46,6 @@ It covers the past up to now, not forecasts. Plans are in `IDEAS.md`. Times are 
 - **Phone**: `./gradlew :app:assembleRelease -Ppublic` builds a signed APK without `seed.db`. Never share a build made without `-Ppublic`: it holds your station's readings.
 - **Release**: raise `versionCode` and `versionName` in `app/build.gradle.kts`, push, and run the `BarnWX / release` workflow on GitHub with that version. It builds the APK, a Windows installer and zip, and a Linux AppImage and zip, and publishes them as a pre-release. The desktop ones bring their own Java and start empty. The Windows files are not signed, so Windows warns before the first run.
 - **Alpha**: every push to `main` replaces the downloads on the rolling `alpha` pre-release (`alpha.yml`). On a phone the alpha is a separate app, "BarnWX alpha", beside the released one.
-- **Test APK**: `test-apk.yml` builds the phone app without the signing secrets, as a separate app, "BarnWX test". The APK is under the run on the Actions page, not in Releases. Each run signs with a new throwaway key, so export a backup and uninstall the old test app before installing a newer one.
 - **Before pushing**: run `python3 tools/check_private.py --install` once per clone. Every push is then checked for private details (position, station, keys, places) and stopped if it holds any.
 - **Test**: a push to `main` or a `claude/` branch also builds "BarnWX test", a third app, kept under the workflow run (`test-apk.yml`).
 - The workflows sign the APK with the repository secrets `RELEASE_KEYSTORE_B64` (the key file in base64) and `RELEASE_KEYSTORE_PASSWORD`. With them, a newer alpha or test APK installs over the older one and keeps its readings.
@@ -67,7 +66,8 @@ The packaged database only seeds the app: a newer build adds readings it lacks a
 - Indoor readings are shown apart from the weather, under Indoors. The numbered temperature sensors and a CO₂ meter count as outdoors until Settings, under Sensors, says otherwise. Either way they are not in the records, which use only the main outdoor sensor.
 - Calm in the wind rose is 2.3 mph (2 knots) or less, the rule of the airport stations (ASOS); those readings count in the average speed but in no direction.
 - Rain and strikes come from counters that restart at midnight. After an outage past midnight, all of the new day's count goes to the new day; what fell during the outage on the day before is not known.
-- Calendar days are cut when the database is built, in the computer's time zone (or `TZ`). Build it in the same zone as the phone.
+- Calendar days are cut in the device's time zone, and all of them again when that changes. An airport in another zone also has its days cut in yours.
+- If the stored readings cannot be opened, the app says why. A damaged file can be set aside to start again; it is renamed, never deleted.
 
 - Feels-like is the NWS wind chill (50 F or below, 3 mph or more) or heat index (80 F or above), using the mean wind of the last 10 minutes. It still steps by a few degrees when that wind crosses 3 mph, because the NWS formula starts there.
 - The cloudless sky is Haurwitz's formula (1945) times a correction by sun height and time of year, taken from the clear days. The sun's height is worked out for the long-record station in use, not for your own position. A 100% day is as sunny as your usual clear day.
