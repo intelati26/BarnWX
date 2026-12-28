@@ -7,8 +7,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import kotlin.math.pow
-import kotlin.math.roundToInt
+import kotlin.math.*
 
 /**
  * NOAA's own URMA and RTMA files on Amazon: one an hour of about 85 MB, holding maps of 2345 by 1597 squares that are packed but not compressed, so any
@@ -111,7 +110,7 @@ object Noaa {
         return value(url, temp, row, col) to value(url, dew, row, col)
     }
 
-    // ---- rain: six hours in a file of about 0.6 MB, packed in groups with each number told as the change from the one before, so it has to be read from the start (the south) up to the wanted row
+    // ---- maps packed in groups, with each number told as the change from the one before: rain and HRRR. They have to be read from the start (the south) up to the wanted row
 
     /** Reads whole numbers of any width, high bits first. */
     private class Bits(val b: ByteArray, var at: Long) {
@@ -123,7 +122,7 @@ object Noaa {
     private const val HEAD = 200_000                           // holds the header and the three lists of groups
     private const val ROWS = 100                               // read on to a multiple of this, so that the length does not tell the row
 
-    /** Inches of rain in the six hours that end at [t] (0, 6, 12 or 18 UTC) in one square; null when NOAA has no file or no value there. */
+    /** Inches of rain, from a file of about 0.6 MB, in the six hours that end at [t] (0, 6, 12 or 18 UTC) in one square; null when NOAA has no file or no value there. */
     fun rain(host: String, t: Long, row: Int, col: Int): Float? {
         val z = Instant.ofEpochSecond(t).atZone(ZoneOffset.UTC); val name = path.format(z)
         val url = "${host.format("urma")}/urma2p5.$name/urma2p5.$name${"%02d".format(java.util.Locale.ROOT, z.hour)}.pcp_06h.wexp.grb2"
@@ -133,20 +132,59 @@ object Noaa {
 
     /** [b] is the start of the file and [more] gives any later part of it. */
     internal fun rain(b: ByteArray, hour: ZonedDateTime, row: Int, col: Int, more: (Long, Int) -> ByteArray): Float? {
+        val mm = unpack(b, NX, NY, NY - 1 - row, col, more) { s, p -> s != 4 || b.u(p + 8) == 8 && b.u(p + 9) == 1 && b.u(p + 10) == 8 && b.u(p + 48) == 1 && b.int(p + 49) == 6 &&
+            (b.u(p + 34) shl 8) + b.u(p + 35) == hour.year && b.u(p + 36) == hour.monthValue && b.u(p + 37) == hour.dayOfMonth && b.u(p + 38) == hour.hour } ?: return null
+        if (mm !in -0.01..1000.0) throw odd()
+        return (mm / 25.4).toFloat().coerceAtLeast(0f)
+    }
+
+    // HRRR's own map: 3 km squares, Lambert conformal, 38.5 N, 97.5 W
+    private const val HX = 1799
+    private const val HY = 1059
+
+    /** The square of HRRR, row from the south and column, that holds the middle of a URMA square; null outside it. */
+    fun hrrr(row: Int, col: Int): Pair<Int, Int>? {
+        val r = 6371200.0; val p = Math.toRadians(25.0); val n = sin(p); val f = cos(p) * tan(PI / 4 + p / 2).pow(n) / n; val base = r * f / tan(PI / 4 + p / 2).pow(n)
+        val x = X0 + col * (X1 - X0) / (NX - 1); val y = base - (Y1 - row * (Y1 - Y0) / (NY - 1))
+        val lat = Math.toDegrees(2 * atan((r * f / hypot(x, y)).pow(1 / n)) - PI / 2); val lon = -95 + Math.toDegrees(atan2(x, y)) / n
+        val q = Math.toRadians(38.5); val m = sin(q); val g = cos(q) * tan(PI / 4 + q / 2).pow(m) / m
+        fun at(a: Double, o: Double): Pair<Double, Double> { val rho = 6371229.0 * g / tan(PI / 4 + Math.toRadians(a) / 2).pow(m); val th = m * Math.toRadians(o + 97.5); return rho * sin(th) to -rho * cos(th) }
+        val a = at(21.138123, -122.719528); val b = at(lat, lon); val c = ((b.first - a.first) / 3000).roundToInt(); val u = ((b.second - a.second) / 3000).roundToInt()
+        return if (u in 0 until HY && c in 0 until HX) u to c else null
+    }
+
+    /** What the HRRR run of [run] forecast for [lead] hours later, F, 2 m above the ground in a square of [hrrr]; null if there is no such file yet. About half a MB in the middle of the country. */
+    fun ahead(host: String, run: Long, lead: Int, up: Int, col: Int): Float? {
+        val z = Instant.ofEpochSecond(run).atZone(ZoneOffset.UTC); val two = { v: Int -> "%02d".format(java.util.Locale.ROOT, v) }
+        val url = "${host.format("hrrr-bdp")}/hrrr.${path.format(z)}/conus/hrrr.t${two(z.hour)}z.wrfsfcf${two(lead)}.grib2"
+        val at = (bytes("$url.idx", 0, 40_000) ?: return null).decodeToString().lines().firstOrNull { ":TMP:2 m above ground:" in it }?.split(':')?.get(1)?.toLongOrNull() ?: throw odd()
+        val b = bytes(url, at, 300_000) ?: return null
+        return try { ahead(b, z, lead, up, col) { from, n -> bytes(url, at + from, n) ?: throw odd() } } catch (e: IndexOutOfBoundsException) { throw odd() }
+    }
+    internal fun ahead(b: ByteArray, run: ZonedDateTime, lead: Int, up: Int, col: Int, more: (Long, Int) -> ByteArray): Float {
+        val k = unpack(b, HX, HY, up, col, more) { s, p -> when (s) {
+            1 -> (b.u(p + 12) shl 8) + b.u(p + 13) == run.year && b.u(p + 14) == run.monthValue && b.u(p + 15) == run.dayOfMonth && b.u(p + 16) == run.hour
+            4 -> b.u(p + 8) == 0 && b.u(p + 9) == 0 && b.u(p + 10) == 0 && b.u(p + 17) == 1 && b.int(p + 18) == lead && b.u(p + 22) == 103 && b.int(p + 24) == 2
+            else -> true } } ?: throw odd()
+        if (k !in 183.0..343.0) throw odd()
+        return ((k - 273.15) * 9 / 5 + 32).toFloat()
+    }
+
+    /** The number in row [up] from the south and [col] of a map of [nx] by [ny] that [b] begins with; null where the map has none. [fits] says if a section is the one meant. */
+    private fun unpack(b: ByteArray, nx: Int, ny: Int, up: Int, col: Int, more: (Long, Int) -> ByteArray, fits: (Int, Int) -> Boolean): Double? {
         if (b.size < 300 || b.int(0) != 0x47524942) throw odd()
         var p = 16; var d = -1
-        while (true) { val n = b.int(p); val s = b.u(p + 4); if (s == 7) break; if (n < 5 || n > 1000) throw odd()
+        while (true) { val n = b.int(p); val s = b.u(p + 4); if (s == 7) break; if (n < 5 || n > 1000 || !fits(s, p)) throw odd()
             when (s) {
-                3 -> if (b.u(p + 13) != 30 || b.int(p + 30) != NX || b.int(p + 34) != NY || b.u(p + 64) != 64) throw odd()
-                4 -> if (b.u(p + 8) != 8 || b.u(p + 9) != 1 || b.u(p + 10) != 8 || b.u(p + 48) != 1 || b.int(p + 49) != 6 || (b.u(p + 34) shl 8) + b.u(p + 35) != hour.year || b.u(p + 36) != hour.monthValue || b.u(p + 37) != hour.dayOfMonth || b.u(p + 38) != hour.hour) throw odd()
-                5 -> { if (b.u(p + 9) != 0 || b.u(p + 10) != 3 || b.int(p + 5) != NX * NY) throw odd(); d = p }
+                3 -> if (b.u(p + 13) != 30 || b.int(p + 30) != nx || b.int(p + 34) != ny || b.u(p + 64) != 64) throw odd()
+                5 -> { if (b.u(p + 9) != 0 || b.u(p + 10) != 3 || b.int(p + 5) != nx * ny) throw odd(); d = p }
                 6 -> if (b.u(p + 5) != 255) throw odd()
             }
             p += n }
         if (d < 0) throw odd()
         val ref = Float.fromBits(b.int(d + 11)).toDouble(); val two = 2.0.pow(b.signed(d + 15)); val ten = 10.0.pow(-b.signed(d + 17)); val bits = b.u(d + 19); val holes = b.u(d + 22)
         val groups = b.int(d + 31); val wide0 = b.u(d + 35); val wideBits = b.u(d + 36); val long0 = b.int(d + 37); val step = b.u(d + 41); val lastLong = b.int(d + 42); val longBits = b.u(d + 46); val order = b.u(d + 47); val octets = b.u(d + 48)
-        if (bits !in 0..24 || holes > 1 || groups !in 1..NX * NY || wideBits > 24 || longBits > 24 || order !in 1..2 || octets !in 1..4) throw odd()
+        if (bits !in 0..24 || holes > 1 || groups !in 1..nx * ny || wideBits > 24 || longBits > 24 || order !in 1..2 || octets !in 1..4) throw odd()
         val start = p + 5; val lists = start + (order + 1) * octets + (groups.toLong() * bits + 7) / 8 + (groups.toLong() * wideBits + 7) / 8 + (groups.toLong() * longBits + 7) / 8
         val end = p.toLong() + b.int(p)
         val head = if (lists <= b.size) b else b + more(b.size.toLong(), (lists - b.size).toInt())
@@ -155,7 +193,7 @@ object Noaa {
         val refs = IntArray(groups) { r.next(bits) }; r.even(); val wides = IntArray(groups) { wide0 + r.next(wideBits) }; r.even(); val longs = IntArray(groups) { long0 + step * r.next(longBits) }; r.even(); longs[groups - 1] = lastLong
         if (wides.any { it !in 0..24 } || longs.any { it < 0 }) throw odd()
         // as far as the groups up to the end of a round number of rows reach
-        val want = (NY - 1 - row) * NX + col; val stop = minOf(NY, ((NY - 1 - row) / ROWS + 1) * ROWS) * NX; var n = 0L; var g = 0; var size = 0L
+        val want = up * nx + col; val stop = minOf(ny, (up / ROWS + 1) * ROWS) * nx; var n = 0L; var g = 0; var size = 0L
         while (g < groups && n < stop) { n += longs[g]; size += longs[g].toLong() * wides[g]; g++ }
         if (n <= want) throw odd()
         val to = lists + (size + 7) / 8; if (to > end) throw odd()
@@ -167,7 +205,7 @@ object Noaa {
                 if (!gone) { val y = if (w == 0) x else x + refs[k]          // the first ones are told whole
                     val now = if (known < order) firsts[known] else if (order == 1) y + least + a else y + least + 2 * a - c
                     c = a; a = now; known++ }
-                if (i == want) { if (gone) return null; val mm = (ref + a * two) * ten; if (mm !in -0.01..1000.0) throw odd(); return (mm / 25.4).toFloat().coerceAtLeast(0f) }
+                if (i == want) { return if (gone) null else (ref + a * two) * ten }
                 i++ } }
         throw odd()
     }

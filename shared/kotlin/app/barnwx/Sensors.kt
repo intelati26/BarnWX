@@ -62,7 +62,7 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     }
     val F = "\u00B0F"
     val usual = Climate.normals
-    add("temp", "Temperature", F, 1, "temp", s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2), need = Field.TEMP) { it.feels10 }, s("Dew point", 3, Field.DEW), *(if (Area.on && Area.hours.first.isNotEmpty()) arrayOf(Series("Area, to ${hourName(Area.hours.first.last())}", slotColor(0), need = Field.TEMP) { Area.line(it.t) }) else emptyArray()), least = 5f, band = usual?.let { n -> { d -> n.low(d) to n.high(d) } }) { r ->
+    add("temp", "Temperature", F, 1, "temp", s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2), need = Field.TEMP) { it.feels10 }, s("Dew point", 3, Field.DEW), *(if (Area.on && Area.hours.first.isNotEmpty()) arrayOf(Series(Area.guessed?.let { "Area, a guess after ${hourName(it)}" } ?: "Area, to ${hourName(Area.last)}", slotColor(0), need = Field.TEMP) { Area.line(it.t, on = true) }) else emptyArray()), least = 5f, band = usual?.let { n -> { d -> n.low(d) to n.high(d) } }) { r ->
         if (usual == null || today == null) null else "gray: normal low to high" + if (r.to - r.from > 2 * 86400) "" else ", ${num(usual.low(today), 0)} to ${num(usual.high(today), 0)}\u00B0" }
     add("d24", "24-hour change", F, 1, "temp", Series("Against a day earlier", slotColor(1), need = Field.TEMP) { it.change ?: FloatArray(it.size) { Float.NaN } }, least = 10f, hideWhenEmpty = true)
     add("rh", "Humidity", "%", 0, "rh", s("Outdoor", 1, Field.RH), from = 0f, to = 100f)

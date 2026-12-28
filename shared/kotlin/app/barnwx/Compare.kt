@@ -40,7 +40,8 @@ class Block(val from: Long, val to: Long, val mean: Float, val wind: Float)
 class GapDay(val date: LocalDate, val mean: Float, val sd: Float, val lo: Float, val loT: Long, val hi: Float, val hiT: Long)
 
 /** The station against the area over a few days, after plotter.py of StationComparisonScripts: the difference is station minus area, so below 0 the station is colder (or drier). */
-class Against(val r: Readings, val mine: FloatArray, val area: FloatArray, /** Where URMA gives way to RTMA. */ val until: Long? = null) {
+class Against(val r: Readings, val mine: FloatArray, val area: FloatArray, /** Where URMA gives way to RTMA. */ val until: Long? = null,
+              /** The area with the guess after it, and where that begins. The guess is drawn, but counts in no difference. */ val full: FloatArray = area, val guessed: Long? = null) {
     val gap = FloatArray(r.size) { mine[it] - area[it] }          // NaN wherever either is
 
     /** The mean of the difference from 90 minutes before each reading to 90 after. */
@@ -81,13 +82,13 @@ fun Compare(h: Home, open: (Int) -> Unit) {
     val end = today.minusDays(back.toLong()); val start = end.minusDays(span - 1L)
     // the newest stretch ends with the last reading; earlier ones are whole days
     val t1 = if (back == 0) h.last + 1 else end.plusDays(1).atStartOfDay(zone).toEpochSecond(); val t0 = if (back == 0) h.last - span * 86400L else start.atStartOfDay(zone).toEpochSecond()
-    val key = listOf(t0, t1, dew, Area.quick, Area.hours.first.size)
-    if (back == 0) LaunchedEffect(h) { Area.newest(h.db.sql) }
+    val key = listOf(t0, t1, dew, Area.quick, Area.guess, Area.hours.first.size)
+    if (back == 0) LaunchedEffect(h, Area.hours.first.size) { Area.newest(h.db.sql) }
     val cursor = remember(span, back, dew) { mutableStateOf<Long?>(null) }
     val data by produceState<Pair<Any, Against>?>(null, key) {
         value = withContext(Dispatchers.IO) {
             val r = h.db.readings(t0, t1, "area, $span days", listOf(Field.TEMP, Field.DEW, Field.WIND, Field.SOLAR))
-            key to Against(r, r.get(if (dew) Field.DEW else Field.TEMP), Area.line(r.t, dew), Area.until?.takeIf { it < t1 })
+            key to Against(r, r.get(if (dew) Field.DEW else Field.TEMP), Area.line(r.t, dew), Area.until?.takeIf { it < t1 }, Area.line(r.t, dew, true), Area.guessed?.takeIf { it < t1 && !dew })
         }
     }
     Page {
@@ -143,20 +144,23 @@ private fun Graphs(a: Against, span: Int, dew: Boolean, t0: Long, t1: Long, curs
     fun at(v: FloatArray) = (if (i >= 0) v[i] else Float.NaN).let { if (it.isNaN()) "" else "${num(it, 1)}\u00B0" }
     Text(if (i >= 0) java.time.Instant.ofEpochSecond(r.t[i]).atZone(zone).format(DateTimeFormatter.ofPattern("EEE d MMM, ")) + clockTime(r.t[i]) + r.get(Field.WIND)[i].let { if (it.isNaN()) "" else ", wind ${num(it, 0)} mph" }
         else if (none) "The area's hours are not stored for these days; fetch them at the bottom of this page" else "Tap or point at a graph to read it", color = c.soft, fontSize = 12.sp)
-    FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { Key(c.s1, "Your station", at(a.mine)); Key(c.s2, "Area (URMA)", at(a.area)) }
-    Chart(r, 200.dp, t0, t1, nights, cursor, listOf(a.mine, a.area), 5f) { m, style, x, y, _ ->
+    FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { Key(c.s1, "Your station", at(a.mine)); Key(c.s2, "Area (URMA)", at(a.full)) }
+    Chart(r, 200.dp, t0, t1, nights, cursor, listOf(a.mine, a.full), 5f) { m, style, x, y, _ ->
         val cut = a.until?.let { u -> r.t.binarySearch(u).let { if (it >= 0) it else -it - 1 } } ?: r.size
         line(r, FloatArray(r.size) { if (it <= cut) a.area[it] else Float.NaN }, c.s2, 2.dp, x, y)
         drawPath(linePath(r.t, FloatArray(r.size) { if (it >= cut) a.area[it] else Float.NaN }, x, y), c.s2, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
+        a.guessed?.let { g -> val k = r.t.binarySearch(g).let { if (it >= 0) it else maxOf(0, -it - 2) }          // dots
+            drawPath(linePath(r.t, FloatArray(r.size) { if (it >= k) a.full[it] else Float.NaN }, x, y), c.s2, style = Stroke(2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.1f, 5.dp.toPx())))) }
         line(r, a.mine, c.s1, 2.dp, x, y)
         // each day's high and low
         if (span <= 7) r.t.indices.filter { !a.mine[it].isNaN() }.groupBy { Daily.dayOf(r.t[it], zone) }.values.forEach { q -> for (hi in listOf(true, false)) {
             val k = if (hi) q.maxBy { a.mine[it] } else q.minBy { a.mine[it] }; if (k - q.first() < 3 || q.last() - k < 3) continue; val p = Offset(x(r.t[k]), y(a.mine[k])); drawCircle(c.s1, 3.dp.toPx(), p)
             val t = m.measure(num(a.mine[k], 0) + "\u00B0", style.copy(color = c.ink)); drawText(t, topLeft = Offset((p.x - t.size.width / 2).coerceIn(40.dp.toPx(), size.width - t.size.width), if (hi) maxOf(0f, p.y - t.size.height - 3.dp.toPx()) else minOf(p.y + 3.dp.toPx(), size.height - 18.dp.toPx() - t.size.height))) } }
-        if (i >= 0) for ((v, col) in listOf(a.area to c.s2, a.mine to c.s1)) if (!v[i].isNaN()) drawCircle(col, 4.dp.toPx(), Offset(x(r.t[i]), y(v[i])))
+        if (i >= 0) for ((v, col) in listOf(a.full to c.s2, a.mine to c.s1)) if (!v[i].isNaN()) drawCircle(col, 4.dp.toPx(), Offset(x(r.t[i]), y(v[i])))
     }
     if (none) return
     a.until?.let { Text("Dashed since ${clockTime(it)}: RTMA, NOAA's quicker estimate. URMA replaces it about 7 hours later; it is not stored.", color = c.soft, fontSize = 11.sp) }
+    a.guessed?.let { val v = a.full.lastOrNull { x -> !x.isNaN() }; if (v != null) Text("Dotted since ${clockTime(it)}: a guess, ${num(v, 0)}\u00B0 now. That hour, changed as NOAA's HRRR model expects up to the next full hour; mostly within 3\u00B0. The differences below leave it out.", color = c.soft, fontSize = 11.sp) }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Station minus area", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); Text("average ${signed(a.mean)}", color = c.soft, fontSize = 12.sp) }
     FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {

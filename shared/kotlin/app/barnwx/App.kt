@@ -136,6 +136,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     val graphed = g != "drought" && degreeOf(g ?: "") == null && (g != null || page == "Graphs"); val (r, ready) = if (graphed) zoomed(h, zoom) else null to true
     // which graphs there are is worked out again only when the readings or a setting change, not on each move of the finger
     val all by remember(h, r) { derivedStateOf { if (r == null || r.size == 0) emptyList() else panels(h.seen + r.seen, Daily.dayOf(r.t.last(), zone)).filter { !(it.hideWhenEmpty && it.empty(r)) } } }
+    if (Area.on && graphed && (g == "temp" || g == null) && zoom.start == null) LaunchedEffect(h, Area.hours.first.size) { Area.newest(h.db.sql) }
     val wind = (if (zoom.start == null) "Wind, past " else "Wind, these ") + Zoom.words(zoom.long)
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

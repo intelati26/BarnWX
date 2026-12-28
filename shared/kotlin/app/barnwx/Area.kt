@@ -65,6 +65,9 @@ object Area {
     private const val HOUR = 3600L
     private const val PIECE = 48 * HOUR                       // at dynamical.org ten seconds of work for each variable; about 120 hours of one is the limit for a request
     private const val BACK = 30 * 24 * HOUR
+    private const val LATE = 47 * 60L                          // RTMA comes 48 minutes after its hour
+    private const val RUN = 7
+    private const val MODEL = "hrrr_key"                      // of the square too, so out of backups as well
 
     var on by mutableStateOf(false)
         private set
@@ -102,7 +105,7 @@ object Area {
     }
 
     /** Turning it off stops every request and forgets the square; hours already stored stay, unseen. */
-    fun turn(db: Sql, to: Boolean) { if (to) Settings.set(db, ON, "yes") else { Settings.remove(db, ON); Settings.remove(db, CELL); quick = null; quickAt = 0 }; said = ""; tried = 0; load(db) }
+    fun turn(db: Sql, to: Boolean) { if (to) Settings.set(db, ON, "yes") else { Settings.remove(db, ON); Settings.remove(db, CELL); Settings.remove(db, MODEL); quick = null; quickAt = 0; guess = null; guessAt = 0 }; said = ""; tried = 0; load(db) }
 
     /** The hours after URMA's last, from RTMA: the same estimate made within the hour, before the late reports are in. Never stored: each gives way when URMA has it. */
     class Quick(val t: LongArray, val temp: FloatArray, val dew: FloatArray)
@@ -113,10 +116,25 @@ object Area {
     /** Where URMA ends and RTMA takes over; null without RTMA. */
     val until get() = hours.first.lastOrNull()?.takeIf { e -> quick?.t?.any { it > e } == true }
 
-    /** The area at each of [t], drawn straight between its hours and across one or two that the archive lacks; NaN elsewhere. */
-    fun line(t: LongArray, dew: Boolean = false): FloatArray {
-        val end = hours.first.lastOrNull() ?: return FloatArray(t.size) { Float.NaN }; val q = quick; val more = q?.t?.indices?.filter { q.t[it] > end }.orEmpty()
-        val h = hours.first + more.map { q!!.t[it] }; val v = (if (dew) dews else hours.second) + more.map { (if (dew) q!!.dew else q!!.temp)[it] }
+    /** The hours after RTMA's last, up to the next full one, so that there is a line as far as now: RTMA's last hour, changed as much as the HRRR model expects it to change since. The first is that last hour itself. Temperature only. */
+    class Guess(val t: LongArray, val temp: FloatArray)
+    var guess by mutableStateOf<Guess?>(null)
+        private set
+    private var guessAt = 0L
+    internal fun carry(from: Float, t: List<Long>, model: List<Float>) { guess = Guess(t.toLongArray(), FloatArray(t.size) { from + model[it] - model[0] }) }
+
+    /** The last hour with an estimate from reports, URMA's or RTMA's, and its temperature. */
+    private fun latest(): Pair<Long, Float>? { val h = hours; val end = h.first.lastOrNull() ?: return null; val q = quick; val k = q?.t?.lastIndex ?: -1; return if (k >= 0 && q!!.t[k] > end) q.t[k] to q.temp[k] else end to h.second.last() }
+
+    val last get() = latest()?.first ?: 0
+
+    /** Where the guess begins; null without one that follows on from the last hour. */
+    val guessed get() = guess?.t?.first()?.takeIf { it == latest()?.first }
+
+    /** The area at each of [t], drawn straight between its hours and across one or two that the archive lacks; NaN elsewhere. With [on], also the guess after them. */
+    fun line(t: LongArray, dew: Boolean = false, on: Boolean = false): FloatArray {
+        val end = hours.first.lastOrNull() ?: return FloatArray(t.size) { Float.NaN }; val q = quick; val more = q?.t?.indices?.filter { q.t[it] > end }.orEmpty(); val g = if (on && !dew && guessed != null) guess else null
+        val h = hours.first + more.map { q!!.t[it] } + (g?.t?.drop(1) ?: emptyList()); val v = (if (dew) dews else hours.second) + more.map { (if (dew) q!!.dew else q!!.temp)[it] } + (g?.temp?.drop(1) ?: emptyList())
         return FloatArray(t.size) { i ->
             val j = h.binarySearch(t[i]); if (j >= 0) return@FloatArray v[j]
             val b = -j - 1
@@ -124,19 +142,46 @@ object Area {
         }
     }
 
-    /** While the Area page is open: RTMA for the hours URMA does not have yet, looked for at most every half hour and only those not already here. */
-    suspend fun newest(db: Sql) {
+    /** While a graph with the area's newest hours can be seen: RTMA for the hours URMA does not have yet, then the guess. Only what is not already here is fetched. */
+    private val newer = Mutex()
+    suspend fun newest(db: Sql) { if (!on || !newer.tryLock()) return; try { rtma(db); ahead(db) } finally { newer.unlock() } }
+
+    private suspend fun rtma(db: Sql) {
         val now = System.currentTimeMillis() / 1000; val end = hours.first.lastOrNull() ?: return; val cell = withContext(Dispatchers.IO) { Settings.get(db, CELL) } ?: return
-        if (now - quickAt < HOUR / 2 || now - end > 48 * HOUR) return
-        quickAt = now
         val held = quick; val keep = held?.t?.indices?.filter { held.t[it] > end }.orEmpty()
-        val from = maxOf(end, keep.lastOrNull()?.let { held!!.t[it] } ?: 0) + HOUR; if (from > now) return
+        val from = maxOf(end, keep.lastOrNull()?.let { held!!.t[it] } ?: 0) + HOUR
+        if (from > now - LATE || now - quickAt < (if (now < avoid || files == null) HOUR / 2 else HOUR / 6) || now - end > 48 * HOUR) return
+        quickAt = now
         try {
             val got = fetch(RTMA, cell, from, now / HOUR * HOUR + HOUR)
             val ok = got.first.indices.filter { got.second[0][it] != null }
             quick = Quick((keep.map { held!!.t[it] } + ok.map { got.first[it] }).toLongArray(), (keep.map { held!!.temp[it] } + ok.map { got.second[0][it]!! / 10f }).toFloatArray(),
                 (keep.map { held!!.dew[it] } + ok.map { got.second[1][it]?.let { v -> v / 10f } ?: Float.NaN }).toFloatArray())
         } catch (e: IOException) { logBench("RTMA: ${e.message}") } catch (e: Spent) { }          // the graph then ends where URMA does
+        catch (e: kotlinx.coroutines.CancellationException) { quickAt = 0; throw e }          // the page was left: try again when it is back
+    }
+
+    /**
+     * Tried on 16 hours of winter and summer at 4,000 places: this misses what URMA says later by 1.0 F on average an hour on and 1.4 two hours on; the model alone by 1.6 and 1.9, and
+     * the last hour held still by 1.8 and 3.3. An older run does as well, so one is used for up to [RUN] hours, and mostly a single new map is fetched each hour.
+     */
+    private suspend fun ahead(db: Sql) {
+        val now = System.currentTimeMillis() / 1000; val place = files ?: return; val (last, warm) = latest() ?: return; val next = now / HOUR * HOUR + HOUR
+        if (now - last > 4 * HOUR) { guess = null; return }
+        if (guess?.let { it.t.first() == last && it.t.last() == next } == true || now - guessAt < HOUR / 12) return
+        guessAt = now; val need = (last..next step HOUR).toList()
+        try { withContext(Dispatchers.IO) {
+            val (row, col) = Settings.get(db, CELL)?.split(',')?.map { it.toInt() } ?: return@withContext; val (up, side) = Noaa.hrrr(row, col) ?: return@withContext
+            // "run,lead=F,lead=F"
+            val kept = Settings.get(db, MODEL)?.split(','); val old = kept?.firstOrNull()?.toLongOrNull(); val had = kept?.drop(1)?.mapNotNull { x -> x.split('=').let { p -> p[0].toIntOrNull()?.let { l -> p.getOrNull(1)?.toFloatOrNull()?.let { l to it } } } }?.toMap().orEmpty()
+            for (run in listOfNotNull(old?.takeIf { last >= it && next - it <= RUN * HOUR }, last - HOUR, last - 2 * HOUR).distinct()) {
+                val mine = java.util.concurrent.ConcurrentHashMap(if (run == old) had else emptyMap())
+                try { coroutineScope { need.map { t -> val lead = ((t - run) / HOUR).toInt(); async { mine[lead] ?: Noaa.ahead(place, run, lead, up, side)?.also { mine[lead] = it } } }.awaitAll() }
+                } finally { if (mine.isNotEmpty()) Settings.set(db, MODEL, "$run," + mine.entries.joinToString(",") { "${it.key}=${it.value}" }) }
+                val f = need.mapNotNull { mine[((it - run) / HOUR).toInt()] }
+                if (f.size == need.size) { carry(warm, need, f); return@withContext }
+            }
+        } } catch (e: IOException) { logBench("HRRR: ${e.message}") } catch (e: kotlinx.coroutines.CancellationException) { guessAt = 0; throw e }
     }
 
     /** The column and row of the 2.5 km square holding a position, on the grid the service describes: Lambert conformal, 25 N, 95 W. Null outside the grid. */
@@ -163,7 +208,7 @@ object Area {
     private suspend fun fetch(product: String, cell: String, from: Long, to: Long): Pair<List<Long>, List<List<Int?>>> = gate.withLock {
         val now = System.currentTimeMillis() / 1000; val place = files
         if (place != null && now >= avoid) try {
-            val (row, col) = cell.split(',').map { it.toInt() }; val late = if (product == PRODUCT) 6 * HOUR else HOUR / 2          // they are never there sooner
+            val (row, col) = cell.split(',').map { it.toInt() }; val late = if (product == PRODUCT) 6 * HOUR else LATE          // they are never there sooner
             val four = Semaphore(4)
             val got = coroutineScope { (from until to step HOUR).filter { it <= now - late }.map { t -> async(Dispatchers.IO) { four.withPermit {
                 val kind = if (product == PRODUCT) "urma" else "rtma"; fun get() = Noaa.hour(place, kind, t, row, col)
@@ -319,7 +364,7 @@ fun AreaChoice(db: Db) {
     }
     Text("When on, BarnWX reads NOAA's files on Amazon: the values for a row of squares 400 miles long that your station is somewhere in. " +
         "If they cannot be read, it asks dynamical.org, a free weather data service, for the number of your 1.6-mile square. Your exact position, name and keys are not sent. " +
-        "It starts with the last 30 days and adds new hours while the app is open. U.S. lower 48 only.", color = c.soft, fontSize = 13.sp)
+        "It starts with the last 30 days and adds new hours while the app is open. The hours before now are a guess, from NOAA's HRRR forecast: about 2 MB when you first open a temperature graph, then under 1 MB an hour while you look. U.S. lower 48 only.", color = c.soft, fontSize = 13.sp)
     if (Area.on && Area.said.isNotEmpty()) Text(Area.said, color = c.ink, fontSize = 14.sp)
     if (Area.on) AreaBack(db.sql, null)
 }
