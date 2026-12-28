@@ -19,7 +19,7 @@ android {
         System.getenv("ALPHA_BUILD")?.toIntOrNull()?.let {
             applicationIdSuffix = ".alpha"; versionCode = 1000 + it; versionNameSuffix = "-next"; manifestPlaceholders["appName"] = "BarnWX alpha"
         }
-        // the test build has no lasting key (test-apk.yml), so it is a third app and never in the way of the other two
+        // the test build can be of any branch (test-apk.yml), so it is a third app and never in the way of the other two
         System.getenv("TEST_BUILD")?.toIntOrNull()?.let {
             applicationIdSuffix = ".test"; versionCode = 1000 + it; versionNameSuffix = "-test"; manifestPlaceholders["appName"] = "BarnWX test"
         }

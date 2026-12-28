@@ -46,7 +46,8 @@ It covers the past up to now, not forecasts. Plans are in `IDEAS.md`. Times are 
 - **Alpha**: every push to `main` replaces the downloads on the rolling `alpha` pre-release (`alpha.yml`). On a phone the alpha is a separate app, "BarnWX alpha", beside the released one.
 - **Test APK**: `test-apk.yml` builds the phone app without the signing secrets, as a separate app, "BarnWX test". The APK is under the run on the Actions page, not in Releases. Each run signs with a new throwaway key, so export a backup and uninstall the old test app before installing a newer one.
 - **Before pushing**: run `python3 tools/check_private.py --install` once per clone. Every push is then checked for private details (position, station, keys, places) and stopped if it holds any.
-- The workflows sign the APK with the repository secrets `RELEASE_KEYSTORE_B64` (the key file in base64) and `RELEASE_KEYSTORE_PASSWORD`.
+- **Test**: a push to `main` or a `claude/` branch also builds "BarnWX test", a third app, kept under the workflow run (`test-apk.yml`).
+- The workflows sign the APK with the repository secrets `RELEASE_KEYSTORE_B64` (the key file in base64) and `RELEASE_KEYSTORE_PASSWORD`. With them, a newer alpha or test APK installs over the older one and keeps its readings.
 
 The code is in three parts: `shared/` (screens, daily maths, storage; no Android), `app/` and `desktop/` (each supplies its database, file windows and back key in `Platform.kt`).
 

@@ -1,5 +1,6 @@
-# The phone app without the signing secrets, as its own app "BarnWX test". It is kept under the run, never put in a release.
-# Every run signs with a new throwaway debug key, so a newer one installs only after the older one is uninstalled.
+# The phone app of any branch, as its own app "BarnWX test". It is kept under the run, never put in a release.
+# With the signing secrets a newer one installs over the older one and keeps its readings. Without them every run has a new throwaway key,
+# and the older one has to be uninstalled first.
 name: BarnWX / test APK
 on:
   push:
@@ -27,16 +28,26 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
         with: { distribution: temurin, java-version: 21 }
+      - name: Restore the signing key
+        run: |
+          if [ -n "$KEY" ] && [ -n "$PASSWORD" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.jks"
+          else echo "::warning::signed with a throwaway key: add the secrets RELEASE_KEYSTORE_B64 and RELEASE_KEYSTORE_PASSWORD"; fi
+        env:
+          KEY: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
       - name: APK, without anyone's readings
         run: ./gradlew :app:assembleRelease -Ppublic --console=plain
         env:
           TEST_BUILD: ${{ github.run_number }}
+          RELEASE_KEYSTORE: ${{ runner.temp }}/release.jks
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
       - name: Check and name the APK
         run: |
           mkdir out && cp app/build/outputs/apk/release/app-release.apk out/BarnWX-test-android.apk
           if unzip -l out/*.apk | grep -q '\.db$'; then echo "::error::the APK holds a database"; exit 1; fi
           tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          "$tools/apksigner" verify out/*.apk
+          "$tools/apksigner" verify --print-certs out/*.apk | tee certs.txt
+          if [ -f "$RUNNER_TEMP/release.jks" ]; then grep -q "CN=BarnWX" certs.txt || { echo "::error::not signed with the BarnWX key"; exit 1; }; fi
           "$tools/aapt2" dump badging out/*.apk | tee badging.txt | head -1
           grep -q "^package: name='app.barnwx.test'" badging.txt || { echo "::error::not the test app"; exit 1; }
       - uses: actions/upload-artifact@v7
