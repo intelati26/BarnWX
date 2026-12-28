@@ -67,7 +67,8 @@ data class Ask(val value: Value, val way: Way, val above: Boolean, val limit: Fl
     /** Cold things are counted from July to June, so that a winter stays in one piece. */
     val cold = value == Value.SNOW || value == Value.HEAT || way == Way.BOTTOM || (way == Way.DAYS && value.temp && !above)
     val winter = months.isNotEmpty() && 12 in months && 1 in months
-    fun meets(v: Float) = if (above) v >= limit else v <= limit
+    /** Rain and snow stay under a limit, so that "less than any" is a dry day. */
+    fun meets(v: Float) = if (above) v >= limit else if (value.temp) v <= limit else v < limit
     fun counts(on: Int) = months.isEmpty() || on / 100 % 100 in months
     /** The year a day belongs to; a season that runs past New Year is named by its second year. */
     fun year(on: Int): Int { val m = on / 100 % 100; return on / 10000 + if (months.isEmpty() && cold && m >= 7 || winter && m == 12) 1 else 0 }
@@ -170,13 +171,13 @@ object Study {
     }
 
     /** The user's station against another over the days both have: how much warmer its highs and lows are, and both rains. [month] 0 is all of them. */
-    class Gap(val month: Int, val days: Int, val high: Float, val low: Float, val mine: Float, val theirs: Float, val wet: Int)
+    class Gap(val month: Int, val days: Int, val high: Float, val low: Float, val mine: Float, val theirs: Float, val wet: Int, /** The share of days with the warmer high, percent. */ val warm: Float = Float.NaN)
     fun gaps(mine: Past, p: Past): List<Gap> = (0..12).map { m ->
-        var h = 0.0; var hn = 0; var l = 0.0; var ln = 0; var a = 0.0; var b = 0.0; var rn = 0
+        var h = 0.0; var hn = 0; var l = 0.0; var ln = 0; var a = 0.0; var b = 0.0; var rn = 0; var w = 0
         for (i in 0 until mine.size) { if (m > 0 && mine.on[i] / 100 % 100 != m) continue; val j = (mine.start + i - p.start).toInt(); if (j !in 0 until p.size) continue
-            (mine.hi[i] - p.hi[j]).let { if (!it.isNaN()) { h += it; hn++ } }; (mine.lo[i] - p.lo[j]).let { if (!it.isNaN()) { l += it; ln++ } }
+            (mine.hi[i] - p.hi[j]).let { if (!it.isNaN()) { h += it; hn++; if (it > 0) w++ } }; (mine.lo[i] - p.lo[j]).let { if (!it.isNaN()) { l += it; ln++ } }
             if (!mine.rain[i].isNaN() && !p.rain[j].isNaN()) { a += mine.rain[i]; b += p.rain[j]; rn++ } }
-        Gap(m, min(hn, ln), if (hn == 0) Float.NaN else (h / hn).toFloat(), if (ln == 0) Float.NaN else (l / ln).toFloat(), if (rn == 0) Float.NaN else a.toFloat(), if (rn == 0) Float.NaN else b.toFloat(), rn)
+        Gap(m, min(hn, ln), if (hn == 0) Float.NaN else (h / hn).toFloat(), if (ln == 0) Float.NaN else (l / ln).toFloat(), if (rn == 0) Float.NaN else a.toFloat(), if (rn == 0) Float.NaN else b.toFloat(), rn, if (hn == 0) Float.NaN else 100f * w / hn)
     }
 
     /** Where the wind blew from: the share of readings from each of 16 directions in each class of speed, in percent. Calm readings have no direction. */
@@ -209,7 +210,7 @@ object Nearby {
     private var host = HOST
     private var dir: File? = null
     private val one = Mutex()
-    /** The stations near the user, nearest first, with the one chosen for averages in front if it is another. */
+    /** The stations near the user, nearest first, with the one chosen for averages in front if it is another, then those the user added. */
     var sites by mutableStateOf(emptyList<Pair<String, String>>())
         private set
     var records by mutableStateOf(emptyMap<String, Past>())
@@ -220,13 +221,22 @@ object Nearby {
     var said by mutableStateOf<Pair<String, String>?>(null)
         private set
 
+    private const val ADDED = "nearby_added"
+    /** The stations the user has added to the row, wherever they are. */
+    var added by mutableStateOf(emptyList<String>())
+        private set
+    fun add(db: Sql, s: Climate.Site) { if (sites.any { it.first == s.id }) return; added = added + s.id; Settings.set(db, ADDED, added.joinToString(",")); sites = sites + (s.id to s.name) }
+    /** Takes an added station away with its stored record, which can be fetched again. */
+    fun remove(db: Sql, id: String) { if (busy == id || id !in added) return; added = added - id; Settings.set(db, ADDED, added.joinToString(",")); sites = sites.filter { it.first != id }; records = records - id; file(id).delete() }
+
     private fun file(id: String) = File(dir, id.filter { it.isLetterOrDigit() } + ".csv.gz")
 
     suspend fun load(db: Db) = withContext(Dispatchers.IO) { one.withLock {
         host = db.sql.query("SELECT v FROM meta WHERE k = 'nearby_server'") { if (it.next()) it.getString(0) else HOST }          // set only by tests
         dir = File(db.folder, "nearby")
         val names = Climate.sites().associate { it.id to it.name }; val near = Climate.near(db.sql); val own = Climate.normals?.id
-        val ids = if (own == null || own in near) near else listOf(own) + near
+        added = Settings.get(db.sql, ADDED).orEmpty().split(',').filter { it in names }
+        val ids = ((if (own == null || own in near) near else listOf(own) + near) + added).distinct()
         records = ids.filter { file(it).isFile }.mapNotNull { id -> records[id]?.let { id to it } ?: try { id to Past.read(id, lines(id)) } catch (e: Exception) { file(id).delete(); null } }.toMap()          // a damaged file is fetched again
         sites = ids.mapNotNull { id -> names[id]?.let { id to it } }
     } }

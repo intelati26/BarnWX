@@ -94,6 +94,9 @@ object Climate {
             w.sites.map { it to miles(h.lat, h.lon, it) }.minByOrNull { it.second }?.takeIf { it.second <= 100 }?.let { (s, far) -> DewNormals(s.name, Math.round(far).toInt(), year(w, s.index), year(w, n + s.index), year(w, 2 * n + s.index)) } }
     }
 
+    /** [all] by their distance from the climate station; the user's own position is not kept. */
+    fun around(all: List<Site>): List<Site> = place?.let { (a, b) -> all.sortedBy { miles(a, b, it) } }.orEmpty()
+
     fun choose(db: Sql, id: String) { Settings.set(db, CHOSEN, id); load(db) }
 
     fun known(db: Sql) = Settings.get(db, NEAR) != null
@@ -165,7 +168,7 @@ fun ClimateChoice(db: Db) {
     if (n != null) CloseChoice(db)
     if (n != null) Text(Climate.dew?.let { "Dew point normals: ${it.name}" + if (it.miles > 0) ", ${Show.FAR.words(it.miles.toFloat())} from there" else "" } ?: "No dew point normals within ${Show.FAR.words(100f)} of there", color = c.soft, fontSize = 13.sp)
     Text("NOAA averages for 2,272 U.S. stations are part of the app. With Ambient keys or an airport the nearest is found on this $deviceName; your location is not sent anywhere, and only the names of the nearby stations are kept.", color = c.soft, fontSize = 13.sp)
-    val shown = if (find.length >= 3) sites.filter { it.name.contains(find.trim(), ignoreCase = true) }.take(8) else near.mapNotNull { id -> sites.firstOrNull { it.id == id } }
+    val shown = if (find.length >= 3) sites.like(find).take(8) else near.mapNotNull { id -> sites.firstOrNull { it.id == id } }
     if (find.length < 3 && shown.isNotEmpty()) Text("Nearest first", color = c.soft, fontSize = 12.sp)
     shown.forEach { s ->
         Text(s.name + if (s.id == n?.id) "  \u2713" else "", color = c.ink, fontSize = 14.sp, fontWeight = if (s.id == n?.id) FontWeight.Bold else FontWeight.Normal,

@@ -3,15 +3,22 @@ package app.barnwx
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,35 +32,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * What the hours of the station's own record say, after charts of IEM's Autoplot (154, 169, 79, 20 and 93). A clock hour counts once, as the mean of its readings,
+ * What the hours of the station's own record say, after charts of IEM's Autoplot (169, 35, 79, 20, 146 and 93; Air.kt has more). A clock hour counts once, as the mean of its readings,
  * so stations that report every 5 minutes, half hour or hour are counted alike.
  */
 object Hours {
     private fun local(t: Long) = Instant.ofEpochSecond(t).atZone(zone)
 
-    /** Mean temperature by month and hour of the day; NaN where there are fewer than 5 such hours. */
-    fun daily(db: Sql): Array<FloatArray> {
-        val sum = Array(12) { DoubleArray(24) }; val n = Array(12) { IntArray(24) }
-        db.query("SELECT MIN(t), AVG(temp) FROM obs WHERE temp IS NOT NULL GROUP BY t / 3600") { r -> while (r.next()) { val z = local(r.getLong(0)); sum[z.monthValue - 1][z.hour] += r.getFloat(1) / Field.TEMP.scale.toDouble(); n[z.monthValue - 1][z.hour]++ } }
-        return Array(12) { m -> FloatArray(24) { h -> if (n[m][h] < 5) Float.NaN else (sum[m][h] / n[m][h]).toFloat() } }
-    }
-
     /** A rise or fall: from [from] to [to], which was read at [t]. */
     class Change(val t: Long, val from: Float, val to: Float) { val by get() = to - from }
     /** The largest rise and the largest fall ending in each day, between two readings [hours] apart (10 minutes more or less), the largest first and no two about the same event. */
-    class Changes(val rises: List<Change>, val falls: List<Change>) { fun of(month: Int?) = if (month == null) this else Changes(rises.filter { local(it.t).monthValue == month }, falls.filter { local(it.t).monthValue == month }) }
-    fun changes(db: Sql, hours: Int): Changes {
+    class Changes(val rises: List<Change>, val falls: List<Change>, /** Every change, one for each clock hour, sorted. */ val all: FloatArray) { fun of(month: Int?) = if (month == null) this else Changes(rises.filter { local(it.t).monthValue == month }, falls.filter { local(it.t).monthValue == month }, all) }
+    fun changes(db: Sql, hours: Int, of: Field = Field.TEMP): Changes {
         val back = hours * 3600L; val up = HashMap<LocalDate, Change>(); val down = HashMap<LocalDate, Change>()
-        val t = ArrayDeque<Long>(); val v = ArrayDeque<Float>(); var day = LocalDate.MIN; var until = Long.MIN_VALUE
-        db.query("SELECT t, temp FROM obs WHERE temp IS NOT NULL ORDER BY t") { r -> while (r.next()) {
-            val now = r.getLong(0); val x = r.getInt(1) / Field.TEMP.scale; t += now; v += x
+        val t = ArrayDeque<Long>(); val v = ArrayDeque<Float>(); var day = LocalDate.MIN; var until = Long.MIN_VALUE; val every = ArrayList<Float>(); var hour = Long.MIN_VALUE
+        db.query("SELECT t, ${of.col} FROM obs WHERE ${of.col} IS NOT NULL ORDER BY t") { r -> while (r.next()) {
+            val now = r.getLong(0); val x = r.getInt(1) / of.scale; t += now; v += x
             while (t.size > 1 && abs(t[1] - (now - back)) <= abs(t[0] - (now - back))) { t.removeFirst(); v.removeFirst() }
             if (abs(t[0] - (now - back)) > 600) continue
             if (now >= until) { day = Daily.dayOf(now, zone); until = day.plusDays(1).atStartOfDay(zone).toEpochSecond() }
-            val c = Change(now, v[0], x); if (c.by > 0 && c.by > (up[day]?.by ?: 0f)) up[day] = c; if (c.by < 0 && c.by < (down[day]?.by ?: 0f)) down[day] = c } }
+            val c = Change(now, v[0], x); if (now / 3600 != hour) { hour = now / 3600; every += c.by }; if (c.by > 0 && c.by > (up[day]?.by ?: 0f)) up[day] = c; if (c.by < 0 && c.by < (down[day]?.by ?: 0f)) down[day] = c } }
         fun apart(all: Collection<Change>): List<Change> { val out = ArrayList<Change>(); val taken = java.util.TreeSet<Long>()
             for (c in all.sortedByDescending { abs(it.by) }) { val a = taken.floor(c.t); val b = taken.ceiling(c.t); if ((a == null || c.t - a >= back) && (b == null || b - c.t >= back)) { out += c; taken += c.t } }; return out }
-        return Changes(apart(up.values), apart(down.values))
+        return Changes(apart(up.values), apart(down.values), every.toFloatArray().also { it.sort() })
     }
 
     /** The dew point by where the wind comes from, 16 directions: what a tenth, half and nine tenths of the readings stay under, and the share of readings in percent. Rarer than one in 200: NaN. */
@@ -71,18 +71,19 @@ object Hours {
     }
 
     /** Hours with rain of 0.01 inch or more: how many in a usual month of each name (NaN with under 10 days of readings), and the share of each hour of the day, in percent. */
-    class Wet(val month: FloatArray, val day: FloatArray, val wet: Int, val all: Int)
+    class Wet(val month: FloatArray, val day: FloatArray, val wet: Int, val all: Int, /** The same share for each step of temperature, from [from] in the unit shown. */ val temp: FloatArray, val from: Float, val step: Float)
     fun wet(db: Sql, off: List<ClosedRange<LocalDate>>): Wet {
         val m = IntArray(12); val mWet = IntArray(12); val d = IntArray(24); val dWet = IntArray(24)
-        var hour = Long.MIN_VALUE; var rain = 0f; var prev = Float.NaN; var at = 0L; var use = true; var day: LocalDate? = null
-        fun close() { if (hour == Long.MIN_VALUE || !use) return; val z = local(hour * 3600); m[z.monthValue - 1]++; d[z.hour]++; if (rain >= 0.0095f) { mWet[z.monthValue - 1]++; dWet[z.hour]++ } }
-        db.query("SELECT t, rday FROM obs WHERE rday IS NOT NULL ORDER BY t") { r -> while (r.next()) {
+        var hour = Long.MIN_VALUE; var rain = 0f; var prev = Float.NaN; var at = 0L; var use = true; var day: LocalDate? = null; var warm = 0.0; var warms = 0
+        val low = if (Units.celsius) -75f else -100f; val step = if (Units.celsius) 2.5f else 5f; val w = IntArray(60); val wWet = IntArray(60)
+        fun close() { if (hour == Long.MIN_VALUE || !use) return; val z = local(hour * 3600); m[z.monthValue - 1]++; d[z.hour]++; val k = if (warms == 0) -1 else floor((Show.TEMP.to((warm / warms).toFloat()) - low) / step).toInt(); if (k in 0 until 60) w[k]++; if (rain >= 0.0095f) { mWet[z.monthValue - 1]++; dWet[z.hour]++; if (k in 0 until 60) wWet[k]++ } }
+        db.query("SELECT t, rday, temp FROM obs WHERE rday IS NOT NULL ORDER BY t") { r -> while (r.next()) {
             val t = r.getLong(0); val x = r.getInt(1) / Field.RDAY.scale
-            if (t / 3600 != hour) { close(); hour = t / 3600; rain = 0f; val z = local(t).toLocalDate(); if (z != day) { day = z; use = off.none { z in it } } }
+            if (t / 3600 != hour) { close(); hour = t / 3600; rain = 0f; warm = 0.0; warms = 0; val z = local(t).toLocalDate(); if (z != day) { day = z; use = off.none { z in it } } }
             if (!prev.isNaN()) { val by = if (x < prev || Daily.restarted(at, t, zone)) x else x - prev; if (t - at <= 7200) rain += by }          // after an outage nobody knows which hours it fell in
-            prev = x; at = t } }
-        close()
-        return Wet(FloatArray(12) { if (m[it] < 240) Float.NaN else mWet[it] * LocalDate.of(2027, it + 1, 1).lengthOfMonth() * 24f / m[it] }, FloatArray(24) { if (d[it] < 10) Float.NaN else 100f * dWet[it] / d[it] }, mWet.sum(), m.sum())
+            if (!r.isNull(2)) { warm += r.getInt(2) / Field.TEMP.scale.toDouble(); warms++ }; prev = x; at = t } }
+        close(); val on = w.indices.filter { w[it] >= 20 }; val i0 = on.firstOrNull() ?: 0
+        return Wet(FloatArray(12) { if (m[it] < 240) Float.NaN else mWet[it] * LocalDate.of(2027, it + 1, 1).lengthOfMonth() * 24f / m[it] }, FloatArray(24) { if (d[it] < 10) Float.NaN else 100f * dWet[it] / d[it] }, mWet.sum(), m.sum(), FloatArray(if (on.isEmpty()) 0 else on.last() - i0 + 1) { if (w[i0 + it] < 20) Float.NaN else 100f * wWet[i0 + it] / w[i0 + it] }, low + i0 * step, step)
     }
 
     /** Hours at [limit] or beyond, the days they fell on, and the longest run of them without a break. */
@@ -105,82 +106,80 @@ object Hours {
     }
 }
 
-private fun monthName(m: Int, how: Names3 = Names3.FULL) = java.time.Month.of(m + 1).getDisplayName(how, Locale.US)
-private val twelve = (0 until 12).map { it to monthName(it, Names3.SHORT) }
-private val quarters get() = (0 until 24 step 3).map { it to hourOf(it) }
-private fun count(n: Int) = "%,d".format(Locale.US, n)
+internal fun monthName(m: Int, how: Names3 = Names3.FULL) = java.time.Month.of(m + 1).getDisplayName(how, Locale.US)
+internal val twelve = (0 until 12).map { it to monthName(it, Names3.SHORT) }
+internal val quarters get() = (0 until 24 step 3).map { it to hourOf(it) }
+internal fun count(n: Int) = "%,d".format(Locale.US, n)
 
-/** Temperature by month across and hour down. */
-@Composable
-internal fun HourOfDay(h: Home) {
-    val c = look(); val r = figured(h) { Hours.daily(h.db.sql) }; if (r == null) { Card { Wait() }; return }
-    val all = r.flatMap { it.toList() }.filter { !it.isNaN() }; if (all.isEmpty()) return None("Not enough readings yet"); val lo = all.min(); val hi = all.max()
-    var at by remember(r) { mutableStateOf<Pair<Int, Int>?>(null) }; val now = Daily.dayOf(h.last, zone).monthValue - 1
-    val m = at?.first ?: now; val spot = at ?: (m to (r[m].indices.filter { !r[m][it].isNaN() }.maxByOrNull { r[m][it] } ?: 0)); val dark = isDark()
-    fun shade(v: Float) = Color.hsl(225f * (1f - ((v - lo) / max(1f, hi - lo)).coerceIn(0f, 1f)), 0.7f, if (dark) 0.42f else 0.62f)
-    val ms = rememberTextMeasurer()
-    Card {
-        Head("${monthName(spot.first)}, ${hourOf(spot.second)}", if (r[spot.first][spot.second].isNaN()) "no readings yet" else "average ${Show.TEMP(r[spot.first][spot.second], 1)}")
-        Canvas(Modifier.fillMaxWidth().padding(top = 8.dp).height(380.dp).pointerInput(r) { detectTapGestures { o -> val left = 40.dp.toPx(); val a = floor((o.x - left) / ((size.width - left) / 12)).toInt(); val b = floor(o.y / ((size.height - 18.dp.toPx()) / 24)).toInt(); at = if (a in 0..11 && b in 0..23) a to b else null } }) {
-            val style = TextStyle(fontSize = 10.sp, color = c.soft); val left = 40.dp.toPx(); val w = (size.width - left) / 12; val hh = (size.height - 18.dp.toPx()) / 24; val gap = 1.dp.toPx()
-            for (a in 0 until 12) for (b in 0 until 24) drawRect(if (r[a][b].isNaN()) c.grid.copy(alpha = 0.35f) else shade(r[a][b]), Offset(left + a * w, b * hh), Size(w - gap, hh - gap))
-            quarters.forEach { (b, s) -> val t = ms.measure(s, style); drawText(t, topLeft = Offset(left - 5.dp.toPx() - t.size.width, b * hh + (hh - t.size.height) / 2)) }
-            twelve.forEach { (a, s) -> val t = ms.measure(s, style); drawText(t, topLeft = Offset(left + a * w + (w - t.size.width) / 2, size.height - t.size.height)) }
-            drawRect(c.ink, Offset(left + spot.first * w - gap, spot.second * hh - gap), Size(w + gap, hh + gap), style = Stroke(1.5.dp.toPx()))
-        }
-        Small("From blue, ${Show.TEMP(lo)}, to red, ${Show.TEMP(hi)}. Each square is the average of that hour over every such month stored. Tap one to read it.")
-    }
-    val v = r[m]; if (v.any { !it.isNaN() }) Card {
-        val on = v.indices.filter { !v[it].isNaN() }; val top = on.maxBy { v[it] }; val low = on.minBy { v[it] }; val mark = remember(m) { mutableStateOf<Int?>(null) }
-        Head("A usual day in ${monthName(m)}", mark.value?.let { "${hourOf(it)}: ${if (v[it].isNaN()) "-" else Show.TEMP(v[it], 1)}" } ?: "")
-        Frame(24, v.toList(), quarters, mark, "\u00B0", tall = 170, show = Show.TEMP) { x, y, _ -> curve(v, c.s1, 2f, x, y) }
-        Small("Coldest around ${hourOf(low)}, ${Show.TEMP(v[low], 1)}; warmest around ${hourOf(top)}, ${Show.TEMP(v[top], 1)}.")
-    }
-}
+private val gaps = listOf(1, 3, 6, 12, 24); internal val wholeDate = DateTimeFormatter.ofPattern("d MMM yyyy")
 
-private val gaps = listOf(1, 3, 6, 12, 24); private val date = DateTimeFormatter.ofPattern("d MMM yyyy")
-
-/** The largest rises and falls of temperature over a number of hours. */
+/** The largest rises and falls of a reading over a number of hours, and how common each size of change is. */
 @Composable
 internal fun RiseAndFall(h: Home, go: (LocalDate) -> Unit) {
-    val c = look(); var hours by remember { mutableIntStateOf(6) }; val at = remember { mutableStateOf<Int?>(null) }
-    Card { Scroller { gaps.forEach { n -> Choice(if (n == 1) "1 hour" else "$n hours", n == hours) { hours = n } } } }
-    val r = figured(h, hours) { Hours.changes(h.db.sql, hours) }; if (r == null) { Card { Wait() }; return }
+    val c = look(); var hours by remember { mutableIntStateOf(6) }; var a by remember { mutableStateOf(Air.TEMP) }; val at = remember { mutableStateOf<Int?>(null) }
+    Card { Scroller { listOf(Air.TEMP, Air.DEW, Air.RH, Air.PRES).filter { it.need in h.seen }.forEach { Choice(it.label, it == a) { a = it } } }; Scroller { gaps.forEach { n -> Choice(if (n == 1) "1 hour" else "$n hours", n == hours) { hours = n } } } }
+    val r = figured(h, hours, a) { Hours.changes(h.db.sql, hours, a.need) }; if (r == null) { Card { Wait() }; return }
     if (r.rises.isEmpty() && r.falls.isEmpty()) return None("No two readings that far apart yet")
     val m = at.value; val span = if (hours == 1) "1 hour" else "$hours hours"
     val up = remember(r) { (1..12).map { r.of(it).rises.firstOrNull()?.by ?: Float.NaN } }; val down = remember(r) { (1..12).map { r.of(it).falls.firstOrNull()?.by ?: Float.NaN } }
     Card {
         Head("Largest change in $span", if (m == null) "by month" else monthName(m))
-        if (m != null) Marks { Tag(c.s2, "Rise", if (up[m].isNaN()) "-" else Show.GAP.off(up[m], 1)); Tag(c.s1, "Fall", if (down[m].isNaN()) "-" else Show.GAP.off(down[m], 1)) } else Marks { Tag(c.s2, "Rise"); Tag(c.s1, "Fall") }
-        Frame(12, listOf(0f) + up + down, twelve, at, "\u00B0", show = Show.GAP) { x, y, w ->
+        if (m != null) Marks { Tag(c.s2, "Rise", a.off(up[m])); Tag(c.s1, "Fall", a.off(down[m])) } else Marks { Tag(c.s2, "Rise"); Tag(c.s1, "Fall") }
+        Frame(12, listOf(0f) + up + down, twelve, at, a.mark, show = a.gap) { x, y, w ->
             for (k in 0 until 12) { if (!up[k].isNaN()) drawRect(c.s2, Offset(x(k) - w * 0.3f, y(up[k])), Size(w * 0.6f, y(0f) - y(up[k]))); if (!down[k].isNaN()) drawRect(c.s1, Offset(x(k) - w * 0.3f, y(0f)), Size(w * 0.6f, y(down[k]) - y(0f))) }
             drawLine(c.ink, Offset(x(0) - w / 2, y(0f)), Offset(size.width, y(0f)), 1.dp.toPx()) }
-        Small("Tap a month for its own list below." + if (m != null) " The list is of ${monthName(m)} now." else "")
+        Small("Tap a month for its own list below." + if (m != null) " The lists are of ${monthName(m)} now." else "")
+    }
+    if (r.all.size >= 100) Card {
+        val step = when (a) { Air.RH -> 5f; Air.PRES -> if (Units.mercury) 0.03f else 1f; else -> if (Units.celsius) 1f else 2f }
+        fun bin(v: Float) = (a.gap.to(v) / step).roundToInt()
+        val lo = bin(quantile(r.all, 0.001f)); val n = bin(quantile(r.all, 0.999f)) - lo + 1; val zero = -lo
+        val share = remember(r, step) { FloatArray(n).also { s -> r.all.forEach { val k = bin(it) - lo; if (k in 0 until n) s[k] += 100f / r.all.size } } }; val mark = remember(r) { mutableStateOf<Int?>(null) }; val i = (mark.value ?: zero).coerceIn(0, n - 1)
+        fun e(k: Int) = off((k + lo) * step, if (step < 1) 2 else 0) + a.gap.unit + if (a == Air.RH) "%" else ""
+        Head("How common each change is", "about ${e(i)}: ${num(share[i], 1)}%")
+        Frame(n, listOf(0f) + share.toList(), (0 until n).filter { (it + lo) % max(1, n / 8) == 0 }.map { it to off((it + lo) * step, if (step < 1) 2 else 0) + a.mark }, mark, "%", true, 180) { x, y, w -> share.forEachIndexed { k, q -> if (q > 0) drawRect(if (k > zero) c.s2 else if (k < zero) c.s1 else c.mute, Offset(x(k) - w * 0.45f, y(q)), Size(max(1f, w * 0.9f), y(0f) - y(q))) } }
+        Small("Eight times in ten the change over $span is between ${a.off(quantile(r.all, 0.1f))} and ${a.off(quantile(r.all, 0.9f))}. The rarest 1 in 1,000 at each end are left off.")
     }
     val some = r.of(m?.plus(1)); for ((title, list) in listOf("Rises" to some.rises, "Falls" to some.falls)) if (list.isNotEmpty()) Card {
         Head(title, "in $span" + if (m == null) "" else ", ${monthName(m)}")
-        list.take(5).forEach { q -> val d = Daily.dayOf(q.t, zone); Cells(Show.GAP.off(q.by, 1), "${Show.TEMP.n(q.from)} to ${Show.TEMP(q.to)}", d.format(date)) { go(d) } }
+        list.take(5).forEach { q -> val d = Daily.dayOf(q.t, zone); Cells(a.off(q.by), "${a.show.n(q.from, a.dec)} to ${a.say(q.to)}", d.format(wholeDate)) { go(d) } }
         Small("The day is the one it ended on. Tap one to open that day.")
     }
 }
 
-/** Dew point by wind direction. */
+/** Dew point by wind direction, on a compass: how long a wedge is says how often the wind comes from there, its color how humid it is then. */
 @Composable
 internal fun MoistWind(h: Home, months: Set<Int>, hours: IntRange?) {
     val c = look(); val r = figured(h, months, hours) { Hours.moist(h.db.sql, months, hours) }; if (r == null) { Wait(); return }
     val on = (0 until 16).filter { !r.mid[it].isNaN() }; if (on.isEmpty()) { Small("Not enough wind readings then"); return }
-    val at = remember(r) { mutableStateOf<Int?>(null) }; val wet = on.maxBy { r.mid[it] }; val dry = on.minBy { r.mid[it] }; val i = at.value ?: wet; val names = (0 until 16).map { compass(it * 22.5f) }
-    Head((if (at.value == null) "Most humid from the " else "From the ") + names[i], "${num(r.share[i], 1)}% of the wind")
-    Marks { Tag(c.s3, "Dew point, middle", if (r.mid[i].isNaN()) "too rare" else Show.TEMP(r.mid[i])); if (!r.mid[i].isNaN()) Tag(c.mute, "Most of the time", "${Show.TEMP.n(r.low[i])} to ${Show.TEMP(r.high[i])}") }
-    Frame(16, r.low.toList() + r.high.toList(), (0 until 16 step 2).map { it to names[it] }, at, "\u00B0", show = Show.TEMP) { x, y, w -> for (k in on) {
-        drawRoundRect(c.mute, Offset(x(k) - w * 0.3f, y(r.high[k])), Size(w * 0.6f, max(1f, y(r.low[k]) - y(r.high[k]))), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())); drawRect(c.s3, Offset(x(k) - w * 0.4f, y(r.mid[k]) - 1.5.dp.toPx()), Size(w * 0.8f, 3.dp.toPx())) } }
-    Small("Driest from the ${names[dry]}, ${Show.TEMP(r.mid[dry])}. The green line is the middle dew point of ${count(r.n)} readings with wind; the gray bar leaves out the driest and the most humid tenth." + if (r.calm.isNaN()) "" else " In calm air the middle is ${Show.TEMP(r.calm)}.")
+    var at by remember(r) { mutableStateOf<Int?>(null) }; val wet = on.maxBy { r.mid[it] }; val dry = on.minBy { r.mid[it] }; val i = at ?: wet; val names = (0 until 16).map { compass(it * 22.5f) }; val ms = rememberTextMeasurer()
+    val lo = r.mid[dry]; val hi = r.mid[wet]; fun shade(p: Float) = if (p < 0.5f) lerp(c.s2, c.mute, p * 2) else lerp(c.mute, c.s1, p * 2 - 1)
+    fun of(v: Float) = shade(if (hi - lo < 0.5f) 0.5f else (v - lo) / (hi - lo))
+    Head((if (at == null) "Most humid from the " else "From the ") + names[i], "${num(r.share[i], 1)}% of the wind")
+    Marks { Tag(if (r.mid[i].isNaN()) c.grid else of(r.mid[i]), "Usual dew point", if (r.mid[i].isNaN()) "too rare" else Show.TEMP(r.mid[i]), true); if (!r.mid[i].isNaN()) Text("mostly ${Show.TEMP.n(r.low[i])} to ${Show.TEMP(r.high[i])}", color = c.soft, fontSize = 12.sp) }
+    val rings = fitted(0f, r.share.max(), true)
+    Canvas(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(330.dp).pointerInput(r) { detectTapGestures { o -> at = direction(o, size.width, size.height) } }) {
+        val mid = Offset(size.width / 2, size.height / 2); val hole = 24.dp.toPx(); val far = size.minDimension / 2 - 32.dp.toPx(); val px = (far - hole) / rings.hi; val style = TextStyle(fontSize = 10.sp, color = c.soft)
+        for (t in rings.marks.drop(1)) drawCircle(c.grid, hole + t * px, mid, style = Stroke(1.dp.toPx()))
+        for (d in 0 until 16) { val to = hole + r.share[d] * px; if (r.share[d] > 0) petal(mid, hole, to, d, if (r.mid[d].isNaN()) c.grid else of(r.mid[d]))
+            if (d == i) drawArc(c.ink, d * 22.5f - 90 - 9.5f, 19f, false, Offset(mid.x - to - 3.dp.toPx(), mid.y - to - 3.dp.toPx()), Size(2 * to + 6.dp.toPx(), 2 * to + 6.dp.toPx()), style = Stroke(2.dp.toPx())) }
+        for (d in 0 until 16 step 2) { val a = ms.measure(names[d], style.copy(color = c.ink)); val b = ms.measure(if (r.mid[d].isNaN()) "-" else Show.TEMP(r.mid[d]), style.copy(color = c.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)); val q = Math.toRadians(d * 22.5); val e = far + 16.dp.toPx(); val x = mid.x + (sin(q) * e).toFloat(); val y = mid.y - (cos(q) * e).toFloat()
+            drawText(a, topLeft = Offset(x - a.size.width / 2, y - a.size.height)); drawText(b, topLeft = Offset(x - b.size.width / 2, y - 2.dp.toPx())) }
+        for (t in rings.marks.drop(1)) { val s = ms.measure(num(t, 0) + "%", style); val a = Math.toRadians(11.25); val q = hole + t * px; drawText(s, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - s.size.width / 2, mid.y - (cos(a) * q).toFloat() - s.size.height / 2)) }
+        if (!r.calm.isNaN()) listOf("calm", Show.TEMP(r.calm)).forEachIndexed { k, s -> val t = ms.measure(s, style.copy(color = c.ink)); drawText(t, topLeft = Offset(mid.x - t.size.width / 2, mid.y + (k - 1) * t.size.height)) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) { Text("Driest ${Show.TEMP(lo)}  ", color = c.soft, fontSize = 12.sp); Canvas(Modifier.weight(1f).height(8.dp)) { drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(c.s2, c.mute, c.s1))) }; Text("  ${Show.TEMP(hi)} Most humid", color = c.soft, fontSize = 12.sp) }
+    Small("Each wedge points to where the wind comes from. Its length is how often, its color the usual dew point then, also written around the edge${if (r.calm.isNaN()) "" else "; in the middle, that of calm air"}. Driest from the ${names[dry]}. ${count(r.n)} readings with wind. Tap a wedge to read it.")
 }
+/** Which of 16 directions a tap on a compass of this size is in. */
+internal fun direction(o: Offset, width: Int, height: Int) = (((Math.toDegrees(atan2((o.x - width / 2f).toDouble(), (height / 2f - o.y).toDouble())) + 360) % 360) / 22.5).roundToInt() % 16
+/** A wedge of a compass from one distance to another. */
+internal fun DrawScope.petal(mid: Offset, from: Float, to: Float, d: Int, color: Color) { val p = Path().apply { arcTo(Rect(mid, to), d * 22.5f - 90 - 9.5f, 19f, true); arcTo(Rect(mid, from), d * 22.5f - 90 + 9.5f, -19f, false); close() }; drawPath(p, color) }
 
 /** Hours of rain by month and by the time of day. */
 @Composable
 internal fun WetHours(h: Home) {
-    val c = look(); val off = Gauge.spans; val r = figured(h, off) { Hours.wet(h.db.sql, off) }; if (r == null) { Card { Wait() }; return }
+    val c = look(); val off = Gauge.spans; val r = figured(h, off, Units.celsius) { Hours.wet(h.db.sql, off) }; if (r == null) { Card { Wait() }; return }
     if (r.month.all { it.isNaN() }) return None("Not enough readings of the rain gauge yet"); val at = remember { mutableStateOf<Int?>(null) }; val hour = remember { mutableStateOf<Int?>(null) }
     fun bars(v: FloatArray, m: MutableState<Int?>, names: List<Pair<Int, String>>, unit: String): @Composable () -> Unit = { Frame(v.size, listOf(0f) + v.toList(), names, m, unit, true, 180) { x, y, w -> v.forEachIndexed { k, q -> if (q > 0) drawRect(c.s1, Offset(x(k) - w * 0.35f, y(q)), Size(w * 0.7f, y(0f) - y(q))) } } }
     Card {
@@ -193,6 +192,13 @@ internal fun WetHours(h: Home) {
         val k = hour.value; val best = r.day.indices.filter { !r.day[it].isNaN() }.maxBy { r.day[it] }
         Head("By the time of day", if (k == null) "" else "${hourOf(k)}: ${if (r.day[k].isNaN()) "-" else num(r.day[k], 1) + "%"}")
         bars(r.day, hour, quarters, "%")(); Small("How often it rains in each hour of the day, all months together. Most often in the hour from ${hourOf(best)}.")
+    }
+    if (r.temp.size > 2 && r.temp.any { it > 0 }) Card {
+        val mark = remember(r) { mutableStateOf<Int?>(null) }; val best = r.temp.indices.filter { !r.temp[it].isNaN() }.maxBy { r.temp[it] }; val k = mark.value ?: best; fun e(q: Int) = num(r.from + q * r.step, 1).removeSuffix(".0")
+        val every = r.step * if (r.temp.size > 14) 4 else 2
+        Head("By temperature", "${e(k)} to ${e(k + 1)}\u00B0: ${if (r.temp[k].isNaN()) "-" else num(r.temp[k], 1) + "%"}")
+        bars(r.temp, mark, r.temp.indices.filter { (r.from + it * r.step).mod(every) == 0f }.map { it to e(it) + "\u00B0" }, "%")()
+        Small("How often it rains in the hours of each temperature. Most often at ${e(best)} to ${e(best + 1)}\u00B0. Temperatures with under 20 hours are left out. In frost the gauge counts snow only as it melts.")
     }
 }
 

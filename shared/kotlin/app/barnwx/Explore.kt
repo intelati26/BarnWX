@@ -44,21 +44,32 @@ private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
 private val fullDate = DateTimeFormatter.ofPattern("d MMM yyyy")
 
 /** The sets the graphs are sorted into, so the page opens with two short rows. */
-private enum class Kind(val label: String) { YEARS("Years"), USUAL("Usual"), LIMITS("Limits"), YOURS("Yours"), HOURS("Hours") }
-private enum class View(val label: String, val about: String) {
-    YEARS("By year", "Every year as one number"), PACE("So far", "This year against every other, day by day"), DATE("This date", "One date in every year: how unusual this one is"), USUAL("Usual range", "What is normal for each day, and the records"),
-    CHANCE("Chance", "How many years each day passed the limit"), ENDS("First and last", "When the first and last day past the limit came"), SPELLS("Streaks", "The longest runs of days past the limit"),
-    MONTHS("By month", "The usual temperatures, rain and snow of each month"), OFTEN("How often", "How often each temperature comes up"), GAPS("You and nearby", "Your station against the ones around it"), WIND("Wind", "Where your wind comes from"), DAMP("Heat and damp", "How often each temperature and humidity come together at your station"),
-    HOURLY("By hour", "How warm each hour of the day is in each month at your station"), CHANGES("Rise and fall", "The largest changes of temperature within some hours"), MOIST("Humid wind", "Which wind brings humid air, and which dry"),
-    WET("Hours of rain", "How many hours it rains, by month and by the time of day"), FELT("Heat and chill", "How many hours reached each heat index and wind chill");
-    val kind get() = when (this) { YEARS, PACE, DATE -> Kind.YEARS; USUAL, MONTHS, OFTEN -> Kind.USUAL; CHANCE, ENDS, SPELLS -> Kind.LIMITS; GAPS, WIND, DAMP -> Kind.YOURS; HOURLY, CHANGES, MOIST, WET, FELT -> Kind.HOURS }
+private enum class Kind(val label: String) { YEARS("Years"), USUAL("Usual"), LIMITS("Extremes"), RAIN("Rain"), WIND("Wind"), HOURS("Hours"), NEAR("Nearby") }
+private enum class View(val label: String, val kind: Kind, val about: String) {
+    YEARS("By year", Kind.YEARS, "Every year as one number"), PACE("So far", Kind.YEARS, "This year against every other, day by day"), LATELY("Lately", Kind.YEARS, "The last weeks or months against what is usual"),
+    EVERY("Every month", Kind.YEARS, "Each month of each year against its average"), DATE("This date", Kind.YEARS, "One date in every year: how unusual this one is"),
+    USUAL("Usual range", Kind.USUAL, "What is normal for each day, and the records"), MONTHS("By month", Kind.USUAL, "The usual temperatures, rain and snow of each month"), OFTEN("How often", Kind.USUAL, "How often each temperature comes up"),
+    PAIRS("High and low", Kind.USUAL, "Which highs come with which lows"), STEPS("Day to day", Kind.USUAL, "How much a day differs from the one before"), THEN("Then and now", Kind.USUAL, "The first years of a long record against the last"),
+    CHANCE("Chance", Kind.LIMITS, "How many years each day passed the limit"), ENDS("First and last", Kind.LIMITS, "When the first and last day past the limit came"), SPELLS("Streaks", Kind.LIMITS, "The longest runs of days past the limit"),
+    ROW("In a row", Kind.LIMITS, "The highest and lowest over some days in a row"), SETS("Record years", Kind.LIMITS, "Which years set the records that still stand"),
+    BIG("Big days", Kind.RAIN, "How much of the rain comes from a few large days"), WET("Hours of rain", Kind.RAIN, "How often it rains at your station, by month, time of day and temperature"),
+    WIND("Wind rose", Kind.WIND, "Where your wind comes from"), MOIST("Humid wind", Kind.WIND, "Which wind brings humid air, and which dry"), BLOWS("When it blows", Kind.WIND, "Your wind by month, time of day and temperature"),
+    HOURLY("By hour", Kind.HOURS, "Each hour of the day in each month at your station"), SEASONS("Through the year", Kind.HOURS, "What is usual for a reading in each week of the year at your station"), CHANGES("Rise and fall", Kind.HOURS, "The largest changes within some hours, and how common each is"),
+    RUNS("Hours in a row", Kind.HOURS, "The longest runs of hours past a limit at your station"), FELT("Heat and chill", Kind.HOURS, "How many hours reached each heat index and wind chill"), DAMP("Heat and damp", Kind.HOURS, "How often each temperature and humidity come together at your station"),
+    GAPS("You and nearby", Kind.NEAR, "Your station against the ones around it");
     /** From the user's own readings, by months and hours. */
     val readings get() = this == WIND || this == DAMP || this == MOIST || this == FELT
     /** Only ever the user's own station. */
-    val own get() = kind == Kind.HOURS || readings || this == GAPS
+    val own get() = kind == Kind.HOURS || kind == Kind.WIND || this == WET || this == GAPS
     /** Needs a limit of days, whatever way was picked. */
     val limit get() = this == CHANCE || this == ENDS || this == SPELLS
-    fun values(snow: Boolean) = when (this) { USUAL, OFTEN -> listOf(Value.HIGH, Value.LOW, Value.MEAN); CHANCE, SPELLS, ENDS -> listOf(Value.HIGH, Value.LOW, Value.MEAN, Value.RAIN) + if (snow) listOf(Value.SNOW) else emptyList(); else -> Value.entries.filter { it != Value.SNOW || snow } }
+    /** A year becomes one number, in a way that can be picked. */
+    val ways get() = this == YEARS || this == PACE
+    /** For chosen months only. */
+    val months get() = this == YEARS || this == OFTEN || this == PAIRS || this == THEN || readings
+    /** What it can be about; a single one is not offered. */
+    fun values(snow: Boolean): List<Value> { val white = if (snow) listOf(Value.SNOW) else emptyList(); val temps = listOf(Value.HIGH, Value.LOW, Value.MEAN)
+        return when (this) { USUAL, OFTEN, STEPS, THEN -> temps; CHANCE, SPELLS, ENDS, ROW, SETS -> temps + Value.RAIN + white; LATELY -> temps + Value.RAIN; PAIRS, MONTHS -> listOf(Value.HIGH); BIG -> listOf(Value.RAIN); else -> Value.entries.filter { it != Value.SNOW || snow } } }
 }
 
 private val spans = listOf("Year" to emptySet(), "Winter" to setOf(12, 1, 2), "Spring" to setOf(3, 4, 5), "Summer" to setOf(6, 7, 8), "Fall" to setOf(9, 10, 11)) + (1..12).map { m -> java.time.Month.of(m).getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.US) to setOf(m) }
@@ -89,10 +100,10 @@ fun Explore(h: Home, open: (Int) -> Unit) {
     val past = if (own) mine else Nearby.records[k.site]
     val values = k.view.values(past?.snows == true); val value = if (k.value in values) k.value else values[0]
     val way = if (k.view.limit) Way.DAYS else if (k.way in value.ways) k.way else value.ways[0]
-    val span = if (k.view == View.YEARS || k.view == View.OFTEN || k.view.readings) spans[k.span].second else emptySet()
+    val span = if (k.view.months) spans[k.span].second else emptySet()
     val limit = if (value.temp) Units.ofDegree(Units.degree(k.limit)) else amounts(value).minBy { abs(it - k.limit) }          // one that can be picked in the unit shown
-    val ask = Ask(value, way, k.above || !value.temp, limit, span)
-    val typing = remember { mutableStateOf<TextFieldValue?>(null) }
+    val ask = Ask(value, way, k.above || !value.temp && k.view != View.SPELLS, limit, span)          // only streaks can be of dry days
+    val typing = remember { mutableStateOf<TextFieldValue?>(null) }; var adding by remember { mutableStateOf(false) }
     val index = remember(h) { h.days.withIndex().associate { it.value.date to it.index } }
     /** A tapped date opens its day if the user's station has it. */
     val go = { d: LocalDate -> index[d]?.let(open); Unit }
@@ -103,15 +114,18 @@ fun Explore(h: Home, open: (Int) -> Unit) {
         val views = View.entries.filter { (it != View.WIND || Field.DIR in h.seen) && (it != View.DAMP || Field.RH in h.seen) && (it != View.MOIST || Field.DIR in h.seen && Field.DEW in h.seen) && (it != View.WET || Field.RDAY in h.seen) }
         Scroller { Kind.entries.forEach { d -> Choice(d.label, d == k.view.kind) { if (d != k.view.kind) pick(k.copy(view = views.first { it.kind == d })) } } }
         Scroller { views.filter { it.kind == k.view.kind }.forEach { v -> Choice(v.label, v == k.view) { pick(k.copy(view = v)) } } }
-        if (!k.view.own) Scroller { Choice("Your station", own) { pick(k.copy(site = "")) }; Nearby.sites.forEach { (id, name) -> Choice(plain(name), id == site?.first) { pick(k.copy(site = id)) } } }
+        if (!k.view.own || k.view == View.GAPS) {
+            Scroller { if (ready) Choice(if (adding) "Close" else "+ Add", adding) { adding = !adding }; if (!k.view.own) { Choice("Your station", own) { pick(k.copy(site = "")) }; Nearby.sites.forEach { (id, name) -> Choice(plain(name), id == site?.first) { pick(k.copy(site = id)) } } } }
+            if (adding) AddStation { s -> Nearby.add(h.db.sql, s); pick(k.copy(site = s.id)); adding = false }
+        }
         Card {
             Text(k.view.about, color = c.soft, fontSize = 12.sp)
-            if (!k.view.own && k.view != View.MONTHS) {
+            if (!k.view.own && values.size > 1) {
                 Scroller { values.forEach { Choice(it.label, it == value) { value(it) } } }
-                if (!k.view.limit && k.view != View.DATE && k.view != View.USUAL && k.view != View.OFTEN && value.ways.size > 1) Scroller { value.ways.forEach { Choice(if (it == Way.TOP && !value.temp) "Most in a day" else it.label, it == way) { pick(k.copy(way = it)) } } }
-                if (way == Way.DAYS && k.view != View.DATE && k.view != View.USUAL && k.view != View.OFTEN) Limit(value, ask.above, limit, typing) { a, l -> pick(k.copy(above = a, limit = l)) }
+                if (k.view.ways && value.ways.size > 1) Scroller { value.ways.forEach { Choice(if (it == Way.TOP && !value.temp) "Most in a day" else it.label, it == way) { pick(k.copy(way = it)) } } }
+                if (way == Way.DAYS && (k.view.ways || k.view.limit)) Limit(value, ask.above, limit, typing, k.view == View.SPELLS) { a, l -> pick(k.copy(above = a, limit = l)) }
             }
-            if (k.view == View.YEARS || k.view == View.OFTEN || k.view.readings) Scroller { spans.forEachIndexed { i, s -> Choice(s.first, i == k.span) { pick(k.copy(span = i)) } } }
+            if (k.view.months) Scroller { spans.forEachIndexed { i, s -> Choice(s.first, i == k.span) { pick(k.copy(span = i)) } } }
             if (k.view.readings) Scroller { dayParts.forEachIndexed { i, s -> Choice(s.first, i == k.part) { pick(k.copy(part = i)) } } }
         }
         when {
@@ -121,15 +135,26 @@ fun Explore(h: Home, open: (Int) -> Unit) {
             k.view == View.CHANGES -> RiseAndFall(h, go)
             k.view == View.MOIST -> Card { MoistWind(h, span, dayParts[k.part].second) }
             k.view == View.WET -> WetHours(h)
+            k.view == View.SEASONS -> Seasons(h)
+            k.view == View.RUNS -> LongRuns(h, go)
+            k.view == View.BLOWS -> WindTimes(h)
             k.view == View.FELT -> FeltHours(h, span, dayParts[k.part].second)
             k.view == View.GAPS -> Gaps(mine) { id -> scope.launch { Nearby.fetch(id) } }
             past == null && !ready -> Text("Reading stored records", color = c.soft, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
-            past == null -> Card { Get(site!!) { scope.launch { Nearby.fetch(site.first) } } }
+            past == null -> Card { Get(site!!) { scope.launch { Nearby.fetch(site.first) } }; if (site.first in Nearby.added && Nearby.busy == null) Text("Remove from the list", color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable { Nearby.remove(h.db.sql, site.first); pick(k.copy(site = "")) }.padding(vertical = 8.dp)) }
             else -> {
                 key(k.view, ask, past.id) { when (k.view) {
                     View.DATE -> ThisDate(past, mine, value, own, site?.let { plain(it.second) } ?: "Your station")
                     View.MONTHS -> ByMonth(past, mine, own)
                     View.YEARS -> Years(past, mine, ask, own)
+                    View.LATELY -> Lately(past, mine, if (own) Nearby.sites.firstNotNullOfOrNull { Nearby.records[it.first] } else past, value, own, site?.let { plain(it.second) } ?: "Your station")
+                    View.EVERY -> EveryMonth(past, value)
+                    View.PAIRS -> HighLow(past, span, own, go)
+                    View.STEPS -> DayToDay(past, value, own, go)
+                    View.THEN -> ThenAndNow(past, value, span)
+                    View.ROW -> InARow(past, value, own, go)
+                    View.SETS -> RecordYears(past, value)
+                    View.BIG -> BigDays(past)
                     View.PACE -> Pacing(past, mine, ask, own)
                     View.USUAL -> Range(past, mine, ask, own)
                     View.CHANCE -> Chances(past, ask)
@@ -138,6 +163,7 @@ fun Explore(h: Home, open: (Int) -> Unit) {
                     else -> Often(past, mine, ask, own)
                 } }
                 Source(past, site?.second)
+                if (site != null && site.first in Nearby.added && Nearby.busy == null) Text("Remove ${plain(site.second)}", color = c.s1, fontSize = 13.sp, modifier = Modifier.clickable { Nearby.remove(h.db.sql, site.first); pick(k.copy(site = "")) }.padding(horizontal = 10.dp, vertical = 8.dp))
             }
         }
     }
@@ -167,9 +193,10 @@ private fun amounts(v: Value): List<Float> = if (v == Value.SNOW) listOf(0.1f) +
 private fun amountText(l: Float, v: Value) = num(v.show.to(l), 2).trimEnd('0').trimEnd('.') + v.show.unit
 
 @Composable
-private fun Limit(v: Value, above: Boolean, limit: Float, typing: MutableState<TextFieldValue?>, set: (Boolean, Float) -> Unit) {
+private fun Limit(v: Value, above: Boolean, limit: Float, typing: MutableState<TextFieldValue?>, dry: Boolean = false, set: (Boolean, Float) -> Unit) {
     if (!v.temp) { val all = amounts(v)
-        Scroller { all.forEach { l -> Choice(if (l == all[0]) "Any" else amountText(l, v), l == limit) { set(true, l) } } }; return }
+        if (dry) Row { Choice("At least", above) { set(true, limit) }; Choice("Less than", !above) { set(false, limit) } }
+        Scroller { all.forEach { l -> Choice(if (l == all[0]) "Any" else amountText(l, v), l == limit) { set(above, l) } } }; return }
     val shown = Units.degree(limit); fun to(d: Int) = set(above, Units.ofDegree(d.coerceIn(Units.limits)))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Choice(if (above) "at least" else "at most", true) { set(!above, limit) }
@@ -220,7 +247,7 @@ internal fun DrawScope.band(lo: FloatArray, hi: FloatArray, col: Color, x: (Int)
 /** The middle of each month, for the graphs over a year. */
 private fun monthNames(july: Boolean) = (0 until 366).mapNotNull { k -> slotDate(k, july).let { if (it.dayOfMonth == 15) k to it.format(DateTimeFormatter.ofPattern("MMM")) else null } }
 private fun days(k: Int, july: Boolean) = slotDate(k, july).format(dayMonth)
-private fun words(a: Ask) = if (a.value.temp) "${if (a.above) "at least" else "at most"} ${Units.degree(a.limit)}\u00B0" else if (a.limit < 0.1f || a.value == Value.SNOW && a.limit == 0.1f) "with any ${a.value.label.lowercase()}" else "with ${amountText(a.limit, a.value)} or more"
+private fun words(a: Ask) = if (a.value.temp) "${if (a.above) "at least" else "at most"} ${Units.degree(a.limit)}\u00B0" else if (a.limit < 0.1f || a.value == Value.SNOW && a.limit == 0.1f) "${if (a.above) "with any" else "without"} ${a.value.label.lowercase()}" else if (a.above) "with ${amountText(a.limit, a.value)} or more" else "with less than ${amountText(a.limit, a.value)}"
 
 /** Works out [make] away from the screen; null until it is there. */
 @Composable internal fun <T> figured(vararg on: Any?, make: () -> T): T? { val r by produceState<Pair<List<Any?>, T>?>(null, *on) { value = on.toList() to withContext(Dispatchers.Default) { make() } }; return r?.takeIf { it.first == on.toList() }?.second }
@@ -245,6 +272,7 @@ private fun Years(p: Past, mine: Past, a: Ask, own: Boolean) {
             me.forEach { v -> if (v.year - from in 0 until n) { val o = Offset(x(v.year - from), yy(v.value)); drawCircle(c.card, 6.dp.toPx(), o); drawCircle(c.s3, 4.dp.toPx(), o) } }
         }
         if (all.any { it.open }) Small("The paler bar is not over yet.")
+        Record.trend(whole).let { t -> if (!t.isNaN()) Small("Trend: ${if (a.way == Way.DAYS) off(t, 1) + " days" else (if (a.value.temp) Show.GAP else a.value.show).off(t, if (a.value.temp) 1 else a.value.dec)} every ten years, from a straight line through ${whole.size} of them.") }
     }
     if (whole.size > 2) Card {
         Head("Highest and lowest", "${whole.size} years"); val s = whole.sortedByDescending { it.value }
@@ -399,7 +427,7 @@ private fun Gaps(mine: Past, get: (String) -> Unit) {
     val all = figured(mine, have) { have.map { it to Study.gaps(mine, it) } }; if (all == null) { Wait(); return }
     fun g(v: Float) = if (v.isNaN()) "-" else Show.GAP.off(v, 1)
     if (all.isNotEmpty()) Card {
-        Head("Your station minus each", "nearest first")
+        Head("Your station minus each", if (Nearby.added.isEmpty()) "nearest first" else "nearest first, then added")
         Cells("", "Highs", "Lows", "Rain, you", "Rain, there", head = true)
         all.forEach { (p, s) -> Cells(plain(Nearby.sites.first { it.first == p.id }.second), g(s[0].high), g(s[0].low), Show.RAIN.n(s[0].mine, 1), Show.RAIN.n(s[0].theirs, 1)) }
         Small("Averages over the days both have; rain in ${Show.RAIN.word} over the days both measured it. If you differ from all of them the same way, it is your spot or your sensor. If only one stands out, it is probably that one.")
@@ -411,7 +439,7 @@ private fun Gaps(mine: Past, get: (String) -> Unit) {
             for (k in 0 until 12) for ((v, col, side) in listOf(Triple(s[k + 1].high, c.s2, -1), Triple(s[k + 1].low, c.s1, 1))) if (!v.isNaN()) { val b = min(w * 0.36f, 14.dp.toPx()); val l = x(k) + if (side < 0) -b - 1.dp.toPx() else 1.dp.toPx(); drawRect(col, Offset(l, min(y(v), y(0f))), Size(b, max(1f, abs(y(v) - y(0f))))) }
             drawLine(c.soft, Offset(x(0) - w / 2, y(0f)), Offset(size.width, y(0f)), 1.5.dp.toPx())
         }
-        Small("Above 0 your station is warmer.")
+        Small("Above 0 your station is warmer. Your high was the warmer one on ${num(s[(m ?: -1) + 1].warm, 0)}% of days.")
     } }
     Nearby.sites.filter { it.first !in Nearby.records }.let { left -> if (left.isNotEmpty()) Card {
         Head("Compare with more"); Small("About 1 MB each, from ACIS, the climate service behind NOAA's stations. ACIS is told which station, not where you are.")
@@ -445,10 +473,10 @@ private fun RoseView(r: Study.Rose, tall: Int = 300, more: String? = null) {
     Head(if (at == null) "Mostly from the ${names[best]}" else "From the ${names[i]}", "${num(sum[i], 1)}% of readings")
     Marks { classes.forEachIndexed { k, s -> Tag(shades[k], s + Show.WIND.unit, num(r.share[i][k], 1) + "%", true) } }
     val rings = fitted(0f, sum.max(), true); val outer = rings.hi
-    Canvas(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(tall.dp).pointerInput(r) { detectTapGestures { o -> val a = Math.toDegrees(atan2((o.x - size.width / 2f).toDouble(), (size.height / 2f - o.y).toDouble())); at = ((a + 360) % 360 / 22.5).roundToInt() % 16 } }) {
+    Canvas(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(tall.dp).pointerInput(r) { detectTapGestures { o -> at = direction(o, size.width, size.height) } }) {
         val mid = Offset(size.width / 2, size.height / 2); val hole = 24.dp.toPx(); val far = size.minDimension / 2 - 18.dp.toPx(); val px = (far - hole) / outer; val style = TextStyle(fontSize = 10.sp, color = c.soft)
         for (t in rings.marks.drop(1)) drawCircle(c.grid, hole + t * px, mid, style = Stroke(1.dp.toPx()))
-        for (d in 0 until 16) { var from = hole; for (k in classes.indices) { val w = r.share[d][k] * px; if (w <= 0f) continue; val p = Path().apply { val a = Rect(mid, from + w); val b = Rect(mid, from); arcTo(a, d * 22.5f - 90 - 9.5f, 19f, true); arcTo(b, d * 22.5f - 90 + 9.5f, -19f, false); close() }; drawPath(p, shades[k]); from += w }
+        for (d in 0 until 16) { var from = hole; for (k in classes.indices) { val w = r.share[d][k] * px; if (w <= 0f) continue; petal(mid, from, from + w, d, shades[k]); from += w }
             if (d == at) drawArc(c.ink, d * 22.5f - 90 - 9.5f, 19f, false, Offset(mid.x - from - 3.dp.toPx(), mid.y - from - 3.dp.toPx()), Size(2 * from + 6.dp.toPx(), 2 * from + 6.dp.toPx()), style = Stroke(2.dp.toPx())) }
         for (d in 0 until 16 step 2) { val t = m.measure(names[d], style.copy(color = c.ink)); val a = Math.toRadians(d * 22.5); val q = far + 10.dp.toPx(); drawText(t, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - t.size.width / 2, mid.y - (cos(a) * q).toFloat() - t.size.height / 2)) }
         for (t in rings.marks.drop(1)) { val s = m.measure(num(t, 0) + "%", style); val a = Math.toRadians(11.25); val q = hole + t * px; drawText(s, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - s.size.width / 2, mid.y - (cos(a) * q).toFloat() - s.size.height / 2)) }
