@@ -38,7 +38,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
-1. **First numbered release**: a run on a real phone, with an update installed over an older one, and a run on Windows.
+1. **First numbered release**: a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.)
 2. **Nearby stations and map** (below).
 
 ## Nearby stations and map
