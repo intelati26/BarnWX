@@ -45,20 +45,21 @@ fun ZoomBar(h: Home, z: Zoom, picked: Long?, ready: Boolean, set: (Zoom) -> Unit
     if (asking) FromTo(h, from, to, { asking = false }) { a, b -> asking = false; set(Zoom(b - a, a)) }
 }
 
+// the date pickers count their days in UTC
+internal fun pickerDate(utc: Long): LocalDate = Instant.ofEpochMilli(utc).atZone(ZoneOffset.UTC).toLocalDate()
+internal fun pickerTime(d: LocalDate): Long = d.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+
 /** A calendar for the two dates, then the two times. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FromTo(h: Home, from: ZonedDateTime, to: ZonedDateTime, close: () -> Unit, show: (Long, Long) -> Unit) {
     val first = h.days.lastOrNull()?.date; val end = Instant.ofEpochSecond(h.now.t.last()).atZone(zone).toLocalDate()
-    // the calendar counts its days in UTC
-    fun date(utc: Long) = Instant.ofEpochMilli(utc).atZone(ZoneOffset.UTC).toLocalDate()
-    fun utc(d: LocalDate) = d.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
     val years = minOf(first?.year ?: 2000, from.year)..end.year
-    val days = rememberDateRangePickerState(initialSelectedStartDateMillis = utc(from.toLocalDate()), initialSelectedEndDateMillis = utc(minOf(to.toLocalDate(), end)), yearRange = years,
-        selectableDates = remember(first, end) { object : SelectableDates { override fun isSelectableDate(utcTimeMillis: Long) = date(utcTimeMillis).let { it <= end && (first == null || it >= first) } } })
+    val days = rememberDateRangePickerState(initialSelectedStartDateMillis = pickerTime(from.toLocalDate()), initialSelectedEndDateMillis = pickerTime(minOf(to.toLocalDate(), end)), yearRange = years,
+        selectableDates = remember(first, end) { object : SelectableDates { override fun isSelectableDate(utcTimeMillis: Long) = pickerDate(utcTimeMillis).let { it <= end && (first == null || it >= first) } } })
     val a = rememberTimePickerState(from.hour, from.minute, false); val b = rememberTimePickerState(to.hour, to.minute, false)
     var times by remember { mutableStateOf(false) }
-    val one = days.selectedStartDateMillis?.let(::date); val two = days.selectedEndDateMillis?.let(::date) ?: one
+    val one = days.selectedStartDateMillis?.let(::pickerDate); val two = days.selectedEndDateMillis?.let(::pickerDate) ?: one
     val cancel = @Composable { TextButton(close) { Text("Cancel") } }
     if (!times) DatePickerDialog(close, { TextButton({ times = true }, enabled = one != null) { Text("Next: times") } }, dismissButton = cancel) { DateRangePicker(days, Modifier.fillMaxWidth().height(480.dp)) }
     else if (one != null && two != null) {

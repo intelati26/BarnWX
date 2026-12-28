@@ -75,12 +75,18 @@ object Noaa {
         throw odd()
     }
 
+    /** The bytes that hold [count] numbers of a map from its number [first] on, and the bit where they begin. */
+    private fun part(url: String, m: Map, first: Long, count: Int): Pair<ByteArray, Int> {
+        val start = first * m.bits; val shift = (start % 8).toInt(); val n = ((shift + count.toLong() * m.bits + 7) / 8).toInt()
+        val b = bytes(url, m.data + start / 8, n); if (b == null || b.size != n) throw odd()
+        return b to shift
+    }
+
     /** The value in one square, tenths F. */
     private fun value(url: String, found: Pair<Map, Pair<Double, Double>>, row: Int, col: Int): Int {
         val (m, scale) = found; val west = col / WIDE * WIDE; val wide = minOf(WIDE, NX - west)
-        val start = ((NY - 1L - row) * NX + west) * m.bits; val shift = (start % 8).toInt(); val n = (shift + wide * m.bits + 7) / 8
-        val b = bytes(url, m.data + start / 8, n); if (b == null || b.size != n) throw odd()
-        var x = 0L; for (i in shift + (col - west) * m.bits until shift + (col - west + 1) * m.bits) x = (x shl 1) or ((b.u(i / 8) shr (7 - i % 8)) and 1).toLong()
+        val (b, shift) = part(url, m, (NY - 1L - row) * NX + west, wide)
+        val x = Bits(b, shift + (col - west).toLong() * m.bits).next(m.bits)
         val c = (m.ref + x * scale.first) * scale.second - 273.15
         if (c !in -90.0..70.0) throw odd()
         return ((c * 9 / 5 + 32) * 10).roundToInt()
@@ -118,8 +124,7 @@ object Noaa {
     fun spread(host: String, kind: String, t: Long, row: Int, col: Int): Float? {
         if (row !in 1..NY - 2 || col !in 1..NX - 2) return null
         val (url, _, found) = temperature(host, kind, t) ?: return null; val (m, scale) = found
-        val start = (NY - 2L - row) * NX * m.bits; val shift = (start % 8).toInt(); val n = ((shift + 3L * NX * m.bits + 7) / 8).toInt()          // from the row south of it
-        val b = bytes(url, m.data + start / 8, n); if (b == null || b.size != n) throw odd()
+        val (b, shift) = part(url, m, (NY - 2L - row) * NX, 3 * NX)          // from the row south of it
         val nine = (0..2).flatMap { r -> (-1..1).map { c -> val r0 = Bits(b, shift + (r.toLong() * NX + col + c) * m.bits); (m.ref + r0.next(m.bits) * scale.first) * scale.second } }
         if (nine.any { it !in 183.0..343.0 }) throw odd()
         val mean = nine.average(); return (sqrt(nine.sumOf { (it - mean) * (it - mean) } / 9) * 9 / 5).toFloat()

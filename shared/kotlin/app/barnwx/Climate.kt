@@ -21,9 +21,8 @@ import kotlin.math.ln
 
 /** A long-term station and its 1991-2020 average high and low for each of the year's 366 days. */
 class Normals(val id: String, val name: String, val years: Int, private val high: ShortArray, private val low: ShortArray) {
-    private fun at(d: LocalDate) = LocalDate.of(2020, d.monthValue, d.dayOfMonth).dayOfYear - 1
-    fun high(d: LocalDate) = high[at(d)] / 10f
-    fun low(d: LocalDate) = low[at(d)] / 10f
+    fun high(d: LocalDate) = high[slot(d)] / 10f
+    fun low(d: LocalDate) = low[slot(d)] / 10f
 
     /** How far the middle of the day's high and low is from the average one; null for a day whose real high or low may be missing. */
     fun off(d: Day): Float? = if (!d.whole || d.lowOpen || d.highOpen) null else (d.tmax + d.tmin) / 2 - (high(d.date) + low(d.date)) / 2
@@ -31,10 +30,9 @@ class Normals(val id: String, val name: String, val years: Int, private val high
 
 /** The usual dew point of each day at a station: the 1991-2020 normal and the 10th and 90th percentiles, between which it lies four times in five. */
 class DewNormals(val name: String, val miles: Int, private val mid: ShortArray, private val low: ShortArray, private val high: ShortArray) {
-    private fun at(d: LocalDate) = LocalDate.of(2020, d.monthValue, d.dayOfMonth).dayOfYear - 1
-    fun normal(d: LocalDate) = mid[at(d)] / 10f
-    fun low(d: LocalDate) = low[at(d)] / 10f
-    fun high(d: LocalDate) = high[at(d)] / 10f
+    fun normal(d: LocalDate) = mid[slot(d)] / 10f
+    fun low(d: LocalDate) = low[slot(d)] / 10f
+    fun high(d: LocalDate) = high[slot(d)] / 10f
     /** In a few words, or null without a dew point. */
     fun word(dew: Float, d: LocalDate): String? = if (dew.isNaN()) null else (if (dew > high(d)) "humid" else if (dew < low(d)) "dry" else "usual") + " for " + d.format(DateTimeFormatter.ofPattern("MMM"))
     /** The day's mean moisture, as a dew point, against the normal. */

@@ -89,6 +89,9 @@ object Daily {
      */
     fun restarted(before: Long, now: Long, zone: ZoneId): Boolean = now - before > 900 && dayOf(now - 600, zone) > dayOf(before, zone)
 
+    /** How much a counter that is at [v] at [now] has gone up since [p], its value before and the time of it. */
+    private fun grown(p: Pair<Double, Long>?, v: Double, now: Long, zone: ZoneId): Double = if (p == null) 0.0 else if (v < p.first || restarted(p.second, now, zone)) v else v - p.first
+
     /** The counter's last value before [t] and its time, for the first increase of the window. */
     private fun before(db: Sql, f: Field, t: Long): Pair<Double, Long>? =
         db.query("SELECT ${f.col}, t FROM obs WHERE t < ? AND ${f.col} IS NOT NULL ORDER BY t DESC LIMIT 1", t) { if (it.next()) it.getInt(0) / f.scale.toDouble() to it.getLong(1) else null }
@@ -114,7 +117,7 @@ object Daily {
                 if (r.has(Field.RDAY, i)) {
                     gauge = true
                     val v = r[Field.RDAY, i]; val p = prevRain
-                    val inc = if (p == null) 0.0 else if (v < p.first || restarted(p.second, r.t[i], zone)) v else v - p.first
+                    val inc = grown(p, v, r.t[i], zone)
                     prevRain = v to r.t[i]; rain += inc
                     if (inc > 0) {                      // a wet spell: rain tips no more than 30 minutes apart
                         val last = lastWet
@@ -125,7 +128,7 @@ object Daily {
                 if (r.has(Field.LDAY, i)) {
                     lightning = true
                     val v = r[Field.LDAY, i]; val p = prevStrike
-                    val inc = if (p == null) 0.0 else if (v < p.first || restarted(p.second, r.t[i], zone)) v else v - p.first
+                    val inc = grown(p, v, r.t[i], zone)
                     prevStrike = v to r.t[i]; strikes += inc
                     if (inc > 0 && r.has(Field.LDIST, i)) near = min(near ?: 99.0, r[Field.LDIST, i])
                 }

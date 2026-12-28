@@ -12,9 +12,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
@@ -117,13 +115,10 @@ private fun Tap(text: String, go: () -> Unit) = Text(text, color = look().s1, fo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Dates(h: Home, start: ClosedRange<LocalDate>, close: () -> Unit, done: (LocalDate, LocalDate) -> Unit) {
-    // the calendar counts its days in UTC
-    fun date(utc: Long) = Instant.ofEpochMilli(utc).atZone(ZoneOffset.UTC).toLocalDate()
-    fun utc(d: LocalDate) = d.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
     val first = h.days.last().date; val end = Daily.dayOf(h.last, zone)
-    val s = rememberDateRangePickerState(initialSelectedStartDateMillis = utc(start.start), initialSelectedEndDateMillis = utc(start.endInclusive), yearRange = first.year..end.year,
-        selectableDates = remember(first, end) { object : SelectableDates { override fun isSelectableDate(utcTimeMillis: Long) = date(utcTimeMillis) in first..end } })
-    val a = s.selectedStartDateMillis?.let(::date)
-    DatePickerDialog(close, { TextButton({ done(a!!, s.selectedEndDateMillis?.let(::date) ?: a) }, enabled = a != null) { Text("Not working") } }, dismissButton = { TextButton(close) { Text("Cancel") } }) {
+    val s = rememberDateRangePickerState(initialSelectedStartDateMillis = pickerTime(start.start), initialSelectedEndDateMillis = pickerTime(start.endInclusive), yearRange = first.year..end.year,
+        selectableDates = remember(first, end) { object : SelectableDates { override fun isSelectableDate(utcTimeMillis: Long) = pickerDate(utcTimeMillis) in first..end } })
+    val a = s.selectedStartDateMillis?.let(::pickerDate)
+    DatePickerDialog(close, { TextButton({ done(a!!, s.selectedEndDateMillis?.let(::pickerDate) ?: a) }, enabled = a != null) { Text("Not working") } }, dismissButton = { TextButton(close) { Text("Cancel") } }) {
         DateRangePicker(s, Modifier.fillMaxWidth().height(480.dp), title = { Text("First and last day it was not working", fontSize = 14.sp, modifier = Modifier.padding(start = 24.dp, top = 16.dp)) }) }
 }

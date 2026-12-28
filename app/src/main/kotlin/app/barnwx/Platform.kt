@@ -51,22 +51,24 @@ fun rememberFiles(onSave: (() -> OutputStream, () -> InputStream) -> Unit, onOpe
 fun rememberGive(): suspend (String, ByteArray) -> Unit {
     val context = LocalContext.current.applicationContext
     return { name, data ->
-        val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { File(context.cacheDir, "backup").apply { mkdirs(); listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() } }.let { File(it, name) }.apply { writeBytes(data) } }
-        val send = Intent(Intent.ACTION_SEND).setType("image/svg+xml").putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(context, "${context.packageName}.files", f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(send, "Share station check").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { File(outbox(context), name).apply { writeBytes(data) } }
+        give(context, f, "image/svg+xml", "Share station check")
     }
 }
 
+/** The folder of files on their way to other apps. One may still be reading what was shared before: it is left for a day, and one of the same name is replaced whole. */
+private fun outbox(context: Context) = File(context.cacheDir, "backup").apply { mkdirs(); listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() } }
+
+private fun give(context: Context, f: File, type: String, title: String) {
+    val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(context, "${context.packageName}.files", f)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
 private fun share(context: Context, name: String, write: (OutputStream) -> Int): Int {
-    val dir = File(context.cacheDir, "backup").apply { mkdirs() }
-    // another app may still be reading the one shared before: it is left for a day, and one of the same name is replaced whole
-    dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() }
-    val f = File(dir, name); val part = File(dir, "$name.part")
+    val dir = outbox(context); val f = File(dir, name); val part = File(dir, "$name.part")
     val n = try { part.outputStream().use(write).also { Store.check(part.inputStream()) } } catch (e: Exception) { part.delete(); throw e }
     if (!part.renameTo(f)) throw java.io.IOException("the backup could not be stored")
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
-    val send = Intent(Intent.ACTION_SEND).setType("application/x-xz").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(send, "Share backup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    give(context, f, "application/x-xz", "Share backup")
     return n
 }
 

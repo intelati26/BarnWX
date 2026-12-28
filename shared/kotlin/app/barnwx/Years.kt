@@ -35,7 +35,7 @@ import kotlin.math.floor
 
 private const val SLOTS = 366
 /** Where a date falls in the year, 0 to 365; the same date has the same place every year. */
-private fun slot(d: LocalDate) = LocalDate.of(2020, d.monthValue, d.dayOfMonth).dayOfYear - 1
+internal fun slot(d: LocalDate) = LocalDate.of(2020, d.monthValue, d.dayOfMonth).dayOfYear - 1
 private val short = DateTimeFormatter.ofPattern("d MMM")
 private val Left = 30.dp
 
