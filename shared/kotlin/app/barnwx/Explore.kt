@@ -4,10 +4,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -22,7 +21,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -42,15 +43,19 @@ import kotlinx.coroutines.withContext
 private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
 private val fullDate = DateTimeFormatter.ofPattern("d MMM yyyy")
 
-/** The four sets the graphs are sorted into, so the page opens with two short rows. */
-private enum class Kind(val label: String) { YEARS("Years"), USUAL("Usual"), LIMITS("Limits"), YOURS("Yours") }
+/** The sets the graphs are sorted into, so the page opens with two short rows. */
+private enum class Kind(val label: String) { YEARS("Years"), USUAL("Usual"), LIMITS("Limits"), YOURS("Yours"), HOURS("Hours") }
 private enum class View(val label: String, val about: String) {
     YEARS("By year", "Every year as one number"), PACE("So far", "This year against every other, day by day"), DATE("This date", "One date in every year: how unusual this one is"), USUAL("Usual range", "What is normal for each day, and the records"),
     CHANCE("Chance", "How many years each day passed the limit"), ENDS("First and last", "When the first and last day past the limit came"), SPELLS("Streaks", "The longest runs of days past the limit"),
-    MONTHS("By month", "The usual temperatures, rain and snow of each month"), OFTEN("How often", "How often each temperature comes up"), GAPS("You and nearby", "Your station against the ones around it"), WIND("Wind", "Where your wind comes from"), DAMP("Heat and damp", "How often each temperature and humidity come together at your station");
-    val kind get() = when (this) { YEARS, PACE, DATE -> Kind.YEARS; USUAL, MONTHS, OFTEN -> Kind.USUAL; CHANCE, ENDS, SPELLS -> Kind.LIMITS; GAPS, WIND, DAMP -> Kind.YOURS }
+    MONTHS("By month", "The usual temperatures, rain and snow of each month"), OFTEN("How often", "How often each temperature comes up"), GAPS("You and nearby", "Your station against the ones around it"), WIND("Wind", "Where your wind comes from"), DAMP("Heat and damp", "How often each temperature and humidity come together at your station"),
+    HOURLY("By hour", "How warm each hour of the day is in each month at your station"), CHANGES("Rise and fall", "The largest changes of temperature within some hours"), MOIST("Humid wind", "Which wind brings humid air, and which dry"),
+    WET("Hours of rain", "How many hours it rains, by month and by the time of day"), FELT("Heat and chill", "How many hours reached each heat index and wind chill");
+    val kind get() = when (this) { YEARS, PACE, DATE -> Kind.YEARS; USUAL, MONTHS, OFTEN -> Kind.USUAL; CHANCE, ENDS, SPELLS -> Kind.LIMITS; GAPS, WIND, DAMP -> Kind.YOURS; HOURLY, CHANGES, MOIST, WET, FELT -> Kind.HOURS }
     /** From the user's own readings, by months and hours. */
-    val readings get() = this == WIND || this == DAMP
+    val readings get() = this == WIND || this == DAMP || this == MOIST || this == FELT
+    /** Only ever the user's own station. */
+    val own get() = kind == Kind.HOURS || readings || this == GAPS
     /** Needs a limit of days, whatever way was picked. */
     val limit get() = this == CHANCE || this == ENDS || this == SPELLS
     fun values(snow: Boolean) = when (this) { USUAL, OFTEN -> listOf(Value.HIGH, Value.LOW, Value.MEAN); CHANCE, SPELLS, ENDS -> listOf(Value.HIGH, Value.LOW, Value.MEAN, Value.RAIN) + if (snow) listOf(Value.SNOW) else emptyList(); else -> Value.entries.filter { it != Value.SNOW || snow } }
@@ -95,13 +100,13 @@ fun Explore(h: Home, open: (Int) -> Unit) {
         pick(if (v.temp == value.temp && v.temp && v != Value.LOW && value != Value.LOW) k.copy(value = v, way = w) else k.copy(value = v, way = w, above = v != Value.LOW, limit = when (v) { Value.LOW -> 32f; Value.RAIN, Value.SNOW -> 1f; else -> 90f })) }
 
     Page {
-        val views = View.entries.filter { (it != View.WIND || Field.DIR in h.seen) && (it != View.DAMP || Field.RH in h.seen) }
+        val views = View.entries.filter { (it != View.WIND || Field.DIR in h.seen) && (it != View.DAMP || Field.RH in h.seen) && (it != View.MOIST || Field.DIR in h.seen && Field.DEW in h.seen) && (it != View.WET || Field.RDAY in h.seen) }
         Scroller { Kind.entries.forEach { d -> Choice(d.label, d == k.view.kind) { if (d != k.view.kind) pick(k.copy(view = views.first { it.kind == d })) } } }
         Scroller { views.filter { it.kind == k.view.kind }.forEach { v -> Choice(v.label, v == k.view) { pick(k.copy(view = v)) } } }
-        if (k.view != View.GAPS && !k.view.readings) Scroller { Choice("Your station", own) { pick(k.copy(site = "")) }; Nearby.sites.forEach { (id, name) -> Choice(plain(name), id == site?.first) { pick(k.copy(site = id)) } } }
+        if (!k.view.own) Scroller { Choice("Your station", own) { pick(k.copy(site = "")) }; Nearby.sites.forEach { (id, name) -> Choice(plain(name), id == site?.first) { pick(k.copy(site = id)) } } }
         Card {
             Text(k.view.about, color = c.soft, fontSize = 12.sp)
-            if (k.view != View.GAPS && k.view != View.MONTHS && !k.view.readings) {
+            if (!k.view.own && k.view != View.MONTHS) {
                 Scroller { values.forEach { Choice(it.label, it == value) { value(it) } } }
                 if (!k.view.limit && k.view != View.DATE && k.view != View.USUAL && k.view != View.OFTEN && value.ways.size > 1) Scroller { value.ways.forEach { Choice(if (it == Way.TOP && !value.temp) "Most in a day" else it.label, it == way) { pick(k.copy(way = it)) } } }
                 if (way == Way.DAYS && k.view != View.DATE && k.view != View.USUAL && k.view != View.OFTEN) Limit(value, ask.above, limit, typing) { a, l -> pick(k.copy(above = a, limit = l)) }
@@ -112,6 +117,11 @@ fun Explore(h: Home, open: (Int) -> Unit) {
         when {
             k.view == View.WIND -> Card { Wind(h, span, k.part) }
             k.view == View.DAMP -> Card { Damp(h, span, dayParts[k.part].second) }
+            k.view == View.HOURLY -> HourOfDay(h)
+            k.view == View.CHANGES -> RiseAndFall(h, go)
+            k.view == View.MOIST -> Card { MoistWind(h, span, dayParts[k.part].second) }
+            k.view == View.WET -> WetHours(h)
+            k.view == View.FELT -> FeltHours(h, span, dayParts[k.part].second)
             k.view == View.GAPS -> Gaps(mine) { id -> scope.launch { Nearby.fetch(id) } }
             past == null && !ready -> Text("Reading stored records", color = c.soft, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
             past == null -> Card { Get(site!!) { scope.launch { Nearby.fetch(site.first) } } }
@@ -135,10 +145,14 @@ fun Explore(h: Home, open: (Int) -> Unit) {
 
 private fun plain(name: String) = name.removeSuffix(" Airport").replace(" Airport,", ",").replace(" Regional,", ",")
 
-@Composable internal fun Scroller(content: @Composable RowScope.() -> Unit) = Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), content = content)
-/** One of a row of choices; the chosen one scrolls into view when the page opens. */
-@Composable internal fun Choice(text: String, on: Boolean, seek: Boolean = true, go: () -> Unit) { val seen = remember { BringIntoViewRequester() }; LaunchedEffect(Unit) { if (on && seek) { withFrameNanos {}; seen.bringIntoView() } }
-    Text(text, color = if (on) look().ink else look().soft, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1, modifier = Modifier.bringIntoViewRequester(seen).clickable(onClick = go).padding(horizontal = 8.dp, vertical = 10.dp)) }
+private val LocalRow = staticCompositionLocalOf<ScrollState?> { null }
+@Composable internal fun Scroller(content: @Composable RowScope.() -> Unit) { val s = rememberScrollState(); CompositionLocalProvider(LocalRow provides s) { Row(Modifier.fillMaxWidth().horizontalScroll(s), content = content) } }
+/** One of a row of choices; the chosen one is moved into view when the page opens, with a little of the one before it. Only the row moves, never the page. */
+@Composable internal fun Choice(text: String, on: Boolean, go: () -> Unit) {
+    val row = LocalRow.current; val first = remember { on }; var x by remember { mutableStateOf<Float?>(null) }; val before = with(LocalDensity.current) { 48.dp.toPx() }
+    LaunchedEffect(x) { x?.let { row?.scrollTo((it - before).roundToInt()) } }
+    Text(text, color = if (on) look().ink else look().soft, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1,
+        modifier = (if (row != null && first && x == null) Modifier.onGloballyPositioned { x = it.positionInParent().x } else Modifier).clickable(onClick = go).padding(horizontal = 8.dp, vertical = 10.dp)) }
 @Composable internal fun Head(text: String, note: String = "") = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Text(text, color = look().ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); if (note.isNotEmpty()) Text(note, color = look().soft, fontSize = 12.sp) }
 @Composable internal fun Small(text: String) = Text(text, color = look().soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
 @Composable internal fun Tag(col: Color, text: String, value: String = "", dot: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) {

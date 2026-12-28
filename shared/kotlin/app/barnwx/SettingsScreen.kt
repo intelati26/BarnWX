@@ -117,7 +117,7 @@ private fun Keys(db: Db, empty: Boolean, changed: () -> Unit) {
     Text(if (empty) "Your station" else "Live readings", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     if (airport != null) { AirportHome(db, airport, changed); return }
     var public by remember { mutableStateOf(false) }
-    if (empty && !ready) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Choice("My Ambient station", !public, false) { public = false }; Choice("An airport near me", public, false) { public = true } }; if (public) { AirportChoice(db); return } }
+    if (empty && !ready) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Choice("My Ambient station", !public) { public = false }; Choice("An airport near me", public) { public = true } }; if (public) { AirportChoice(db); return } }
     if (ready) {
         Text(if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" } + if (Live.left > 0) ". ${Live.left} older days still to fill in; this goes on while the app is open" else "", color = c.ink, fontSize = 14.sp)
         Text("While the app is open it looks for new readings every 5 minutes, and fills in whatever it missed. The keys stay on this $deviceName.", color = c.soft, fontSize = 13.sp)

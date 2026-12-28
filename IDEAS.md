@@ -38,6 +38,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Drought**: the Drought Monitor's history, map, change and discussion, six weeks of rain and heat against past years, and vapor pressure among the graphs.
 - **Nearby stations**: Weather Underground's personal stations around yours on a map and in a list, the odd ones marked, and up to three beside your own on a graph.
 - **An airport as home**, for people without a station: hourly reports from IEM, chosen by state or airport code, so no location is asked for. Every page works on them. One database holds one station: an airport can only be chosen while nothing is stored, and backups of another station are refused.
+- **Hours**: five charts after IEM's Autoplot (154, 169, 79, 20 and 93), worked out here from the station's own readings.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next

@@ -150,7 +150,7 @@ internal fun closeText(v: Float) = Show.GAP.n(v, 1).removeSuffix(".0") + Show.GA
 @Composable
 fun CloseChoice(db: Db) = Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
     Text("Near average, within", color = look().soft, fontSize = 13.sp)
-    Units.close.forEach { v -> Choice(closeText(v), v == Climate.close, false) { Climate.close(db.sql, v) } }
+    Units.close.forEach { v -> Choice(closeText(v), v == Climate.close) { Climate.close(db.sql, v) } }
 }
 
 /** Which station the average comes from: the nearest ones, or any by name. */
