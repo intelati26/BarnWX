@@ -70,7 +70,7 @@ class Against(val r: Readings, val mine: FloatArray, val area: FloatArray, /** W
     val mean = gap.filter { !it.isNaN() }.let { if (it.isEmpty()) Float.NaN else it.average().toFloat() }
 }
 
-private fun signed(v: Float, dec: Int = 1) = if (v.isNaN()) "-" else (if (v >= 0.05f) "+" else "") + num(v, dec) + "\u00B0"
+private fun signed(v: Float, dec: Int = 1) = if (v.isNaN()) "-" else (if (v >= 0.05f) "+" else "") + Show.GAP(v, dec)
 private val shortDay = DateTimeFormatter.ofPattern("d MMM")
 
 /** The Area page: the graphs, a row per day, the averages of everything stored, and the way to fetch more. */
@@ -159,11 +159,11 @@ private fun Graphs(a: Against, span: Int, dew: Boolean, t0: Long, t1: Long, curs
     val none = a.area.all { it.isNaN() }
     val blocks = remember(a) { a.blocks(if (span > 7) 24 else 6) }; val labels = remember(a) { if (span <= 2) a.blocks(6) else if (span <= 7) a.blocks(24) else emptyList() }
     val nights = remember(a) { if (span > 7) emptyList() else dark(r) }          // thirty of them would only be stripes
-    fun at(v: FloatArray) = (if (i >= 0) v[i] else Float.NaN).let { if (it.isNaN()) "" else "${num(it, 1)}\u00B0" }
-    Text(if (i >= 0) java.time.Instant.ofEpochSecond(r.t[i]).atZone(zone).format(DateTimeFormatter.ofPattern("EEE d MMM, ")) + clockTime(r.t[i]) + r.get(Field.WIND)[i].let { if (it.isNaN()) "" else ", wind ${num(it, 0)} mph" }
+    fun at(v: FloatArray) = (if (i >= 0) v[i] else Float.NaN).let { if (it.isNaN()) "" else Show.TEMP(it, 1) }
+    Text(if (i >= 0) java.time.Instant.ofEpochSecond(r.t[i]).atZone(zone).format(DateTimeFormatter.ofPattern("EEE d MMM, ")) + clockTime(r.t[i]) + r.get(Field.WIND)[i].let { if (it.isNaN()) "" else ", wind ${Show.WIND(it)}" }
         else if (none) "The area's hours are not stored for these days; fetch them at the bottom of this page" else "Tap or point at a graph to read it", color = c.soft, fontSize = 12.sp)
     FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) { Key(c.s1, "Your station", at(a.mine)); Key(c.s2, "Area (URMA)", at(a.full)) }
-    Chart(r, 200.dp, t0, t1, nights, cursor, listOf(a.mine, a.full), 5f) { m, style, x, y, _ ->
+    Chart(r, 200.dp, t0, t1, nights, cursor, listOf(a.mine, a.full), 5f, Show.TEMP) { m, style, x, y, _ ->
         val cut = a.until?.let { u -> r.t.binarySearch(u).let { if (it >= 0) it else -it - 1 } } ?: r.size
         line(r, FloatArray(r.size) { if (it <= cut) a.area[it] else Float.NaN }, c.s2, 2.dp, x, y)
         drawPath(linePath(r.t, FloatArray(r.size) { if (it >= cut) a.area[it] else Float.NaN }, x, y), c.s2, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))))
@@ -173,28 +173,28 @@ private fun Graphs(a: Against, span: Int, dew: Boolean, t0: Long, t1: Long, curs
         // each day's high and low
         if (span <= 7) r.t.indices.filter { !a.mine[it].isNaN() }.groupBy { Daily.dayOf(r.t[it], zone) }.values.forEach { q -> for (hi in listOf(true, false)) {
             val k = if (hi) q.maxBy { a.mine[it] } else q.minBy { a.mine[it] }; if (k - q.first() < 3 || q.last() - k < 3) continue; val p = Offset(x(r.t[k]), y(a.mine[k])); drawCircle(c.s1, 3.dp.toPx(), p)
-            val t = m.measure(num(a.mine[k], 0) + "\u00B0", style.copy(color = c.ink)); drawText(t, topLeft = Offset((p.x - t.size.width / 2).coerceAtMost(size.width - t.size.width).coerceAtLeast(40.dp.toPx()), if (hi) maxOf(0f, p.y - t.size.height - 3.dp.toPx()) else minOf(p.y + 3.dp.toPx(), size.height - 18.dp.toPx() - t.size.height))) } }
+            val t = m.measure(Show.TEMP(a.mine[k]), style.copy(color = c.ink)); drawText(t, topLeft = Offset((p.x - t.size.width / 2).coerceAtMost(size.width - t.size.width).coerceAtLeast(40.dp.toPx()), if (hi) maxOf(0f, p.y - t.size.height - 3.dp.toPx()) else minOf(p.y + 3.dp.toPx(), size.height - 18.dp.toPx() - t.size.height))) } }
         if (i >= 0) for ((v, col) in listOf(a.full to c.s2, a.mine to c.s1)) if (!v[i].isNaN()) drawCircle(col, 4.dp.toPx(), Offset(x(r.t[i]), y(v[i])))
     }
     if (none) return
     a.until?.let { Text("Dashed since ${clockTime(it)}: RTMA, NOAA's quicker estimate. URMA replaces it about 7 hours later; it is not stored.", color = c.soft, fontSize = 11.sp) }
-    a.guessed?.let { val v = a.full.lastOrNull { x -> !x.isNaN() }; if (v != null) Text("Dotted since ${clockTime(it)}: a guess, ${num(v, 0)}\u00B0 now. That hour, changed as NOAA's HRRR model expects up to the next full hour; mostly within 3\u00B0. The differences below leave it out.", color = c.soft, fontSize = 11.sp) }
+    a.guessed?.let { val v = a.full.lastOrNull { x -> !x.isNaN() }; if (v != null) Text("Dotted since ${clockTime(it)}: a guess, ${Show.TEMP(v)} now. That hour, changed as NOAA's HRRR model expects up to the next full hour; mostly within ${Show.GAP(3f)}. The differences below leave it out.", color = c.soft, fontSize = 11.sp) }
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Station minus area", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); Text("average ${signed(a.mean)}", color = c.soft, fontSize = 12.sp) }
     FlowRow(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (span <= 7) Key(c.mute, "Each reading", if (i >= 0) signed(a.gap[i]) else ""); Key(c.s3, "3-hour average", if (i >= 0) signed(a.smooth[i]) else ""); Key(c.ink, if (span > 7) "Day" else "6 hours") }
-    Chart(r, 190.dp, t0, t1, nights, cursor, listOf(if (span <= 7) a.gap else a.smooth, floatArrayOf(0f)), 4f, if (labels.isEmpty()) 0.dp else 32.dp) { m, style, x, y, foot ->
+    Chart(r, 190.dp, t0, t1, nights, cursor, listOf(if (span <= 7) a.gap else a.smooth, floatArrayOf(0f)), 4f, Show.GAP, if (labels.isEmpty()) 0.dp else 32.dp) { m, style, x, y, foot ->
         drawLine(c.soft, Offset(40.dp.toPx(), y(0f)), Offset(size.width, y(0f)), 1.5.dp.toPx())
         if (span <= 7) line(r, a.gap, c.mute, 1.dp, x, y); line(r, a.smooth, c.s3, 2.dp, x, y)
         blocks.forEach { b -> drawLine(c.ink, Offset(x(maxOf(b.from, t0)), y(b.mean)), Offset(x(minOf(b.to, t1)), y(b.mean)), 2.5.dp.toPx()) }
         // under the graph, where they cover nothing: the mean of each block and the station's wind in it
         var free = 40.dp.toPx()
-        labels.forEach { b -> val mid = (x(maxOf(b.from, t0)) + x(minOf(b.to, t1))) / 2; val wide = maxOf(m.measure(signed(-10f), style.copy(fontWeight = FontWeight.Bold)).size.width, if (span <= 2) m.measure("10 mph", style).size.width else 0) + 4.dp.toPx(); if (mid - wide / 2 < free) return@forEach; free = mid + wide / 2
-            listOf(m.measure(signed(b.mean), style.copy(color = if (abs(b.mean) < 0.05f) c.ink else if (b.mean < 0) c.s1 else c.s2, fontWeight = FontWeight.Bold)), m.measure(if (b.wind.isNaN()) "" else if (span <= 2) "${num(b.wind, 0)} mph" else "${num(b.wind, 1)}", style)).forEachIndexed { k, t ->
+        labels.forEach { b -> val mid = (x(maxOf(b.from, t0)) + x(minOf(b.to, t1))) / 2; val wide = maxOf(m.measure(signed(-10f), style.copy(fontWeight = FontWeight.Bold)).size.width, if (span <= 2) m.measure(Show.WIND(10f), style).size.width else 0) + 4.dp.toPx(); if (mid - wide / 2 < free) return@forEach; free = mid + wide / 2
+            listOf(m.measure(signed(b.mean), style.copy(color = if (abs(b.mean) < 0.05f) c.ink else if (b.mean < 0) c.s1 else c.s2, fontWeight = FontWeight.Bold)), m.measure(if (b.wind.isNaN()) "" else if (span <= 2) Show.WIND(b.wind) else Show.WIND.n(b.wind, 1), style)).forEachIndexed { k, t ->
                 drawText(t, topLeft = Offset((mid - t.size.width / 2).coerceAtMost(size.width - t.size.width).coerceAtLeast(40.dp.toPx()), foot + k * 14.dp.toPx())) } }
         if (i >= 0 && !a.smooth[i].isNaN()) drawCircle(c.s3, 4.dp.toPx(), Offset(x(r.t[i]), y(a.smooth[i])))
     }
-    Text("Below 0 your station is ${if (dew) "drier" else "colder"} than the area." + (if (labels.isEmpty()) "" else if (span <= 2) " Under the graph: each 6 hours' average and your wind." else " Under the graph: each day's average and your wind in mph.") + if (nights.isEmpty()) "" else " Gray is night.", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+    Text("Below 0 your station is ${if (dew) "drier" else "colder"} than the area." + (if (labels.isEmpty()) "" else if (span <= 2) " Under the graph: each 6 hours' average and your wind." else " Under the graph: each day's average and your wind in ${Show.WIND.short}.") + if (nights.isEmpty()) "" else " Gray is night.", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
 }
 
 /** The stretches without sun, by the station's own light sensor; none if it has none. An hour of gray sky at noon is not a night. */
@@ -209,10 +209,10 @@ private fun DrawScope.line(r: Readings, v: FloatArray, col: Color, w: Dp, x: (Lo
 
 /** The frame both graphs share: scale, days, nights and the cursor. [draw] gets the ways to place a time and a value, and where the room of [under] begins. */
 @Composable
-private fun Chart(r: Readings, height: Dp, t0: Long, t1: Long, nights: List<Pair<Long, Long>>, cursor: MutableState<Long?>, values: List<FloatArray>, least: Float, under: Dp = 0.dp,
+private fun Chart(r: Readings, height: Dp, t0: Long, t1: Long, nights: List<Pair<Long, Long>>, cursor: MutableState<Long?>, values: List<FloatArray>, least: Float, show: Show, under: Dp = 0.dp,
                   draw: DrawScope.(TextMeasurer, TextStyle, (Long) -> Float, (Float) -> Float, Float) -> Unit) {
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
-    val scale = remember(values.toList()) { scaleOf(values, least) ?: Scale(listOf(0f, least)) }; val names = remember(t0, t1) { axis(t0, t1) }
+    val scale = remember(values.toList()) { scaleOf(values, least, show = show) ?: Scale(listOf(0f, least)) }; val names = remember(t0, t1) { axis(t0, t1) }
     val left = with(androidx.compose.ui.platform.LocalDensity.current) { Beside.toPx() }; var width by remember { mutableIntStateOf(1) }
     fun time(x: Float) = t0 + ((t1 - t0) * ((x - left) / (width - left)).coerceIn(0f, 1f)).toLong()
     Canvas(Modifier.fillMaxWidth().height(height + under).pointed(r) { cursor.value = it?.let(::time) }.onSizeChanged { width = it.width }

@@ -265,7 +265,7 @@ fun TodayCard(db: Sql, here: Readings) {
     if (!Today.on) {
         Card(Modifier.clickable { Today.turn(db, true) }) {
             Text("Show today's forecast, alerts, radar and HeatRisk", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text("High, low and chance of rain, snow and lightning, cold and heat alerts, rain within 60 miles and HeatRisk. Downloads about 1.5 MB every 10 minutes while this page is open. The forecast and alerts need your forecast square and weather zone, found once at weather.gov from your location rounded to about 7 miles; nothing else gets it. The home screen widget shows the forecast too.", color = c.soft, fontSize = 12.sp)
+            Text("High, low and chance of rain, snow and lightning, cold and heat alerts, rain within ${Show.FAR.words(60f)} and HeatRisk. Downloads about 1.5 MB every 10 minutes while this page is open. The forecast and alerts need your forecast square and weather zone, found once at weather.gov from your location rounded to about ${Show.FAR.words(7f)}; nothing else gets it. The home screen widget shows the forecast too.", color = c.soft, fontSize = 12.sp)
         }
         return
     }
@@ -286,9 +286,9 @@ fun TodayCard(db: Sql, here: Readings) {
                     Text(Forecast.temps(two, now, seen), color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium); Text(Forecast.chance(two, now) ?: "", color = c.ink, fontSize = 14.sp)
                     Forecast.lightning(two, now)?.let { Text(it, color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium) } }
                 if (risk != null) Text("HeatRisk today: ${heatWords[risk]}, $risk of 4", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(if (r == null) (if (Today.busy) "Fetching the radar" else "Radar") else if (r.here < 0) "No radar sees this spot" else if (r.here >= RainSquare.WET) "Rain or snow here, ${num(r.here, 2)} in/h" else if (near == null) "No rain or snow within 60 miles" else "Nearest rain or snow ${num(near.first, 0)} mi ${compass(near.second)}",
+                Text(if (r == null) (if (Today.busy) "Fetching the radar" else "Radar") else if (r.here < 0) "No radar sees this spot" else if (r.here >= RainSquare.WET) "Rain or snow here, ${Show.RAIN(r.here, 2)}/h" else if (near == null) "No rain or snow within ${Show.FAR.words(60f)}" else "Nearest rain or snow ${Show.FAR(near.first)} ${compass(near.second)}",
                     color = c.ink, fontSize = 14.sp)
-                bolt?.let { Text("Lightning ${num(it.near, 0)} mi away at ${clockTime(it.t)}" + if (it.count > 1) ", ${it.count} strikes in the last hour" else "", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                bolt?.let { Text("Lightning ${Show.FAR(it.near)} away at ${clockTime(it.t)}" + if (it.count > 1) ", ${it.count} strikes in the last hour" else "", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
             }
             Text(if (Today.open) "Less" else "More", color = c.soft, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 8.dp))
         }
@@ -299,7 +299,7 @@ fun TodayCard(db: Sql, here: Readings) {
                 Text("Radar estimate at ${clockTime(r.t)}, your station in the middle", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 Radar(r, bolt?.near, Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp).widthIn(max = 420.dp).fillMaxWidth().aspectRatio(1f))
                 if (bolt != null && bolt.near <= 60f) Text("Dashed ring: how far the nearest lightning was. Your detector gives no direction.", color = c.soft, fontSize = 11.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) { steps.forEach { (v, col) -> Canvas(Modifier.size(9.dp)) { drawRect(col) }; Text(" ${if (v < 0.1f) "0.01" else num(v, if (v == 0.25f) 2 else if (v < 1f) 1 else 0)}  ", color = c.soft, fontSize = 10.sp, maxLines = 1) }; Text("in/h", color = c.soft, fontSize = 10.sp) }
+                Row(verticalAlignment = Alignment.CenterVertically) { steps.forEach { (v, col) -> Canvas(Modifier.size(9.dp)) { drawRect(col) }; Text(" ${if (Units.metric) num(Show.RAIN.to(v), if (v < 0.1f) 1 else 0) else if (v < 0.1f) "0.01" else num(v, if (v == 0.25f) 2 else if (v < 1f) 1 else 0)}  ", color = c.soft, fontSize = 10.sp, maxLines = 1) }; Text("${Show.RAIN.short}/h", color = c.soft, fontSize = 10.sp) }
             }
             Alerts.zone?.let { Text("Alerts are for the National Weather Service zone ${it.name}. Change it in Settings.", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)) }
             Text("Turn off the forecast, alerts, radar and HeatRisk", color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable { Today.turn(db, false) }.padding(vertical = 8.dp))
@@ -342,7 +342,7 @@ private fun Radar(r: RainSquare, bolt: Float?, modifier: Modifier) {
                     if (col != null) drawRect(col, Offset(m.x + (r.x(x)) * px - cw / 2, m.y - r.y(y) * px - ch / 2), Size(cw * (e - x) + 0.5f, ch + 0.5f))
                     x = e
                 } }
-            for (d in listOf(20, 40, 60)) { drawCircle(c.soft.copy(alpha = 0.5f), d * px, m, style = Stroke(1.dp.toPx())); val t = measurer.measure("$d mi", style); drawText(t, topLeft = Offset(m.x + 3.dp.toPx(), m.y - d * px + 1.dp.toPx())) }
+            for (s in if (Units.km) listOf(30, 60, 90) else listOf(20, 40, 60)) { val d = Show.FAR.back(s.toFloat()); drawCircle(c.soft.copy(alpha = 0.5f), d * px, m, style = Stroke(1.dp.toPx())); val t = measurer.measure("$s${Show.FAR.unit}", style); drawText(t, topLeft = Offset(m.x + 3.dp.toPx(), m.y - d * px + 1.dp.toPx())) }
             if (bolt != null) drawCircle(c.ink, maxOf(bolt, 1f) * px, m, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))))
             drawCircle(c.card, 5.dp.toPx(), m); drawCircle(c.ink, 3.5.dp.toPx(), m)
         }

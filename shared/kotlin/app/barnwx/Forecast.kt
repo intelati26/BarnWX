@@ -91,9 +91,9 @@ object Forecast {
     /** By day "High 55° · Low 37° tonight", from the evening on "Low 37° tonight · High 52° tomorrow"; [short] for the widget: "High 55° Low 37°", "Low 37° Tmrw 52°".
      * [seen] is the highest the station has read today: a forecast high it has already passed gives way to it. */
     fun temps(two: List<Part>, now: Long, seen: Float, short: Boolean = false): String = two.joinToString(if (short) " " else " \u00B7 ") { p ->
-        if (!p.day) "Low ${num(p.temp, 0)}\u00B0" + if (short) "" else " tonight"
-        else if (later(p, now)) (if (short) "Tmrw ${num(p.temp, 0)}\u00B0" else "High ${num(p.temp, 0)}\u00B0 tomorrow")
-        else "High ${num(if (seen > p.temp) seen else p.temp, 0)}\u00B0" }
+        if (!p.day) "Low ${Show.TEMP(p.temp)}" + if (short) "" else " tonight"
+        else if (later(p, now)) (if (short) "Tmrw ${Show.TEMP(p.temp)}" else "High ${Show.TEMP(p.temp)} tomorrow")
+        else "High ${Show.TEMP(if (seen > p.temp) seen else p.temp)}" }
     /** The likelier of the two halves: a snowflake with "Snow 40% tonight"; [short] for the widget: the symbol and "40%". */
     fun chance(two: List<Part>, now: Long, short: Boolean = false): String? = two.maxByOrNull { it.chance }?.let { p ->
         if (p.chance == 0) (if (short) "${Part.DROP} 0%" else "${Part.DROP} Precip 0%") else if (short) "${p.symbol ?: p.kind} ${p.chance}%"

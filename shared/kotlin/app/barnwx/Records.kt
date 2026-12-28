@@ -68,7 +68,7 @@ private val measures = listOf(
     Measure("mean", "Mean", { it.tmean }, { it.whole }, { _, _ -> false }),
 )
 
-private fun Measure.test(d: Day, above: Boolean, limit: Int): Boolean? {
+private fun Measure.test(d: Day, above: Boolean, limit: Float): Boolean? {
     val v = of(d); val ok = if (above) v >= limit else v <= limit
     return if (sure(d) || settled(above, ok)) ok else null
 }
@@ -119,18 +119,18 @@ private fun Extremes(h: Home, go: (LocalDate) -> Unit) {
         val whole = h.days.filter { it.whole }
         buildList {
             fun put(name: String, days: List<Day>, sign: Int, of: (Day) -> Float, text: (Float) -> String) { top(days, sign, of)?.let { add(Triple(name, text(of(it)), it.date)) } }
-            val deg = { v: Float -> "${num(v, 1)}\u00B0" }
+            val deg = { v: Float -> Show.TEMP(v, 1) }; val gap = { v: Float -> Show.GAP(v, 1) }
             top(h.days, 1) { it.tmax }?.let { add(Triple("Highest temperature", it.high(1), it.date)) }
             top(h.days, -1) { it.tmin }?.let { add(Triple("Lowest temperature", it.low(1), it.date)) }
             put("Warmest low", whole.filter { !it.lowOpen }, 1, { it.tmin }, deg)
             put("Coolest high", whole.filter { !it.highOpen }, -1, { it.tmax }, deg)
-            put("Widest day", h.days, 1, { it.tmax - it.tmin }, deg)
-            put("Largest 24-hour rise", h.days.filter { it.d24 > 0 }, 1, { it.d24 }, deg)
-            put("Largest 24-hour fall", h.days.filter { it.d24 < 0 }, -1, { it.d24 }, deg)
+            put("Widest day", h.days, 1, { it.tmax - it.tmin }, gap)
+            put("Largest 24-hour rise", h.days.filter { it.d24 > 0 }, 1, { it.d24 }, gap)
+            put("Largest 24-hour fall", h.days.filter { it.d24 < 0 }, -1, { it.d24 }, gap)
             put("Highest dew point", h.days, 1, { it.dmax }, deg)
             put("Lowest dew point", h.days, -1, { it.dmin }, deg)
-            put("Wettest day", h.days.filter { it.rain > 0 }, 1, { it.rain }) { "${num(it, 2)} in" }
-            put("Strongest gust", h.days, 1, { it.gust }) { "${num(it, 0)} mph" }
+            put("Wettest day", h.days.filter { it.rain > 0 }, 1, { it.rain }) { Show.RAIN(it, 2) }
+            put("Strongest gust", h.days, 1, { it.gust }) { Show.WIND(it) }
             put("Highest pressure", h.days, 1, { it.pmax }) { "${num(it, 1)} hPa" }
             put("Lowest pressure", h.days, -1, { it.pmin }) { "${num(it, 1)} hPa" }
             put("Most lightning", h.days.filter { it.strikes > 0 }, 1, { it.strikes }) { "${it.toInt()} strikes" }
@@ -146,8 +146,8 @@ private fun Counted(h: Home, go: (LocalDate) -> Unit) {
     var saved by remember { mutableStateOf(Settings.get(h.db.sql, "count_days") ?: "low below 32") }
     val p = saved.split(' ')
     val m = measures.firstOrNull { it.key == p.getOrNull(0) } ?: measures[0]
-    val above = p.getOrNull(1) != "below"; val limit = p.getOrNull(2)?.toIntOrNull()?.coerceIn(-60, 130) ?: 32
-    fun pick(m2: Measure = m, above2: Boolean = above, limit2: Int = limit) { saved = "${m2.key} ${if (above2) "above" else "below"} $limit2"; Settings.set(h.db.sql, "count_days", saved) }
+    val above = p.getOrNull(1) != "below"; val shown = Units.degree(p.getOrNull(2)?.toFloatOrNull()?.coerceIn(-60f, 130f) ?: 32f); val limit = Units.ofDegree(shown)
+    fun pick(m2: Measure = m, above2: Boolean = above, to: Int = shown) { saved = "${m2.key} ${if (above2) "above" else "below"} ${num(Units.ofDegree(to), 1).removeSuffix(".0")}"; Settings.set(h.db.sql, "count_days", saved) }
 
     val typing = remember { mutableStateOf<TextFieldValue?>(null) }
     Title("Count days")
@@ -155,9 +155,9 @@ private fun Counted(h: Home, go: (LocalDate) -> Unit) {
         measures.forEach { Pick(it.name, it.key == m.key) { pick(m2 = it) } }
         Spacer(Modifier.weight(1f))
         Pick(if (above) "at least" else "at most", true) { pick(above2 = !above) }
-        Hold("\u2212", "One degree lower") { typing.value = null; pick(limit2 = (limit - 1).coerceAtLeast(-60)) }
-        Degrees(limit, typing) { pick(limit2 = it) }
-        Hold("+", "One degree higher") { typing.value = null; pick(limit2 = (limit + 1).coerceAtMost(130)) }
+        Hold("\u2212", "One degree lower") { typing.value = null; pick(to = (shown - 1).coerceAtLeast(Units.limits.first)) }
+        Degrees(shown, typing) { pick(to = it) }
+        Hold("+", "One degree higher") { typing.value = null; pick(to = (shown + 1).coerceAtMost(Units.limits.last)) }
     }
     val found = remember(h, saved) { runs(h.days) { m.test(it, above, limit) } }
     val years = remember(h, saved) { h.days.groupBy { it.date.year }.toSortedMap(reverseOrder()).map { (y, d) -> y to d.count { m.test(it, above, limit) == true } } }
@@ -190,7 +190,7 @@ internal fun Hold(text: String, says: String, step: () -> Unit) {
     }.padding(horizontal = 12.dp, vertical = 8.dp))
 }
 
-/** The number itself: a tap on it and it can be typed; the counts follow as it is. */
+/** The number itself, in the unit shown: a tap on it and it can be typed; the counts follow as it is. */
 @Composable
 internal fun Degrees(limit: Int, state: MutableState<TextFieldValue?>, set: (Int) -> Unit) {
     val c = look(); val style = TextStyle(color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
@@ -198,7 +198,7 @@ internal fun Degrees(limit: Int, state: MutableState<TextFieldValue?>, set: (Int
     val now = typing
     if (now == null) { Text("$limit\u00B0", style = style.copy(textDecoration = TextDecoration.Underline), modifier = Modifier.clickable(onClickLabel = "Type a temperature") { "$limit".let { typing = TextFieldValue(it, TextRange(0, it.length)) } }.padding(vertical = 8.dp)); return }
     val focus = remember { FocusRequester() }; var had by remember { mutableStateOf(false) }
-    BasicTextField(now, { v -> if (Regex("[-\u2212]?[0-9]{0,3}").matches(v.text)) { typing = v; if (v.text != now.text) v.text.replace('\u2212', '-').toIntOrNull()?.takeIf { it in -60..130 }?.let(set) } },
+    BasicTextField(now, { v -> if (Regex("[-\u2212]?[0-9]{0,3}").matches(v.text)) { typing = v; if (v.text != now.text) v.text.replace('\u2212', '-').toIntOrNull()?.takeIf { it in Units.limits }?.let(set) } },
         Modifier.width(48.dp).focusRequester(focus).onFocusChanged { if (it.isFocused) had = true else if (had) typing = null }.padding(vertical = 8.dp), textStyle = style, singleLine = true, cursorBrush = SolidColor(c.ink),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { typing = null }))
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -220,6 +220,6 @@ private fun ThisDate(h: Home, go: (LocalDate) -> Unit) {
     val today = h.days.first().date
     Title(today.format(short), "in each stored year")
     h.days.filter { it.date.monthValue == today.monthValue && it.date.dayOfMonth == today.dayOfMonth }.forEach { d ->
-        Line("${d.date.year}" + if (d.whole) "" else if (d.date == today) ", so far" else ", part of the day", "${d.high()} / ${d.low()}" + if (d.rain > 0) ", ${num(d.rain, 2)} in" else "", d.date, go)
+        Line("${d.date.year}" + if (d.whole) "" else if (d.date == today) ", so far" else ", part of the day", "${d.high()} / ${d.low()}" + if (d.rain > 0) ", ${Show.RAIN(d.rain, 2)}" else "", d.date, go)
     }
 }

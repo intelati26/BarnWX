@@ -129,9 +129,9 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Floa
         Text(d.high(), color = c.s2, maxLines = 1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
         Text(d.low(), color = c.s1, maxLines = 1, fontSize = 13.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth()) {
-            Climate.normals?.off(d)?.let { Text(off(it), color = if (it > Climate.close) c.s2 else if (it < -Climate.close) c.s1 else c.soft, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+            Climate.normals?.off(d)?.let { Text(Show.GAP.off(it).removeSuffix(Show.GAP.unit), color = if (it > Climate.close) c.s2 else if (it < -Climate.close) c.s1 else c.soft, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
             Spacer(Modifier.weight(1f))
-            Text(if (d.rain >= 0.005f) "${num(d.rain, 2)}\"" else "", color = c.s3, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
+            Text(if (d.rain >= 0.005f) Show.RAIN.n(d.rain, 2) + if (Units.metric) "" else "\"" else "", color = c.s3, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
         }
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
             if (cell == null || r == null) return@Canvas
@@ -171,27 +171,27 @@ private fun carbon(q: Readings, f: Field): Pair<String, String>? { val v = q[f];
 @Composable
 private fun Summary(days: List<Day>, r: Readings?) {
     val c = look()
-    fun on(v: Float, d: Day, unit: String = "\u00B0", dec: Int = 0) = "${num(v, dec)}$unit (${d.date.format(short)})"
+    fun on(text: String, d: Day) = "$text (${d.date.format(short)})"
     val whole = days.filter { it.whole }; val meterIn = Places.indoors(Places.METER)
     val rows = buildList {
         add("Days reporting" to "${days.size}")
         days.maxBy { it.tmax }.let { add("Highest" to "${it.high(1)} (${it.date.format(short)})") }
         days.minBy { it.tmin }.let { add("Lowest" to "${it.low(1)} (${it.date.format(short)})") }
-        add("Average" to "${num((days.sumOf { it.tmean.toDouble() * it.n } / days.sumOf { it.n }).toFloat(), 1)}\u00B0")
-        Climate.normals?.let { n -> val b = n.balance(days); if (!b.mean.isNaN()) { add("Against the average" to "${off(b.mean, 1)}\u00B0"); add("Days against the average" to b.text) } }
-        whole.filter { !it.lowOpen }.maxByOrNull { it.tmin }?.let { add("Warmest low" to on(it.tmin, it)) }
-        whole.filter { !it.highOpen }.minByOrNull { it.tmax }?.let { add("Coolest high" to on(it.tmax, it)) }
-        days.filter { !it.dmax.isNaN() }.maxByOrNull { it.dmax }?.let { add("Highest dew point" to on(it.dmax, it)) }
-        days.filter { !it.dmin.isNaN() }.minByOrNull { it.dmin }?.let { add("Lowest dew point" to on(it.dmin, it)) }
-        r?.let { q -> val dew = q[Field.DEW].filter { !it.isNaN() }; if (dew.isNotEmpty()) add("Average dew point" to "${num(dew.average().toFloat(), 1)}\u00B0") }
-        if (days.any { !it.rain.isNaN() }) add("Rain" to "${rainSum(days)} in on ${rainDays(days)}")
-        r?.let { q -> for ((name, seconds) in listOf("Wettest hour" to 3600L, "Wettest 24 hours" to 86400L)) wettest(q, seconds)?.let { (v, t) -> add(name to "${num(v, 2)} in (${Daily.dayOf(t, zone).format(short)})") } }
-        r?.let { q -> mean(q[Field.RH])?.let { add("Average humidity" to "${num(it, 0)}%") }; mean(q[Field.WIND])?.let { add("Average wind" to "${num(it, 1)} mph") } }
-        days.filter { !it.gust.isNaN() }.maxByOrNull { it.gust }?.let { add("Peak gust" to on(it.gust, it, " mph")) }
+        add("Average" to Show.TEMP((days.sumOf { it.tmean.toDouble() * it.n } / days.sumOf { it.n }).toFloat(), 1))
+        Climate.normals?.let { n -> val b = n.balance(days); if (!b.mean.isNaN()) { add("Against the average" to Show.GAP.off(b.mean, 1)); add("Days against the average" to b.text) } }
+        whole.filter { !it.lowOpen }.maxByOrNull { it.tmin }?.let { add("Warmest low" to on(Show.TEMP(it.tmin), it)) }
+        whole.filter { !it.highOpen }.minByOrNull { it.tmax }?.let { add("Coolest high" to on(Show.TEMP(it.tmax), it)) }
+        days.filter { !it.dmax.isNaN() }.maxByOrNull { it.dmax }?.let { add("Highest dew point" to on(Show.TEMP(it.dmax), it)) }
+        days.filter { !it.dmin.isNaN() }.minByOrNull { it.dmin }?.let { add("Lowest dew point" to on(Show.TEMP(it.dmin), it)) }
+        r?.let { q -> val dew = q[Field.DEW].filter { !it.isNaN() }; if (dew.isNotEmpty()) add("Average dew point" to Show.TEMP(dew.average().toFloat(), 1)) }
+        if (days.any { !it.rain.isNaN() }) add("Rain" to "${rainSum(days)}${Show.RAIN.unit} on ${rainDays(days)}")
+        r?.let { q -> for ((name, seconds) in listOf("Wettest hour" to 3600L, "Wettest 24 hours" to 86400L)) wettest(q, seconds)?.let { (v, t) -> add(name to "${Show.RAIN(v, 2)} (${Daily.dayOf(t, zone).format(short)})") } }
+        r?.let { q -> mean(q[Field.RH])?.let { add("Average humidity" to "${num(it, 0)}%") }; mean(q[Field.WIND])?.let { add("Average wind" to Show.WIND(it, 1)) } }
+        days.filter { !it.gust.isNaN() }.maxByOrNull { it.gust }?.let { add("Peak gust" to on(Show.WIND(it.gust), it)) }
         if (days.any { !it.strikes.isNaN() }) add("Lightning strikes" to "${days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }}")
-        days.filter { !it.near.isNaN() }.minByOrNull { it.near }?.let { add("Closest strike" to on(it.near, it, " mi", 1)) }
-        days.filter { !it.pmin.isNaN() }.let { p -> if (p.isNotEmpty()) { val lo = p.minBy { it.pmin }; val hi = p.maxBy { it.pmax }; add("Lowest pressure" to on(lo.pmin, lo, " hPa", 1)); add("Highest pressure" to on(hi.pmax, hi, " hPa", 1)) } }
-        degreeKinds.forEach { v -> val x = days.map { it.degrees(v) }.filter { !it.isNaN() }; if (x.any { it > 0 }) add("${v.label} degree days" to num(x.sum(), 0) + if (x.size < days.size) ", ${x.size} days" else "") }
+        days.filter { !it.near.isNaN() }.minByOrNull { it.near }?.let { add("Closest strike" to on(Show.FAR(it.near, 1), it)) }
+        days.filter { !it.pmin.isNaN() }.let { p -> if (p.isNotEmpty()) { val lo = p.minBy { it.pmin }; val hi = p.maxBy { it.pmax }; add("Lowest pressure" to on("${num(lo.pmin, 1)} hPa", lo)); add("Highest pressure" to on("${num(hi.pmax, 1)} hPa", hi)) } }
+        degreeKinds.forEach { v -> val x = days.map { it.degrees(v) }.filter { !it.isNaN() }; if (x.any { it > 0 }) add("${v.label} degree days" to Show.DAYS.n(x.sum()) + if (x.size < days.size) ", ${x.size} days" else "") }
         r?.let { q ->
             val s = q[Field.SOLAR]; var mj = 0.0
             if (s.all { it.isNaN() }) return@let
@@ -199,11 +199,11 @@ private fun Summary(days: List<Day>, r: Readings?) {
             add("Solar energy" to "${num(mj.toFloat(), 0)} MJ/m\u00B2")
             Sun.sky?.let { k -> val part = whole.map { k.share(q, it.start, it.end) }.filter { !it.isNaN() }; if (part.isNotEmpty()) add("Sunshine" to "${num(part.average().toFloat(), 0)}% of a clear sky" + if (part.size < days.size) ", ${part.size} days" else "") }
         }
-        days.filter { !it.solar.isNaN() }.maxByOrNull { it.solar }?.let { add("Strongest sun" to on(it.solar, it, " W/m\u00B2")) }
-        days.filter { !it.uv.isNaN() }.maxByOrNull { it.uv }?.let { add("Highest UV index" to on(it.uv, it, "")) }
+        days.filter { !it.solar.isNaN() }.maxByOrNull { it.solar }?.let { add("Strongest sun" to on("${num(it.solar, 0)} W/m\u00B2", it)) }
+        days.filter { !it.uv.isNaN() }.maxByOrNull { it.uv }?.let { add("Highest UV index" to on(num(it.uv, 0), it)) }
         r?.let { q -> dust(q, Field.PM25)?.let { add(it) }; if (!meterIn) carbon(q, Field.CO2X)?.let { add(it) } }
     }
-    val inside = r?.let { q -> listOfNotNull(mean(q[Field.TIN])?.let { "Average temperature" to "${num(it, 1)}\u00B0" }, dust(q, Field.PM25IN), carbon(q, Field.CO2), if (meterIn) carbon(q, Field.CO2X)?.let { (k, v) -> "$k, meter" to v } else null) } ?: emptyList()
+    val inside = r?.let { q -> listOfNotNull(mean(q[Field.TIN])?.let { "Average temperature" to Show.TEMP(it, 1) }, dust(q, Field.PM25IN), carbon(q, Field.CO2), if (meterIn) carbon(q, Field.CO2X)?.let { (k, v) -> "$k, meter" to v } else null) } ?: emptyList()
     Text("Month summary", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     if (days.any { it.lowOpen || it.highOpen }) Text("\u2264 or \u2265: readings are missing where the real low or high may have been.", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
     Rows(rows)
@@ -224,10 +224,10 @@ fun MonthList(h: Home, open: (YearMonth) -> Unit) {
                     Text(days.maxBy { it.tmax }.high(), color = c.s2, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text("  ${days.minBy { it.tmin }.low()}", color = c.s1, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
-                Climate.normals?.balance(days)?.takeIf { !it.mean.isNaN() }?.let { Text("${off(it.mean, 1)}\u00B0 against the average \u00B7 ${it.text}", color = c.ink, fontSize = 12.sp) }
+                Climate.normals?.balance(days)?.takeIf { !it.mean.isNaN() }?.let { Text("${Show.GAP.off(it.mean, 1)} against the average \u00B7 ${it.text}", color = c.ink, fontSize = 12.sp) }
                 val strikes = days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }
                 val gust = days.filter { !it.gust.isNaN() }.maxOfOrNull { it.gust } ?: Float.NaN
-                Text("Average ${num(mean, 1)}\u00B0" + (if (days.any { !it.rain.isNaN() }) " \u00B7 rain ${rainSum(days)} in on ${rainDays(days)}" else "") + (if (gust.isNaN()) "" else " \u00B7 gust ${num(gust, 0)} mph") +
+                Text("Average ${Show.TEMP(mean, 1)}" + (if (days.any { !it.rain.isNaN() }) " \u00B7 rain ${rainSum(days)}${Show.RAIN.unit} on ${rainDays(days)}" else "") + (if (gust.isNaN()) "" else " \u00B7 gust ${Show.WIND(gust)}") +
                     (if (strikes > 0) " \u00B7 \u26A1$strikes" else "") + (if (days.size < month.lengthOfMonth()) " \u00B7 ${days.size} days" else ""), color = c.soft, fontSize = 12.sp)
             }
         }

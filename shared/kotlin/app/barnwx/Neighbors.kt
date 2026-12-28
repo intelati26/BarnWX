@@ -215,7 +215,7 @@ fun NeighborsChoice(db: Sql) {
         OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Weather Underground key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         Button(onClick = { Neighbors.setKey(db, key); key = "" }, enabled = key.isNotBlank()) { Text("Save key") }
     }
-    Text("Weather Underground is sent the key, your location rounded to 0.1 degree (about 7 miles), and then the names of the stations found there, every 10 minutes and only while you look. Which ones you pick is not put in backups.", color = c.soft, fontSize = 13.sp)
+    Text("Weather Underground is sent the key, your location rounded to 0.1 degree (about ${Show.FAR.words(7f)}), and then the names of the stations found there, every 10 minutes and only while you look. Which ones you pick is not put in backups.", color = c.soft, fontSize = 13.sp)
 }
 
 /** The stations around the user's: a map, and all of them in a list. */
@@ -229,11 +229,11 @@ fun NeighborsPage(h: Home) {
         if (Neighbors.said.isNotEmpty()) Text(Neighbors.said, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
         else if (all.isEmpty()) Text("Looking for stations", color = c.soft, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
         if (all.isNotEmpty()) Card {
-            Head("Temperature nearby, \u00B0F", if (Neighbors.busy) "Updating" else "")
+            Head("Temperature nearby, ${Show.TEMP.short}", if (Neighbors.busy) "Updating" else "")
             NeighborMap(all, got, odd, here, tapped) { tapped = it }
             val temps = all.filter { !it.own && it.id !in odd && it.sound }.mapNotNull { n -> got[n.id]?.temp?.takeIf { !it.isNaN() } }
             if (temps.size >= 3 && !here.isNaN()) { val mean = temps.average().toFloat(); val d = here - mean
-                Text("Yours reads ${num(here, 1)}\u00B0, " + (if (abs(d) < 0.05f) "the same as" else "${num(abs(d), 1)}\u00B0 ${if (d < 0) "colder" else "warmer"} than") + " the average of ${temps.size} around it.", color = c.ink, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
+                Text("Yours reads ${Show.TEMP(here, 1)}, " + (if (abs(d) < 0.05f) "the same as" else "${Show.GAP(abs(d), 1)} ${if (d < 0) "colder" else "warmer"} than") + " the average of ${temps.size} around it.", color = c.ink, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
             Text("Refresh", color = if (Neighbors.busy) c.soft else c.s1, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable(!Neighbors.busy) { scope.launch { Neighbors.update(db, 60) } }.padding(vertical = 10.dp))
         }
         if (all.isNotEmpty()) Card {
@@ -242,13 +242,13 @@ fun NeighborsPage(h: Home) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).background(if (tapped == n.id) c.grid else Color.Transparent, RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) { if (k >= 0) { Canvas(Modifier.size(8.dp)) { drawCircle(pickColor(k)(c)) }; Spacer(Modifier.width(6.dp)) }; Text(n.name, color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
-                        Text(if (n.own) "at your place: probably your own" else "${num(n.miles, 1)} mi ${compass(n.way)}" + (r?.let { ", ${clockTime(it.t)}" } ?: "") + (r?.takeIf { !it.dew.isNaN() }?.let { ", dew point ${num(it.dew, 0)}\u00B0" } ?: "") + (r?.takeIf { it.gust >= 1 }?.let { ", gust ${num(it.gust, 0)}" } ?: "") + (r?.takeIf { it.rain > 0 }?.let { ", rain ${num(it.rain, 2)} in" } ?: ""), color = c.soft, fontSize = 12.sp)
+                        Text(if (n.own) "at your place: probably your own" else "${Show.FAR(n.miles, 1)} ${compass(n.way)}" + (r?.let { ", ${clockTime(it.t)}" } ?: "") + (r?.takeIf { !it.dew.isNaN() }?.let { ", dew point ${Show.TEMP(it.dew)}" } ?: "") + (r?.takeIf { it.gust >= 1 }?.let { ", gust ${Show.WIND.n(it.gust)}" } ?: "") + (r?.takeIf { it.rain > 0 }?.let { ", rain ${Show.RAIN(it.rain, 2)}" } ?: ""), color = c.soft, fontSize = 12.sp)
                         val doubt = listOfNotNull(if (n.id in odd) "Far from the others: its sensor may be badly placed" else null, if (!n.sound) "Failed Weather Underground's own check" else null)
                         if (doubt.isNotEmpty()) Text(doubt.joinToString(". "), color = c.s2, fontSize = 12.sp)
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(if (r == null) "no reading" else "${num(r.temp, 1)}\u00B0", color = if (r == null) c.soft else c.ink, fontSize = if (r == null) 12.sp else 16.sp, fontWeight = FontWeight.Medium)
-                        if (r != null && !n.own && !here.isNaN() && !r.temp.isNaN()) Text((r.temp - here).let { (if (it >= 0.05f) "+" else "") + num(it, 1) }, color = c.soft, fontSize = 12.sp)
+                        Text(if (r == null) "no reading" else Show.TEMP(r.temp, 1), color = if (r == null) c.soft else c.ink, fontSize = if (r == null) 12.sp else 16.sp, fontWeight = FontWeight.Medium)
+                        if (r != null && !n.own && !here.isNaN() && !r.temp.isNaN()) Text((r.temp - here).let { (if (it >= 0.05f) "+" else "") + Show.GAP.n(it, 1) }, color = c.soft, fontSize = 12.sp)
                     }
                     if (!n.own) Text(if (k >= 0) "Remove" else "Graph", color = if (k >= 0 || room) c.s1 else c.grid, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(72.dp).clickable(k >= 0 || room) { Neighbors.pick(db, n) }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp))
                 }
@@ -269,7 +269,7 @@ private fun countyLines(lat: Double, lon: Double): List<FloatArray> {
 @Composable
 private fun NeighborMap(all: List<Neighbor>, got: Map<String, Report>, odd: Set<String>, here: Float, tapped: String?, tap: (String?) -> Unit) {
     val c = look(); val measurer = rememberTextMeasurer(); val far = max(1f, all.maxOf { it.miles }) * 1.12f
-    val ring = listOf(0.5f, 1f, 2f, 5f, 10f, 20f, 50f).firstOrNull { far / it <= 3.5f } ?: 100f
+    /* as shown */ val ring = listOf(0.5f, 1f, 2f, 5f, 10f, 20f, 50f).firstOrNull { Show.FAR.to(far) / it <= 3.5f } ?: 100f
     val lines by produceState(emptyList<FloatArray>(), Neighbors.spot) { Neighbors.spot?.let { (a, b) -> value = withContext(Dispatchers.IO) { countyLines(a, b) } } }
     Canvas(Modifier.fillMaxWidth().height(340.dp).semantics { contentDescription = "Map of ${all.size} stations around yours" }
         .pointerInput(all) { detectTapGestures { p -> val k = min(size.width, size.height) / 2f / far; fun off(n: Neighbor) = hypot(size.width / 2f + n.east * k - p.x, size.height / 2f - n.north * k - p.y)
@@ -278,18 +278,18 @@ private fun NeighborMap(all: List<Neighbor>, got: Map<String, Report>, odd: Set<
         val small = TextStyle(fontSize = 10.sp, color = c.soft); val taken = ArrayList<Rect>()
         clipRect {
             lines.forEach { p -> val path = Path(); for (i in p.indices step 2) if (i == 0) path.moveTo(mid.x + p[0] * k, mid.y + p[1] * k) else path.lineTo(mid.x + p[i] * k, mid.y + p[i + 1] * k); drawPath(path, c.soft.copy(alpha = 0.5f), style = Stroke(1.dp.toPx())) }
-            var r = ring; while (r <= far) { drawCircle(c.grid, r * k, mid, style = Stroke(1.dp.toPx())); val t = measurer.measure("${num(r, if (r < 1) 1 else 0)} mi", small); drawText(t, topLeft = Offset(mid.x - t.size.width / 2, mid.y - r * k + 2.dp.toPx())); r += ring }
+            var s = ring; while (Show.FAR.back(s) <= far) { val r = Show.FAR.back(s); drawCircle(c.grid, r * k, mid, style = Stroke(1.dp.toPx())); val t = measurer.measure(num(s, if (s < 1) 1 else 0) + Show.FAR.unit, small); drawText(t, topLeft = Offset(mid.x - t.size.width / 2, mid.y - r * k + 2.dp.toPx())); s += ring }
         }
         drawCircle(c.s1, 6.dp.toPx(), mid)
         // the user's own first, then the nearest: a number that has no room is left out, the list has them all
         fun label(o: Offset, text: String, col: Color, bold: Boolean, must: Boolean) { val t = measurer.measure(text, TextStyle(fontSize = 13.sp, color = col, fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium))
             val left = (o.x + 8.dp.toPx()).let { if (it + t.size.width > size.width) o.x - 8.dp.toPx() - t.size.width else it }; val box = Rect(Offset(left, (o.y - t.size.height / 2).coerceIn(0f, size.height - t.size.height)), Size(t.size.width.toFloat(), t.size.height.toFloat()))
             if (!must && taken.any { it.overlaps(box) }) return; taken += box; drawRect(c.card.copy(alpha = 0.75f), box.topLeft, box.size); drawText(t, topLeft = box.topLeft) }
-        if (!here.isNaN()) label(mid, "${num(here, 0)}\u00B0", c.s1, true, true)
+        if (!here.isNaN()) label(mid, Show.TEMP(here), c.s1, true, true)
         all.filter { !it.own }.forEach { n -> val i = Neighbors.picks.indexOfFirst { it.id == n.id }; val o = at(n); val r = got[n.id]
             if (n.id == tapped) drawCircle(c.ink, 9.dp.toPx(), o, style = Stroke(1.5.dp.toPx()))
             val col = if (i >= 0) pickColor(i)(c) else c.ink; if (r == null) drawCircle(c.soft, 4.dp.toPx(), o, style = Stroke(1.5.dp.toPx())) else drawCircle(col, (if (i >= 0) 5.5.dp else 4.dp).toPx(), o)
-            if (r != null && !r.temp.isNaN()) label(o, "${num(r.temp, 0)}\u00B0" + if (n.id in odd || !n.sound) " ?" else "", if (n.id in odd || !n.sound) c.soft else c.ink, i >= 0, n.id == tapped) }
+            if (r != null && !r.temp.isNaN()) label(o, Show.TEMP(r.temp) + if (n.id in odd || !n.sound) " ?" else "", if (n.id in odd || !n.sound) c.soft else c.ink, i >= 0, n.id == tapped) }
     }
     Marks { Tag(c.s1, "yours", dot = true); if (got.size < all.size) Text("open circle: no reading in the last hour", color = c.soft, fontSize = 12.sp); if (all.any { got[it.id] != null && (it.id in odd || !it.sound) }) Text("?: in doubt, see the list", color = c.soft, fontSize = 12.sp) }
 }

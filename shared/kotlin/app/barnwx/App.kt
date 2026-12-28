@@ -52,7 +52,7 @@ class Home(val db: Db, val count: Long, val last: Long, val now: Readings, val d
     private val periods = listOf("today" to over(today, today), "yesterday" to over(today.minusDays(1), today.minusDays(1)), "7 days" to over(today.minusDays(6), today),
         "month" to over(today.withDayOfMonth(1), today), "year" to over(today.withDayOfYear(1), today))
     val spans = periods.filter { it.second.isNotEmpty() }.map { (k, v) -> k to Span(v.minOf { it.tmin }, (v.sumOf { it.tmean.toDouble() * it.n } / v.sumOf { it.n }).toFloat(), v.maxOf { it.tmax }) }
-    val rain = periods.filter { it.first != "yesterday" }.joinToString(" \u00B7 ") { (k, v) -> "$k ${rainSum(v)}" }
+    val rain get() = periods.filter { it.first != "yesterday" }.joinToString(" \u00B7 ") { (k, v) -> "$k ${rainSum(v)}" }
 }
 
 /** How many of the days had rain: 0.01 inch, one tip of the gauge, or more, as NOAA counts them. */
@@ -61,13 +61,13 @@ fun rainDays(days: List<Day>): String = days.count { it.rain >= 0.005f }.let { i
 fun rained(days: List<Day>): Float = days.filter { !it.rain.isNaN() }.let { d -> if (d.isEmpty()) Float.NaN else d.sumOf { it.rain.toDouble() }.toFloat() }
 
 /** The same as text, with ≥ when the gauge was marked as not working on some of them. */
-fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" else (if (days.any { d -> d.gaugeOff }) "\u2265" else "") + num(it, 2) }
+fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" else (if (days.any { d -> d.gaugeOff }) "\u2265" else "") + Show.RAIN.n(it, 2) }
 
 /**
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -82,7 +82,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         LaunchedEffect(version) {
             home = withContext(Dispatchers.IO) {
                 val d = db ?: Db.shared(place).also { db = it }
-                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql)
+                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Units.load(d.sql); Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql)
                 d.lastTime()?.let { last ->
                     val days = d.days()
                     val now = d.readings(last - 86400 + 1, last + 1, "24 h, every sensor").let { r -> Live.latest?.takeIf { (t, _) -> t > last && t - last < 7200 }?.let { (t, row) -> r.plus(t, row) } ?: r }.also { it.change = d.change24(it) }
@@ -202,7 +202,7 @@ private fun CursorTag(cursor: MutableState<Long?>, r: Readings) {
 
 @Composable
 private fun PanelCard(p: Panel, h: Home, r: Readings, latest: Boolean, cursor: MutableState<Long?>) {
-    Card { PanelView(p, r, cursor); if (p.id == "rain" && latest && h.days.any { !it.rain.isNaN() }) Text("${h.rain} in", color = look().soft, fontSize = 12.sp); if (p.id == "d24") h.ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } }
+    Card { PanelView(p, r, cursor); if (p.id == "rain" && latest && h.days.any { !it.rain.isNaN() }) Text(h.rain + Show.RAIN.unit, color = look().soft, fontSize = 12.sp); if (p.id == "d24") h.ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } }
 }
 
 /** The graphs up to the last of the wind's own, and the ones after: the wind rose goes between. */
@@ -293,7 +293,7 @@ private fun RangeRow(label: String, s: Span, scaleLo: Float, scaleHi: Float) {
             drawLine(c.grid, Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
             drawLine(c.s1, Offset(x(s.lo), y), Offset(x(s.hi), y), 6.dp.toPx(), StrokeCap.Round)
             drawCircle(c.card, 5.dp.toPx(), Offset(x(s.mean), y)); drawCircle(c.ink, 3.dp.toPx(), Offset(x(s.mean), y))
-            val a = measurer.measure(num(s.lo, 1), style); val b = measurer.measure(num(s.hi, 1), style)
+            val a = measurer.measure(Show.TEMP.n(s.lo, 1), style); val b = measurer.measure(Show.TEMP.n(s.hi, 1), style)
             // keep the two numbers apart on a day with a narrow range
             var ax = (x(s.lo) - a.size.width / 2f).coerceAtLeast(0f); var bx = (x(s.hi) - b.size.width / 2f).coerceAtMost(size.width - b.size.width)
             val short = ax + a.size.width + 6.dp.toPx() - bx

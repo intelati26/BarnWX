@@ -35,12 +35,12 @@ fun Db.night(d: Day): Night? {
     return Night(dusk, at(dusk.t - 3600), at(dusk.t + 3600), if (full) at(r.t[dawn!!]) else null, low)
 }
 
-private fun pair(name: String, a: Float, b: Float, unit: String) = if (a.isNaN() || b.isNaN()) null else "$name ${num(a, 0)} \u2192 ${num(b, 0)}$unit"
-private fun Moment.to(o: Moment) = listOfNotNull(pair("RH", rh, o.rh, "%"), pair("temp", temp, o.temp, "\u00B0"), pair("dew point", dew, o.dew, "\u00B0")).joinToString()
+private fun pair(name: String, a: Float, b: Float, show: Show, unit: String = show.unit) = if (a.isNaN() || b.isNaN()) null else "$name ${show.n(a)} \u2192 ${show.n(b)}$unit"
+private fun Moment.to(o: Moment) = listOfNotNull(pair("RH", rh, o.rh, Show.PLAIN, "%"), pair("temp", temp, o.temp, Show.TEMP), pair("dew point", dew, o.dew, Show.TEMP)).joinToString()
 
 /** The rows of a day card. */
 fun Night.facts(): List<Pair<String, String>> = buildList {
     val a = before; val b = after; val m = morning
     if (a != null && b != null) add("Dusk" to "${clockTime(dusk.t)}, hour before to hour after: ${a.to(b)}")
-    if (m != null) add("Overnight" to "to ${clockTime(m.t)}: ${dusk.to(m)}" + (low?.let { ", lowest ${num(it.temp, 1)}\u00B0 at ${clockTime(it.t)}" } ?: ""))
+    if (m != null) add("Overnight" to "to ${clockTime(m.t)}: ${dusk.to(m)}" + (low?.let { ", lowest ${Show.TEMP(it.temp, 1)} at ${clockTime(it.t)}" } ?: ""))
 }

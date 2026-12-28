@@ -54,8 +54,8 @@ class Past(val id: String, val name: String, val start: Long, val hi: FloatArray
     }
 }
 
-enum class Value(val label: String, val unit: String, val dec: Int) {
-    HIGH("High", "\u00B0", 0), LOW("Low", "\u00B0", 0), MEAN("Mean", "\u00B0", 0), RAIN("Rain", " in", 2), SNOW("Snow", " in", 1), HEAT("Heating", "", 0), COOL("Cooling", "", 0), GROW("Growing", "", 0);
+enum class Value(val label: String, val show: Show, val dec: Int) {
+    HIGH("High", Show.TEMP, 0), LOW("Low", Show.TEMP, 0), MEAN("Mean", Show.TEMP, 0), RAIN("Rain", Show.RAIN, 2), SNOW("Snow", Show.SNOW, 1), HEAT("Heating", Show.DAYS, 0), COOL("Cooling", Show.DAYS, 0), GROW("Growing", Show.DAYS, 0);
     val temp get() = ordinal < 3
     val ways get() = if (temp) listOf(Way.AVG, Way.TOP, Way.BOTTOM, Way.DAYS) else if (this == RAIN || this == SNOW) listOf(Way.TOTAL, Way.TOP, Way.DAYS) else listOf(Way.TOTAL)
 }
@@ -180,7 +180,8 @@ object Study {
 
     /** Where the wind blew from: the share of readings from each of 16 directions in each class of speed, in percent. Calm readings have no direction. */
     const val CALM = 2.3f          // mph, or less: 2 knots, what the airport stations (ASOS) report as calm
-    val speeds = listOf(5f, 10f, 15f)
+    /** Where the classes of speed end, mph: round numbers in the unit shown. */
+    val speeds get() = Units.speeds.map { Show.WIND.back(it.toFloat()) }
     class Rose(val share: Array<FloatArray>, val calm: Float, val n: Int, val mean: Float)
     fun rose(db: Sql, months: Set<Int>, hours: IntRange?): Rose {
         val g = Winds(); var hour = Long.MIN_VALUE; var ok = false
@@ -192,7 +193,7 @@ object Study {
     /** The same for readings already at hand. */
     fun rose(r: Readings): Rose { val g = Winds(); val w = r[Field.WIND]; val d = r[Field.DIR]; for (i in 0 until r.size) if (!w[i].isNaN()) g.add(w[i], d[i]); return g.rose() }
     private class Winds {
-        val c = Array(16) { IntArray(speeds.size + 1) }; var calm = 0; var n = 0; var sum = 0.0
+        val speeds = Study.speeds; val c = Array(16) { IntArray(speeds.size + 1) }; var calm = 0; var n = 0; var sum = 0.0
         fun add(w: Float, dir: Float) { if (w > CALM && dir.isNaN()) return; n++; sum += w; if (w <= CALM) calm++ else c[(dir / 22.5f).roundToInt() % 16][speeds.count { w >= it }]++ }
         fun rose() = Rose(Array(16) { d -> FloatArray(speeds.size + 1) { 100f * c[d][it] / max(1, n) } }, 100f * calm / max(1, n), n, (sum / max(1, n)).toFloat())
     }

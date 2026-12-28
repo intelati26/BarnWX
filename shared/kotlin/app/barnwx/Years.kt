@@ -56,10 +56,10 @@ fun Years(h: Home, open: (Int) -> Unit) {
             Card {
                 Totals("$year", days, if (LocalDate.of(year, 1, 1).isLeapYear) 366 else 365, h.days[0].date)
                 var at by remember { mutableStateOf<Day?>(null) }          // the day a mouse points at
-                Text(at?.let { d -> "${d.date.format(short)}: ${d.low()} to ${d.high()}" + (n?.off(d)?.let { ", ${off(it)}\u00B0 against the average" } ?: "") } ?: "Each day's low to high, \u00B0F", color = if (at == null) c.soft else c.ink, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+                Text(at?.let { d -> "${d.date.format(short)}: ${d.low()} to ${d.high()}" + (n?.off(d)?.let { ", ${Show.GAP.off(it)} against the average" } ?: "") } ?: "Each day's low to high, ${Show.TEMP.short}", color = if (at == null) c.soft else c.ink, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
                 YearGraph(days, n, range, { at = it }) { d -> index[d]?.let(open) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (n != null) { Key(c.s2, "above average"); Key(c.s1, "below"); Key(c.soft, "within ${Climate.close}\u00B0"); Key(c.grid, "average range") } else Key(c.s1, "one day")
+                    if (n != null) { Key(c.s2, "above average"); Key(c.s1, "below"); Key(c.soft, "within ${closeText(Climate.close)}"); Key(c.grid, "average range") } else Key(c.s1, "one day")
                 }
             }
         }
@@ -89,9 +89,9 @@ private fun Totals(name: String, days: List<Day>, of: Int, last: LocalDate) {
     val lines = remember(days, n, Climate.close) { buildList {
         val mean = (days.sumOf { it.tmean.toDouble() * it.n } / days.sumOf { it.n }).toFloat()
         val b = n?.balance(days)?.takeIf { !it.mean.isNaN() }
-        add("Average ${num(mean, 1)}\u00B0" + (b?.let { ", ${off(it.mean, 1)}\u00B0 against the 1991\u20132020 average" } ?: ""))
+        add("Average ${Show.TEMP(mean, 1)}" + (b?.let { ", ${Show.GAP.off(it.mean, 1)} against the 1991\u20132020 average" } ?: ""))
         if (b != null) add("Days: ${b.text}")
-        val rain = if (days.any { !it.rain.isNaN() }) "Rain ${rainSum(days)} in on ${rainDays(days)}" else null
+        val rain = if (days.any { !it.rain.isNaN() }) "Rain ${rainSum(days)}${Show.RAIN.unit} on ${rainDays(days)}" else null
         val strikes = days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }.takeIf { it > 0 }?.let { "\u26A1${"%,d".format(Locale.US, it)}" }
         listOfNotNull(rain, strikes).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(" \u00B7 ")) }
         add("Hottest ${days.maxBy { it.tmax }.date.format(short)} \u00B7 coldest ${days.minBy { it.tmin }.date.format(short)}")
@@ -127,8 +127,8 @@ private fun YearGraph(days: List<Day>, n: Normals?, range: Pair<Float, Float>, p
     fun near(x: Float, within: Int): Day? { val s = ((x - left0) / (width - left0) * SLOTS).toInt(); return days.minByOrNull { abs(slot(it.date) - s) }?.takeIf { abs(slot(it.date) - s) <= within } }
     Canvas(Modifier.fillMaxWidth().height(170.dp).onSizeChanged { width = it.width }.pointed(days) { x -> point(x?.let { near(it, 1) }) }
         .pointerInput(days) { detectTapGestures { at -> near(at.x, 5)?.let { open(it.date) } } }) {          // a day is narrower than a finger
-        val (bottom, top) = range; val marks = (-10..10).map { it * 20f }.filter { it in bottom..top }; val y = { v: Float, h: Float -> (h * (top - v) / (top - bottom)) }
-        val h = frame(m, style, c.grid, marks, y) { num(it, 0) }
+        val (bottom, top) = range; val marks = (-10..10).map { if (Units.celsius) Show.TEMP.back(it * 10f) else it * 20f }.filter { it in bottom..top }; val y = { v: Float, h: Float -> (h * (top - v) / (top - bottom)) }
+        val h = frame(m, style, c.grid, marks, y) { Show.TEMP.n(it) }
         val left = Left.toPx(); val step = (size.width - left) / SLOTS; val x = { s: Int -> left + (s + 0.5f) * step }
         if (n != null) {
             val band = Path(); val all = (0 until SLOTS).map { LocalDate.of(2020, 1, 1).plusDays(it.toLong()) }
@@ -150,20 +150,20 @@ private fun RainGraph(years: List<Pair<Int, List<Day>>>) {
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
     val lines = remember(years) { years.map { (y, days) -> var sum = 0f; y to days.filter { !it.rain.isNaN() }.sortedBy { it.day }.map { sum += it.rain; slot(it.date) to sum } }.filter { it.second.isNotEmpty() } }
     val color = { i: Int -> when (i) { 0 -> c.s1; 1 -> c.s2; else -> c.mute } }
-    Text("Rain through the year, inches", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    Text("Rain through the year, ${Show.RAIN.word}", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     val today = lines[0].second.last().first; val date = LocalDate.of(2020, 1, 1).plusDays(today.toLong()).format(short)
     lines.forEachIndexed { i, (year, line) ->
         val days = years.first { it.first == year }.second; val first = days.last().date
         Row(verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(8.dp)) { drawRect(color(i)) }
-            Text(" $year: ${num(line.lastOrNull { it.first <= today }?.second ?: 0f, 2)} by $date" + (if (line.last().second - (line.lastOrNull { it.first <= today }?.second ?: 0f) > 0.004f) ", ${num(line.last().second, 2)} in all" else "") +
+            Text(" $year: ${Show.RAIN.n(line.lastOrNull { it.first <= today }?.second ?: 0f, 2)} by $date" + (if (line.last().second - (line.lastOrNull { it.first <= today }?.second ?: 0f) > 0.004f) ", ${Show.RAIN.n(line.last().second, 2)} in all" else "") +
                 (if (first.dayOfYear > 1) ", from ${first.format(short)}" else ""), color = c.soft, fontSize = 12.sp)
         }
     }
-    val scale = remember(lines) { fitted(0f, maxOf(1f, lines.maxOf { it.second.last().second }), true) }; val marks = scale.marks
+    val scale = remember(lines) { fitted(0f, maxOf(1f, lines.maxOf { it.second.last().second }), Show.RAIN, true) }
     Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(150.dp)) {
         val y = { v: Float, h: Float -> h * (1 - v / scale.hi) }
-        val h = frame(m, style, c.grid, marks, y) { num(it, if (marks.last() < 5) 1 else 0) }
+        val h = frame(m, style, c.grid, scale.marks, y, scale::say)
         val left = Left.toPx(); val step = (size.width - left) / SLOTS
         lines.indices.reversed().forEach { i ->
             val p = Path(); lines[i].second.forEachIndexed { k, (s, v) -> val x = left + (s + 0.5f) * step; if (k == 0) p.moveTo(x, y(v, h)) else p.lineTo(x, y(v, h)) }

@@ -68,8 +68,8 @@ class Day(
 ) {
     /** Enough readings to compare with other days (a full day has 288). */
     val whole get() = n >= 200
-    fun low(dec: Int = 0) = (if (lowOpen) "\u2264" else "") + num(tmin, dec) + "\u00B0"
-    fun high(dec: Int = 0) = (if (highOpen) "\u2265" else "") + num(tmax, dec) + "\u00B0"
+    fun low(dec: Int = 0) = (if (lowOpen) "\u2264" else "") + Show.TEMP(tmin, dec)
+    fun high(dec: Int = 0) = (if (highOpen) "\u2265" else "") + Show.TEMP(tmax, dec)
     val midnightHigh get() = tmaxT - start < 3600 || (whole && end - tmaxT <= 3600)
     val date: java.time.LocalDate get() = java.time.LocalDate.of(day / 10000, day / 100 % 100, day % 100)
 }

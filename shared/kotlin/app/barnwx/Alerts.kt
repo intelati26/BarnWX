@@ -96,7 +96,7 @@ fun AlertLine(a: Alert, r: Readings, now: Long) {
     // what the station itself has felt since midnight
     val start = Daily.dayOf(now, zone).atStartOfDay(zone).toEpochSecond(); val f = r.feels10
     val i = f.indices.filter { r.t[it] >= start && !f[it].isNaN() }.let { q -> if (a.cold) q.minByOrNull { f[it] } else q.maxByOrNull { f[it] } }
-    if (i != null) Text("Your station today: ${if (a.cold) "coldest" else "hottest"} it has felt is ${num(f[i], 0)}\u00B0, at ${clockTime(r.t[i])}", color = c.ink, fontSize = 12.sp)
+    if (i != null) Text("Your station today: ${if (a.cold) "coldest" else "hottest"} it has felt is ${Show.TEMP(f[i])}, at ${clockTime(r.t[i])}", color = c.ink, fontSize = 12.sp)
 }
 
 /** Which zone the alerts are for. */
@@ -107,7 +107,7 @@ fun ZoneChoice(db: Db) {
     val c = look(); val scope = rememberCoroutineScope(); var list by remember { mutableStateOf<List<Alerts.Zone>?>(null) }; var find by remember { mutableStateOf("") }; var said by remember { mutableStateOf("") }
     Text("Weather alerts", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     Text("National Weather Service zone: ${z.name} (${z.id})", color = c.ink, fontSize = 14.sp)
-    Text("Found from your location rounded to about 7 miles, so near a boundary it may be the zone next door.", color = c.soft, fontSize = 13.sp)
+    Text("Found from your location rounded to about ${Show.FAR.words(7f)}, so near a boundary it may be the zone next door.", color = c.soft, fontSize = 13.sp)
     val all = list
     if (all == null) Text("Choose another zone", color = c.s1, fontSize = 14.sp, modifier = Modifier.clickable {
         said = "Fetching the zones"; scope.launch { try { list = withContext(Dispatchers.IO) { Alerts.around(Today::fetch) }; said = "" } catch (e: Exception) { said = "Could not fetch the zones" } }

@@ -48,8 +48,8 @@ class DayContext(private val days: List<Day>) {
     /** The largest 24-hour change in [r], and how many stored days had one at least that big. */
     fun rare(r: Readings): String? {
         if (r.raw != null) return null; val v = r.change ?: return null; val i = v.indices.filter { !v[it].isNaN() }.maxByOrNull { abs(v[it]) } ?: return null
-        val all = days.filter { it.whole && !it.d24.isNaN() }; if (all.size < 30) return "Largest here ${signed(v[i], 1)}\u00B0 at ${stamp(r.t[i], r.to - r.from)}"
-        return "Largest here ${signed(v[i], 1)}\u00B0 at ${stamp(r.t[i], r.to - r.from)}. ${all.count { abs(it.d24) >= abs(v[i]) }} of ${all.size} stored days had a rise or fall at least that big."
+        val all = days.filter { it.whole && !it.d24.isNaN() }; if (all.size < 30) return "Largest here ${signed(Show.GAP.to(v[i]), 1)}\u00B0 at ${stamp(r.t[i], r.to - r.from)}"
+        return "Largest here ${signed(Show.GAP.to(v[i]), 1)}\u00B0 at ${stamp(r.t[i], r.to - r.from)}. ${all.count { abs(it.d24) >= abs(v[i]) }} of ${all.size} stored days had a rise or fall at least that big."
     }
 
     fun lines(i: Int): List<String> {
@@ -58,7 +58,7 @@ class DayContext(private val days: List<Day>) {
         if (abs(d.d24) >= 20f) {
             val list = if (d.d24 < 0) falls else rises
             val rank = list.indexOfFirst { if (d.d24 < 0) it >= d.d24 else it <= d.d24 } + 1
-            out += "24-hour change ${signed(d.d24, 1)}\u00B0 (${clockTime(d.d24T)}), ${ordinal(rank)} largest ${if (d.d24 < 0) "fall" else "rise"}"
+            out += "24-hour change ${signed(Show.GAP.to(d.d24), 1)}\u00B0 (${clockTime(d.d24T)}), ${ordinal(rank)} largest ${if (d.d24 < 0) "fall" else "rise"}"
         }
         if (d.lowOpen || d.highOpen) out += "Readings are missing where the " + (if (!d.highOpen) "low may have been lower" else if (!d.lowOpen) "high may have been higher" else "low or high may have been")
         yearBefore(d)?.let { out += "A year earlier: ${it.high()} / ${it.low()}" }
@@ -68,15 +68,15 @@ class DayContext(private val days: List<Day>) {
 }
 
 private fun facts(d: Day, n: Normals?, sun: Float): List<Pair<String, String>> = buildList {
-    if (n != null) add("Average" to "${num(n.high(d.date), 0)}\u00B0 / ${num(n.low(d.date), 0)}\u00B0" + (n.off(d)?.let { ", this day " + if (abs(it) < 0.5f) "near it" else "${num(abs(it), 1)}\u00B0 ${if (it > 0) "above" else "below"}" } ?: ""))
+    if (n != null) add("Average" to "${Show.TEMP(n.high(d.date))} / ${Show.TEMP(n.low(d.date))}" + (n.off(d)?.let { ", this day " + if (abs(it) < 0.5f) "near it" else "${Show.GAP(abs(it), 1)} ${if (it > 0) "above" else "below"}" } ?: ""))
     d.degreeText()?.let { add("Deg. days" to it) }
     areaFact(d, Area.gaps)?.let { add("Area" to it) }
-    if (!d.dmin.isNaN()) add("Moisture" to "dew point ${num(d.dmin, 0)} to ${num(d.dmax, 0)}\u00B0, RH ${num(d.rhmin, 0)} to ${num(d.rhmax, 0)}%, vapor ${num(d.vapor, 1)} hPa" + (Climate.dew?.off(d)?.let { ", " + if (abs(it) < 0.5f) "near normal" else "${num(abs(it), 0)}\u00B0 ${if (it > 0) "more humid" else "drier"} than normal" } ?: ""))
-    if (!d.gust.isNaN()) add("Wind" to "gust ${num(d.gust, 0)} mph${if (d.gust > 0) " at ${clockTime(d.gustT)}" else ""}, mean ${num(d.wmean, 1)}, from ${compass(d.wdir)}")
+    if (!d.dmin.isNaN()) add("Moisture" to "dew point ${Show.TEMP.n(d.dmin)} to ${Show.TEMP(d.dmax)}, RH ${num(d.rhmin, 0)} to ${num(d.rhmax, 0)}%, vapor ${num(d.vapor, 1)} hPa" + (Climate.dew?.off(d)?.let { ", " + if (abs(it) < 0.5f) "near normal" else "${Show.GAP(abs(it))} ${if (it > 0) "more humid" else "drier"} than normal" } ?: ""))
+    if (!d.gust.isNaN()) add("Wind" to "gust ${Show.WIND(d.gust)}${if (d.gust > 0) " at ${clockTime(d.gustT)}" else ""}, mean ${Show.WIND.n(d.wmean, 1)}, from ${compass(d.wdir)}")
     if (!d.pmin.isNaN()) add("Pressure" to "${num(d.pmin, 1)} to ${num(d.pmax, 1)} hPa" + if (d.dp3.isNaN()) "" else ", most in 3 h ${signed(d.dp3, 1)}")
-    if (d.gaugeOff) add("Rain" to "unknown, the gauge was not working") else if (!d.rain.isNaN()) add("Rain" to if (d.rain > 0) "${num(d.rain, 2)} in" + (if (d.wet > 5) ", longest spell ${if (d.wet >= 60) "${d.wet / 60} h ${d.wet % 60} min" else "${d.wet} min"}" else "") else "none")
+    if (d.gaugeOff) add("Rain" to "unknown, the gauge was not working") else if (!d.rain.isNaN()) add("Rain" to if (d.rain > 0) Show.RAIN(d.rain, 2) + (if (d.wet > 5) ", longest spell ${if (d.wet >= 60) "${d.wet / 60} h ${d.wet % 60} min" else "${d.wet} min"}" else "") else "none")
     listOfNotNull(if (d.solar.isNaN()) null else "peak ${num(d.solar, 0)} W/m\u00B2", if (d.uv.isNaN()) null else "UV ${num(d.uv, 0)}", if (sun.isNaN()) null else "${num(sun, 0)}% of a clear sky").let { if (it.isNotEmpty()) add("Sun" to it.joinToString()) }
-    if (!d.strikes.isNaN()) add("Lightning" to if (d.strikes > 0) "${d.strikes.toInt()} strikes" + (if (d.near.isNaN()) "" else ", nearest ${num(d.near, 0)} mi") else "none")
+    if (!d.strikes.isNaN()) add("Lightning" to if (d.strikes > 0) "${d.strikes.toInt()} strikes" + (if (d.near.isNaN()) "" else ", nearest ${Show.FAR(d.near)}") else "none")
 }
 
 @Composable
@@ -97,7 +97,7 @@ fun DayCard(d: Day, index: Int, ctx: DayContext, pts: Readings?, night: Night?, 
             Extreme("High", d.high(1), d.tmaxT, Modifier.width(80.dp)); Extreme("Low", d.low(1), d.tminT, Modifier.width(80.dp))
             Spark(pts, d, Modifier.weight(1f).height(54.dp))
         }
-        Text("Mean ${num(d.tmean, 1)}\u00B0" + if (before != null && d.whole && before.whole) ", ${signed(d.tmean - before.tmean, 1)}\u00B0 from the day before" else "", color = c.soft, fontSize = 12.sp)
+        Text("Mean ${Show.TEMP(d.tmean, 1)}" + if (before != null && d.whole && before.whole) ", ${signed(Show.GAP.to(d.tmean - before.tmean), 1)}\u00B0 from the day before" else "", color = c.soft, fontSize = 12.sp)
         Spacer(Modifier.height(4.dp))
         (facts + dark).forEach { (k, v) -> Row { Text(k, Modifier.width(68.dp), color = c.soft, fontSize = 12.sp); Text(v, color = c.ink, fontSize = 12.sp) } }
         if (lines.isNotEmpty()) Spacer(Modifier.height(4.dp))

@@ -13,6 +13,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Widget**: temperature, feels like, today's rain and the NWS high, low and chance of rain or snow, with a background update.
 - **Missed lows and highs**: marked where a gap in the readings may hide the real one.
 - **Theme**: follow phone, light gray, dark, OLED black.
+- **Units**: °F or °C, inches or mm, four for wind, miles or km, on every page, graph and the widget. Readings stay as Ambient sends them, and scales get marks that are round in the unit shown. The station check picture stays in °F and mph, like plotter.py.
 - **Any Ambient sensor**: every field in Ambient's list is stored; a value that cannot be used is shown as an error.
 - **Above and below average**: each day against the 1991-2020 average at the nearest long-term station.
 - **Downloads**: a rolling alpha on GitHub (APK, Windows, Linux), and a release workflow for numbered versions.
@@ -40,7 +41,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 
 ## Next
 1. **First numbered release**: a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.)
-2. **Choose home** (below), or Celsius and metric.
+2. **Choose home** (below).
 
 ## Choose home (for people without an Ambient station)
 On first start, pick where "home" comes from. Panels and cards show only the sensors that source has.
@@ -71,7 +72,6 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 ## Later
 - Nearby stations: dew point and wind beside yours too, and the day before from the history service. The key's daily limit is not in the public documents.
 - A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
-- Celsius, millimeters and km/h.
 
 ## Open questions
 - Speed and scrolling are measured on an emulator only; try a real phone and a baseline profile.

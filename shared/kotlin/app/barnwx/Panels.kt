@@ -55,13 +55,13 @@ enum class Mark { LINE, BAR, DOT }
 /** [need] is the sensor it comes from. */
 class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mark.LINE, val need: Field, val get: (Readings) -> FloatArray)
 
-/** One chart; the charts themselves are in Sensors.kt. [words] names the values 0, 1, 2 of a sensor that reports a state. [from] and [to] fix the scale's ends; [least] is the smallest top or span, so a flat line does not fill the panel with noise. */
-class Panel(val id: String, val title: String, val unit: String, val dec: Int, val series: List<Series>, val tiles: List<String>, val from: Float?, val to: Float?, val least: Float,
+/** One chart; the charts themselves are in Sensors.kt. [show] is what its values are, [unit] what is written beside the title. [words] names the values 0, 1, 2 of a sensor that reports a state. [from] and [to] fix the scale's ends; [least] is the smallest top or span, so a flat line does not fill the panel with noise. */
+class Panel(val id: String, val title: String, val show: Show, val unit: String, val dec: Int, val series: List<Series>, val tiles: List<String>, val from: Float?, val to: Float?, val least: Float,
             val direction: Boolean, val hideWhenEmpty: Boolean, val words: List<String>?, val note: (Readings) -> String?,
             /** The usual range on a date, drawn behind the lines. */
             val band: ((LocalDate) -> Pair<Float, Float>)? = null) {
     val indoor get() = series.all { Places.indoors(it.need) }
-    fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else num(v, dec)
+    fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else show.n(v, dec)
     private fun Float.roundToInt0() = if (isNaN()) -1 else roundToInt()
 }
 
@@ -114,8 +114,8 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
     val scale = remember(p, r) {
         if (p.direction) return@remember Scale(listOf(0f, 90f, 180f, 270f, 360f))
         if (p.words != null) return@remember Scale(p.words.indices.map { it.toFloat() })
-        if (p.from != null && p.to != null) return@remember Scale(if (p.to == 100f) listOf(0f, 50f, 100f) else listOf(0f, 10f, 20f, p.to))
-        scaleOf(vals + listOfNotNull(band?.flatMap { listOf(it.second, it.third) }?.toFloatArray()), p.least, p.from) ?: Scale(listOf(0f, 1f))
+        if (p.from != null && p.to != null) return@remember if (p.to == 100f) Scale(listOf(0f, 50f, 100f)) else fitted(p.from, p.to, p.show, true)
+        scaleOf(vals + listOfNotNull(band?.flatMap { listOf(it.second, it.third) }?.toFloatArray()), p.least, p.from, p.show) ?: Scale(listOf(0f, 1f))
     }
     val hours = remember(r.from, r.to) { axis(r.from, r.to) }
     val left = Beside; val room = with(LocalDensity.current) { left.toPx() }; var width by remember { mutableIntStateOf(1) }

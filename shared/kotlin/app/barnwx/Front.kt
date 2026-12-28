@@ -48,18 +48,18 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
         if (warm) {
             if (!out) Text(spot.name(), color = c.soft, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             val now = if (out && age <= 30) outdoor(temp, if (feels.isNaN()) temp else feels) else null
-            Text("${num(temp, 1)}\u00B0", color = now?.tone?.ink() ?: c.ink, fontSize = 64.sp, lineHeight = 66.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            Text(Show.TEMP(temp, 1), color = now?.tone?.ink() ?: c.ink, fontSize = 64.sp, lineHeight = 66.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             now?.let { Text(it.word, color = it.tone.ink(), fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp).background(it.tone.wash(), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 2.dp)) }
             Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Stat(if (temp >= 80f) "Heat index" else if (out && feels != temp) "Wind chill" else "Feels like", "${num(feels, 1)}\u00B0")
-                Stat("Dew point", "${num(r.last(spot.dew), 1)}\u00B0", if (out) usual?.let { (n, day) -> "usual ${num(n.low(day), 0)} to ${num(n.high(day), 0)}\u00B0" } else null)
-                Stat("From yesterday", h.dayAgo?.let { val x = temp - it; "${if (x >= 0) "\u2191" else "\u2193"} ${num(abs(x), 1)}\u00B0" } ?: "-")
+                Stat(if (temp >= 80f) "Heat index" else if (out && feels != temp) "Wind chill" else "Feels like", Show.TEMP(feels, 1))
+                Stat("Dew point", Show.TEMP(r.last(spot.dew), 1), if (out) usual?.let { (n, day) -> "usual ${Show.TEMP.n(n.low(day))} to ${Show.TEMP(n.high(day))}" } else null)
+                Stat("From yesterday", h.dayAgo?.let { val x = temp - it; "${if (x >= 0) "\u2191" else "\u2193"} ${Show.GAP(abs(x), 1)}" } ?: "-")
             }
         }
         val ago = if (age < 1) "just now" else if (age < 60) "$age min ago" else if (age < 2880) "${age / 60} h ${age % 60} min ago" else "${age / 1440} days ago"
-        val normal = Climate.normals?.let { n -> h.days.firstOrNull()?.date?.let { " (average ${num(n.low(it), 0)}\u00B0 to ${num(n.high(it), 0)}\u00B0)" } }
+        val normal = Climate.normals?.let { n -> h.days.firstOrNull()?.date?.let { " (average ${Show.TEMP(n.low(it))} to ${Show.TEMP(n.high(it))})" } }
         val today = h.spans.firstOrNull { it.first == "today" }?.second
-        Text((today?.let { "Today ${num(it.lo, 0)}\u00B0 to ${num(it.hi, 0)}\u00B0${normal ?: ""} \u00B7 " } ?: "") + "read $ago" + if (Live.busy) " \u00B7 updating" else if (Live.failed) " \u00B7 update failed, see Settings" else if (Live.left > 0) " \u00B7 ${Live.left} older days to fill in" else "", color = c.soft, fontSize = 12.sp,
+        Text((today?.let { "Today ${Show.TEMP(it.lo)} to ${Show.TEMP(it.hi)}${normal ?: ""} \u00B7 " } ?: "") + "read $ago" + if (Live.busy) " \u00B7 updating" else if (Live.failed) " \u00B7 update failed, see Settings" else if (Live.left > 0) " \u00B7 ${Live.left} older days to fill in" else "", color = c.soft, fontSize = 12.sp,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
         if (warm) Card(Modifier.clickable { open(spot.key) }) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -68,7 +68,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
                     Text(" $name   ", color = c.soft, fontSize = 11.sp)
                 }
                 Spacer(Modifier.weight(1f))
-                Text("\u00B0F, last 24 hours", color = c.soft, fontSize = 11.sp)
+                Text("${Show.TEMP.short}, last 24 hours", color = c.soft, fontSize = 11.sp)
             }
             LastDay(r, listOf(r[spot.dew] to c.s3, r[spot.temp] to c.s1), 5f, Modifier.fillMaxWidth().height(if (wide) 170.dp else 112.dp))
         }
@@ -100,7 +100,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
                         Text(if (s.key == "rh") usual?.let { (n, day) -> n.word(r.last(Field.DEW), day) } ?: s.note else s.note, color = c.soft, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(s.graph, color = c.soft, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
                         val small = Modifier.fillMaxWidth().height(if (wide) 56.dp else 42.dp)
-                        if (s.bars) DayBars(s.data, s.least, small) else Spark(r, listOf(s.data to c.s1), s.least, s.say, small)
+                        if (s.bars) DayBars(s.data, s.least, small, s.say) else Spark(r, listOf(s.data to c.s1), s.least, s.say, small)
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -118,11 +118,11 @@ private fun Stat(label: String, value: String, note: String? = null) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) { Text(label, fontSize = 12.sp, color = look().soft); Text(value, fontSize = 18.sp, color = look().ink, fontWeight = FontWeight.Medium); note?.let { Text(it, fontSize = 11.sp, color = look().soft) } }
 }
 
-/** Lines over the past 24 hours, on the same scale and with the same times as on the Graphs page. */
+/** Temperatures over the past 24 hours, on the same scale and with the same times as on the Graphs page. */
 @Composable
 private fun LastDay(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Float, modifier: Modifier) {
     val c = look(); val measurer = rememberTextMeasurer(); val style = TextStyle(fontSize = 11.sp, color = c.soft)
-    val scale = remember(r, least) { scaleOf(lines.map { it.first }, least) }; val hours = remember(r) { axis(r.from, r.to) }
+    val scale = remember(r, least) { scaleOf(lines.map { it.first }, least, show = Show.TEMP) }; val hours = remember(r) { axis(r.from, r.to) }
     if (scale == null) { Text("No readings in 24 hours", modifier, color = c.soft, fontSize = 11.sp); return }
     Canvas(modifier) {
         val left = Beside.toPx(); val top = Above.toPx(); val h = size.height - top - Under.toPx()

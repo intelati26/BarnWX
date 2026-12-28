@@ -35,7 +35,7 @@ class Widget : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(app); val me = ComponentName(app, Widget::class.java)
             val ids = manager.getAppWidgetIds(me); if (ids.isEmpty()) return
             Refresh.schedule(app)                              // Android forgets it after a restart or a forced stop
-            val db = Db.shared(PhonePlace(app)); val day = db.lastTime()?.let { db.readings(it - 86400, it + 1, "widget graph", listOf(Field.TEMP)) }
+            val db = Db.shared(PhonePlace(app)); Units.load(db.sql); val day = db.lastTime()?.let { db.readings(it - 86400, it + 1, "widget graph", listOf(Field.TEMP)) }
             ids.forEach { manager.updateAppWidget(it, sized(manager.getAppWidgetOptions(it)) { w, h -> view(app, w, h, day) }) }
         }
 
@@ -56,10 +56,10 @@ class Widget : AppWidgetProvider() {
             val v = RemoteViews(app.packageName, R.layout.widget_small); v.setOnClickPendingIntent(R.id.w_root, tap(app))
             val db = Db.shared(PhonePlace(app)); val last = db.lastTime()
             if (last == null) { v.setTextViewText(R.id.w_temp, "-"); v.setTextViewText(R.id.w_feels, "Tap to set up"); return v }
-            val r = db.readings(last - 1800, last + 1, "widget"); val temp = r.last(Field.TEMP); v.setTextViewText(R.id.w_temp, "${num(temp, 0)}\u00B0")
+            val r = db.readings(last - 1800, last + 1, "widget"); val temp = r.last(Field.TEMP); v.setTextViewText(R.id.w_temp, Show.TEMP(temp))
             // an old reading must not pass for a current one: its time, or its day, takes the place of what it feels like
             val day = Daily.dayOf(last, zone); val old = System.currentTimeMillis() / 1000 - last > 2700; val feels = r.feels10.lastOrNull { !it.isNaN() } ?: temp
-            v.setTextViewText(R.id.w_feels, if (!old) "Feels ${num(feels, 0)}\u00B0" else if (day == java.time.LocalDate.now(zone)) clockTime(last) else day.format(DateTimeFormatter.ofPattern("d MMM")))
+            v.setTextViewText(R.id.w_feels, if (!old) "Feels ${Show.TEMP(feels)}" else if (day == java.time.LocalDate.now(zone)) clockTime(last) else day.format(DateTimeFormatter.ofPattern("d MMM")))
             if (past != null) WidgetGraph.draw(app, past, wide - 12, tall - 12, false)?.let { v.setImageViewBitmap(R.id.w_line, it.line); v.setViewVisibility(R.id.w_line, View.VISIBLE) }
             return v
         }
@@ -75,11 +75,11 @@ class Widget : AppWidgetProvider() {
             else {
                 val r = db.readings(last - 1800, last + 1, "widget")
                 val feels = r.feels10.lastOrNull { !it.isNaN() } ?: Float.NaN
-                v.setTextViewText(R.id.w_temp, "${num(r.last(Field.TEMP), 1)}\u00B0")
-                v.setTextViewText(R.id.w_feels, "Feels ${num(feels, 0)}\u00B0")
+                v.setTextViewText(R.id.w_temp, Show.TEMP(r.last(Field.TEMP), 1))
+                v.setTextViewText(R.id.w_feels, "Feels ${Show.TEMP(feels)}")
                 // an old reading must not pass for a current one: its day is shown as well
                 val day = Daily.dayOf(last, zone); val today = day == java.time.LocalDate.now(zone)
-                val rain = db.rainOn(day); v.setTextViewText(R.id.w_rain, "Rain ${num(rain, 2)} in")
+                val rain = db.rainOn(day); v.setTextViewText(R.id.w_rain, "Rain ${Show.RAIN(rain, 2)}")
                 v.setTextViewText(R.id.w_time, (if (today) "" else day.format(DateTimeFormatter.ofPattern("d MMM, "))) + clockTime(last))
                 val now = System.currentTimeMillis() / 1000; val two = if (Today.wanted(db.sql)) { Forecast.load(db.sql); Forecast.next(now) } else emptyList()
                 if (two.isNotEmpty()) {

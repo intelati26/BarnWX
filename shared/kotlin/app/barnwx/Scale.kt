@@ -11,12 +11,13 @@ import kotlin.math.*
 
 // What the graphs share: how tall the scale is, its level lines, and the times under it.
 
-/** An upright scale from [lo] to [hi] and the round numbers marked on it, which need not be its ends. */
-class Scale(val lo: Float, val hi: Float, val marks: List<Float>) {
+/** An upright scale from [lo] to [hi] and the round numbers marked on it, which need not be its ends. All are in the stored unit; the marks are round in the one shown. */
+class Scale(val lo: Float, val hi: Float, val marks: List<Float>, private val show: Show = Show.PLAIN) {
     constructor(marks: List<Float>) : this(marks.first(), marks.last(), marks)
     /** How far up [v] is, from 0 to 1. */
     fun up(v: Float) = (v - lo) / (hi - lo)
-    fun say(v: Float): String { val step = marks[1] - marks[0]; return num(v, if (step < 0.099f) 2 else if (step < 0.99f) 1 else 0) }
+    /** A mark's number, in the unit shown. */
+    fun say(v: Float): String { val step = show.to(marks[1]) - show.to(marks[0]); return num(show.to(v), if (step < 0.099f) 2 else if (step < 0.99f) 1 else 0) }
 }
 
 /**
@@ -34,14 +35,18 @@ fun fitted(lo: Float, hi: Float, floor: Boolean = false, least: Int = 3): Scale 
     return Scale(listOf(lo, (lo + hi) / 2, hi))
 }
 
+/** The same for stored values that are written as [show]: round numbers of the unit shown. */
+fun fitted(lo: Float, hi: Float, show: Show, floor: Boolean = false, least: Int = 3): Scale =
+    fitted(show.to(lo), show.to(hi), floor, least).let { s -> Scale(show.back(s.lo), show.back(s.hi), s.marks.map(show::back), show) }
+
 /** The scale for all of [values], at least [least] tall; from [from] up if that is given. Null without a value. */
-fun scaleOf(values: List<FloatArray>, least: Float, from: Float? = null): Scale? {
+fun scaleOf(values: List<FloatArray>, least: Float, from: Float? = null, show: Show = Show.PLAIN): Scale? {
     var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
     for (a in values) for (v in a) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
     if (lo > hi) return null
-    if (from != null) return fitted(from, max(hi, from + least), true)
+    if (from != null) return fitted(from, max(hi, from + least), show, true)
     if (hi - lo < least) { val m = (hi + lo) / 2; lo = m - least / 2; hi = m + least / 2 }
-    return fitted(lo, hi)
+    return fitted(lo, hi, show)
 }
 
 /** The room for the numbers beside a graph, above it and for the times under it. */
