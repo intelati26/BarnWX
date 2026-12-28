@@ -64,6 +64,9 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     val usual = Climate.normals
     add("temp", "Temperature", F, 1, "temp", s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2), need = Field.TEMP) { it.feels10 }, s("Dew point", 3, Field.DEW), *(if (Area.on && Area.hours.first.isNotEmpty()) arrayOf(Series(Area.guessed?.let { "Area, a guess after ${hourName(it)}" } ?: "Area, to ${hourName(Area.last)}", slotColor(0), need = Field.TEMP) { Area.line(it.t, on = true) }) else emptyArray()), least = 5f, band = usual?.let { n -> { d -> n.low(d) to n.high(d) } }) { r ->
         if (usual == null || today == null) null else "gray: normal low to high" + if (r.to - r.from > 2 * 86400) "" else ", ${num(usual.low(today), 0)} to ${num(usual.high(today), 0)}\u00B0" }
+    val near = Neighbors.picks
+    if (near.isNotEmpty()) add("neighbors", "Yours and nearby", F, 1, "temp", Series("Yours", slotColor(1), need = Field.TEMP) { if (Neighbors.covers(it)) it[Field.TEMP] else FloatArray(it.size) { Float.NaN } },
+        *near.mapIndexed { k, p -> Series(p.name, pickColor(k), need = Field.TEMP) { Neighbors.line(p.id, it.t) } }.toTypedArray(), least = 5f, hideWhenEmpty = true)
     add("d24", "24-hour change", F, 1, "temp", Series("Against a day earlier", slotColor(1), need = Field.TEMP) { it.change ?: FloatArray(it.size) { Float.NaN } }, least = 10f, hideWhenEmpty = true)
     add("rh", "Humidity", "%", 0, "rh", s("Outdoor", 1, Field.RH), from = 0f, to = 100f)
     Climate.dew?.let { n -> add("dewn", "Dew point", F, 1, "rh", s("Dew point", 3, Field.DEW), least = 10f, band = { n.low(it) to n.high(it) }) { r -> if (r.to - r.from > 2 * 86400) "gray: usual for the date" else today?.let { "gray: usual ${num(n.low(it), 0)} to ${num(n.high(it), 0)}, normal ${num(n.normal(it), 0)}\u00B0" } } }

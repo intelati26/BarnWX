@@ -29,4 +29,8 @@ class DroughtTest {
         assertEquals(listOf("20261215", "20261208", "20261201"), all.drop(1).map { it.take(8) }); assertEquals(listOf(1, 1, 1), Drought.parse(all).second.map { it.level }) }
     @Test fun anotherLayoutIsNotMixedIn() { assertNull(Drought.merge(listOf("Old,layout"), listOf(head, week("20261215", 0)))); assertFailsWith<IOException> { Drought.parse(emptyList()) }; assertFailsWith<IOException> { Drought.parse(listOf("<html>")) } }
     @Test fun countyNumbers() { assertEquals("20183", Drought.fips("KSC183")); assertNull(Drought.fips("KSZ183")) }
+    /** Kansas ends at 40 N, a line 400 miles long. */
+    @Test fun aLongStraightBorderFollowsItsLatitude() { val o = Outlines.read(org.tukaani.xz.XZInputStream(Climate::class.java.getResourceAsStream("/outlines.xz")!!)); val x = Albers.x(40.0, -100.0); val y = Albers.y(40.0, -100.0)
+        val off = o.states.flatMap { r -> (2 until r.p.size step 2).mapNotNull { i -> val a = r.p[i - 2]; val b = r.p[i]; if (minOf(a, b) <= x && maxOf(a, b) > x) r.p[i - 1] + (r.p[i + 1] - r.p[i - 1]) * (x - a) / (b - a) - y else null } }.minOf { kotlin.math.abs(it) }
+        assertTrue(off < 0.5f, "$off km") }
 }

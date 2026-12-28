@@ -78,6 +78,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         }
         ClimateChoice(db)
         AreaChoice(db)
+        NeighborsChoice(db.sql)
         ZoneChoice(db)
         val ids = Names.ids(seen); val anywhere = Places.ids(seen)
         if (ids.isNotEmpty() || anywhere.isNotEmpty()) {

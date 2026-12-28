@@ -67,7 +67,7 @@ fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" el
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -82,7 +82,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         LaunchedEffect(version) {
             home = withContext(Dispatchers.IO) {
                 val d = db ?: Db.shared(place).also { db = it }
-                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql)
+                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql)
                 d.lastTime()?.let { last ->
                     val days = d.days()
                     val now = d.readings(last - 86400 + 1, last + 1, "24 h, every sensor").let { r -> Live.latest?.takeIf { (t, _) -> t > last && t - last < 7200 }?.let { (t, row) -> r.plus(t, row) } ?: r }.also { it.change = d.change24(it) }
@@ -139,6 +139,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     // which graphs there are is worked out again only when the readings or a setting change, not on each move of the finger
     val all by remember(h, r) { derivedStateOf { if (r == null || r.size == 0) emptyList() else panels(h.seen + r.seen, Daily.dayOf(r.t.last(), zone)).filter { !(it.hideWhenEmpty && it.empty(r)) } } }
     if (Area.on && graphed && (g == "temp" || g == null) && zoom.start == null) LaunchedEffect(h, Area.hours.first.size) { Area.newest(h.db.sql) }
+    if (graphed && (g == "temp" || g == null) && zoom.start == null) LaunchedEffect(h, Neighbors.picks) { Neighbors.graphs(h.db.sql) }
     val wind = (if (zoom.start == null) "Wind, past " else "Wind, these ") + Zoom.words(zoom.long)
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -164,12 +165,13 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
-                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "List", "Records", "Explore", "Drought") + if (Area.on) listOf("Area") else emptyList()).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
+                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "List", "Records", "Explore", "Drought") + (if (Area.on) listOf("Area") else emptyList()) + (if (Neighbors.ready) listOf("Nearby") else emptyList())).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
                 if (view in calendars) Scroller { calendars.forEach { (name, label) -> Choice(label, view == name) { view = name } } }
                 when (view) {
                     "List" -> DayList(h, days, bench, show)
                     "Records" -> Records(h, show)
                     "Area" -> if (Area.on) Compare(h, show) else view = "Calendar"
+                    "Nearby" -> if (Neighbors.ready) NeighborsPage(h) else view = "Calendar"
                     "Explore" -> Explore(h, show)
                     "Drought" -> DroughtPage(h)
                     "Years" -> Years(h, show)

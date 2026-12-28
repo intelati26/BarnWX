@@ -35,18 +35,12 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Indoor and outdoor** readings kept apart; each numbered sensor can be placed.
 - **Rain gauge**: dates it did not work count as unknown rain, and a warning when it may be clogged. Radar rain from URMA fills in for the drought figures.
 - **Drought**: the Drought Monitor's history, map, change and discussion, six weeks of rain and heat against past years, and vapor pressure among the graphs.
+- **Nearby stations**: Weather Underground's personal stations around yours on a map and in a list, the odd ones marked, and up to three beside your own on a graph.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
 1. **First numbered release**: a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.)
-2. **Nearby stations and map** (below).
-
-## Nearby stations and map
-- Weather Underground personal stations around yours: current readings on a map, and a few picked neighbors as extra lines on the 24-hour graphs.
-- Needs your own API key (free for people whose station uploads to Weather Underground); it goes in app settings, never in the repo or APK.
-- The search for neighbors sends only a location rounded to 0.1 degree. Station positions stay on the phone, and the map stays one tap away so start-up is not slowed.
-- Fetch politely: cache results, refresh only when the map is open, stay far under the daily call limit.
-- Neighbors' sensors vary in siting and quality: show the distance and flag outliers.
+2. **Choose home** (below), or Celsius and metric.
 
 ## Choose home (for people without an Ambient station)
 On first start, pick where "home" comes from. Panels and cards show only the sensors that source has.
@@ -75,6 +69,7 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 - The next 24 hours belong in simplemodelviewer: the same score from the National Blend's high, low and dew point, corrected by how the station usually differs from it.
 
 ## Later
+- Nearby stations: dew point and wind beside yours too, and the day before from the history service. The key's daily limit is not in the public documents.
 - A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
 - Celsius, millimeters and km/h.
 

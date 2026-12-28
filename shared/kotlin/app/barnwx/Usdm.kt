@@ -162,8 +162,12 @@ object Usdm {
 class Outlines(val states: List<Ring>, val counties: List<Ring>) {
     companion object {
         fun read(raw: InputStream): Outlines = DataInputStream(BufferedInputStream(raw)).use { d ->
-            fun some() = List(d.readInt()) { val n = d.readUnsignedShort(); var lat = d.readInt(); var lon = d.readInt(); val p = FloatArray(2 * n)
-                for (i in 0 until n) { if (i > 0) { lat += d.readShort(); lon += d.readShort() }; p[2 * i] = Albers.x(lat / 1000.0, lon / 1000.0); p[2 * i + 1] = Albers.y(lat / 1000.0, lon / 1000.0) }; Ring(p) }
+            fun some() = List(d.readInt()) { val n = d.readUnsignedShort(); var lat = d.readInt(); var lon = d.readInt(); val p = ArrayList<Float>(2 * n)
+                fun put(a: Double, b: Double) { p += Albers.x(a / 1000, b / 1000); p += Albers.y(a / 1000, b / 1000) }
+                put(lat.toDouble(), lon.toDouble())
+                // a border along a line of latitude is one long piece, and curved on this map: drawn straight it can be miles off
+                for (i in 1 until n) { val a = d.readShort(); val b = d.readShort(); val m = abs(b.toInt()) / 500 + 1; for (k in 1..m) put(lat + a.toDouble() * k / m, lon + b.toDouble() * k / m); lat += a; lon += b }
+                Ring(p.toFloatArray()) }
             val a = some(); Outlines(a, some()) }
     }
 }
