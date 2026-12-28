@@ -1,10 +1,11 @@
-# The phone app of any branch, as its own app "BarnWX test". It is kept under the run, never put in a release.
+# The phone app of a branch, to try before it goes to main, as its own app "BarnWX test". On main the alpha takes its place; it can still be run by hand there.
+# It is kept under the run, never put in a release.
 # With the signing secrets a newer one installs over the older one and keeps its readings. Without them every run has a new throwaway key,
 # and the older one has to be uninstalled first.
 name: BarnWX / test APK
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: ['claude/**']
     paths: ['app/**', 'shared/**', 'desktop/**', 'gradle/**', '*.kts', 'gradle.properties', '.github/workflows/test-apk.yml']
   workflow_dispatch:
 permissions:
@@ -19,7 +20,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
-        with: { distribution: temurin, java-version: 21 }
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Fetch the build's plugins, trying again          # the server they come from fails now and then
+        shell: bash
+        run: for i in 1 2 3; do ./gradlew help -q --console=plain && exit 0; sleep $((i * 20)); done; exit 1
       - run: ./gradlew :desktop:test --console=plain
   apk:
     needs: tests
@@ -27,7 +31,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
-        with: { distribution: temurin, java-version: 21 }
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - name: Fetch the build's plugins, trying again          # the server they come from fails now and then
+        shell: bash
+        run: for i in 1 2 3; do ./gradlew help -q --console=plain && exit 0; sleep $((i * 20)); done; exit 1
       - name: Restore the signing key
         run: |
           if [ -n "$KEY" ] && [ -n "$PASSWORD" ]; then echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.jks"
