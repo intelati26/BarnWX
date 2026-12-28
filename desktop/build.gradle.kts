@@ -11,10 +11,20 @@ kotlin {
 sourceSets["main"].resources.srcDir("../shared/resources")
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 
+// The database driver brings its library for 20 kinds of computer, 12 MB in all; a package runs on one kind, so only this computer's goes in.
+val driver by configurations.creating
+val slimDriver by tasks.registering(Jar::class) {
+    val os = System.getProperty("os.name"); val here = if (os.startsWith("Windows")) "Windows" else if (os.startsWith("Mac")) "Mac" else "Linux"
+    val chip = if (System.getProperty("os.arch") in listOf("aarch64", "arm64")) "aarch64" else "x86_64"
+    archiveBaseName = "sqlite-jdbc-$here-$chip"; destinationDirectory = layout.buildDirectory.dir("driver")
+    from({ driver.map(::zipTree) }) { eachFile { if (path.startsWith("org/sqlite/native/") && !path.startsWith("org/sqlite/native/$here/$chip/")) exclude() }; includeEmptyDirs = false }
+    manifest { attributes("Multi-Release" to "true") }
+}
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation("org.jetbrains.compose.material3:material3:1.12.0-alpha03")
-    implementation("org.xerial:sqlite-jdbc:3.55.0.0")
+    driver("org.xerial:sqlite-jdbc:3.55.0.0") { isTransitive = false }; implementation(files(slimDriver))
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.9.0")          // the window's thread as the main one; Android brings its own
     implementation("org.tukaani:xz:1.10")
@@ -39,7 +49,8 @@ compose.desktop.application {
         linux { iconFile.set(file("src/main/resources/icon.png")) }
         windows { iconFile.set(rootProject.file("art/icon.ico")); menu = true; shortcut = true; perUserInstall = true; upgradeUuid = "6f0c1a52-8d3b-4c57-9b1e-2a7d5e94c3f8" }
     }
-    buildTypes.release.proguard { isEnabled.set(false) }          // it saves little here and can remove what the database driver looks up by name
+    // leaves out the parts of the libraries that nothing uses; names and code stay as they are. What is looked up by name is kept in proguard.pro, and the packages are tried out: see SelfCheck.kt
+    buildTypes.release.proguard { version.set("7.10.0"); isEnabled.set(true); optimize.set(false); obfuscate.set(false); configurationFiles.from(file("proguard.pro")) }
 }
 
 // only when run from here: where prep_db.py writes. A packaged copy starts empty and must not carry this computer's paths. BARNWX_SEED overrides it.

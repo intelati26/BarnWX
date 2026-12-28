@@ -78,14 +78,15 @@ fun rememberUpdate(): suspend (Updates.Build) -> Unit { val links = androidx.com
     return { b -> try { links.openUri(b.page) } catch (e: Exception) { Updates.said = "The page is ${b.page}" } } }
 
 /** The database in the user's data folder (or BARNWX_HOME), seeded from the file prep_db.py makes; run that again and the next start adds what is new. */
-class ComputerPlace : Place {
+class ComputerPlace(at: File? = null) : Place {
     private val home = System.getProperty("user.home")
-    private val dir = File(System.getenv("BARNWX_HOME") ?: when {
+    private val dir = at ?: File(System.getenv("BARNWX_HOME") ?: when {
         "Mac" in System.getProperty("os.name") -> "$home/Library/Application Support/BarnWX"
         "Windows" in System.getProperty("os.name") -> "${System.getenv("APPDATA") ?: home}/BarnWX"
         else -> "${System.getenv("XDG_DATA_HOME")?.ifEmpty { null } ?: "$home/.local/share"}/barnwx"
-    }).apply { mkdirs() }
-    private val from = (System.getenv("BARNWX_SEED") ?: System.getProperty("barnwx.seed"))?.let(::File)?.takeIf { it.isFile }
+    })
+    init { dir.mkdirs() }
+    private val from = (System.getenv("BARNWX_SEED") ?: System.getProperty("barnwx.seed"))?.let(::File)?.takeIf { at == null && it.isFile }
     override val db = File(dir, "barnwx.db")
     override val scratch = File(dir, "seed.tmp.db")
     override val stamp = from?.lastModified()?.toString()
