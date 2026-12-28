@@ -146,6 +146,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     var open by rememberSaveable { mutableStateOf<Int?>(null) }           // the day shown in full, as its number: an update can add a day in front
     val graphs = rememberLazyGridState(); val days = rememberLazyGridState()
     var view by rememberSaveable { mutableStateOf(if (bench) "List" else "Calendar") }   // within the Days tab
+    var sensor by rememberSaveable { mutableStateOf("temp") }          // whose lows and highs are shown
     var month by rememberSaveable { mutableStateOf(YearMonth.from(Daily.dayOf(h.last, zone)).toString()) }
     val cursor = remember(group, page) { mutableStateOf<Long?>(null) }
     var long by rememberSaveable { mutableLongStateOf(Zoom.DAY) }; var start by rememberSaveable { mutableStateOf<Long?>(null) }          // what the graphs show
@@ -183,17 +184,19 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                 items(all.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
                 if (g == "wind") rose(r!!, wind)
                 if (g == "temp" && h.spans.isNotEmpty()) item { Card { Ranges(h) } }
+                item(key = "highs") { HighsCard(h, all.filter { g in it.tiles }.flatMap { p -> p.series.map { it.need } }.toSet(), if (h.days.isEmpty()) null else { k -> sensor = k; group = null; page = "Days"; view = "Highs" }, show) }
             }
             page == "Graphs" -> PageGrid(Columns, state = graphs) {
                 allPanels(r!!, h.seen + r.seen, all, wind) { p -> PanelCard(p, h, r, zoom.start == null, cursor) }
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
-                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "List", "Records", "Explore", "Drought") + (if (Area.on) listOf("Area") else emptyList()) + (if (Neighbors.ready) listOf("Nearby") else emptyList())).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
+                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "List", "Records", "Highs", "Explore", "Drought") + (if (Area.on) listOf("Area") else emptyList()) + (if (Neighbors.ready) listOf("Nearby") else emptyList())).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
                 if (view in calendars) Scroller { calendars.forEach { (name, label) -> Choice(label, view == name) { view = name } } }
                 when (view) {
                     "List" -> DayList(h, days, bench, show)
                     "Records" -> Records(h, show)
+                    "Highs" -> HighsPage(h, sensor, { sensor = it }, show)
                     "Area" -> if (Area.on) Compare(h, show) else view = "Calendar"
                     "Nearby" -> if (Neighbors.ready) NeighborsPage(h) else view = "Calendar"
                     "Explore" -> Explore(h, show)

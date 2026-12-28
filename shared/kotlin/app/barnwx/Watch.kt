@@ -40,9 +40,12 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
     fun each(db: Sql, from: Long, f: (Long, Float) -> Unit) {
         if (field == null) return; val near = field == Field.LDIST
         val cols = if (key == "feels") "temp, rh, wind" else if (near) "ldist, ltime" else field.col
-        db.query("SELECT t, $cols FROM obs WHERE ${field.col} IS NOT NULL AND t > ? ORDER BY t", from) { r -> while (r.next()) { val v = r.getInt(1) / field.scale; val t = r.getLong(0)
+        val winds = ArrayDeque<Pair<Long, Float>>(); val early = if (key == "feels" && from > Long.MIN_VALUE + 600) from - 600 else from          // what it feels like goes by the mean wind of 10 minutes, as on the front page
+        db.query("SELECT t, $cols FROM obs WHERE ${field.col} IS NOT NULL AND t > ? ORDER BY t", early) { r -> while (r.next()) { val v = r.getInt(1) / field.scale; val t = r.getLong(0)
             if (near && (r.isNull(2) || t - r.getLong(2) !in -300..1800)) continue
-            f(t, if (key == "feels") feelsLike(v, if (r.isNull(2)) Float.NaN else r.getInt(2) / Field.RH.scale, if (r.isNull(3)) 0f else r.getInt(3) / Field.WIND.scale) else v) } }
+            if (key != "feels") { f(t, v); continue }
+            if (!r.isNull(3)) winds += t to r.getInt(3) / Field.WIND.scale; while (winds.isNotEmpty() && winds.first().first < t - 600) winds.removeFirst()
+            if (t > from) f(t, feelsLike(v, if (r.isNull(2)) Float.NaN else r.getInt(2) / Field.RH.scale, if (winds.isEmpty()) 0f else winds.map { it.second }.average().toFloat())) } }
     }
     fun last(db: Sql, to: Long): Float { var x = Float.NaN; each(db, to - 7200) { _, v -> x = v }; return x }
 

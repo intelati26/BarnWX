@@ -62,7 +62,7 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 - The next 24 hours belong in simplemodelviewer: the same score from the National Blend's high, low and dew point, corrected by how the station usually differs from it.
 
 ## Later
-- From a comparison with Ambient's own app (4.6.5), still missing here: more than one station, low to high by day, week, month and year for more than the temperature, several sensors on one graph, plain CSV and graph pictures, and cards you can arrange or hide.
+- From a comparison with Ambient's own app (4.6.5), still missing here: more than one station, several sensors on one graph, plain CSV and graph pictures, and cards you can arrange or hide.
 - Nearby stations: dew point and wind beside yours too, and the day before from the history service. The key's daily limit is not in the public documents.
 - A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
 

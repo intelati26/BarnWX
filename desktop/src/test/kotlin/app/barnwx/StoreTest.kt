@@ -30,6 +30,10 @@ class StoreTest {
         assertTrue(h.size < r.size / 10); assertEquals(r.rainTotal.last1(), h.rainTotal.last1(), 0.01f); assertEquals(r.strikes.filter { !it.isNaN() }.sum(), h.strikes.filter { !it.isNaN() }.sum()); assertTrue(h.rainTotal.last1() > 1f)
         assertEquals(r[Field.GUST].filter { !it.isNaN() }.max(), h[Field.GUST].filter { !it.isNaN() }.max()); assertEquals(r.strikeDist.filter { !it.isNaN() }.min(), h.strikeDist.filter { !it.isNaN() }.min())
         assertTrue(h[Field.DIR].filter { !it.isNaN() }.all { min(it, 360 - it) < 12 }, "directions about north average to north"); assertTrue(h.change!!.filter { !it.isNaN() }.all { abs(it) < 10 }) }
+    @Test fun lowsAndHighsAddUp() { val d = db.days(); fun of(k: String) = Highs.days(db.sql, Highs.senses(db.seen(TO)).first { it.key == k }, d)
+        val rain = of("rday"); val year = Highs.by(rain, Highs.Per.YEAR).single(); val on = d.filter { !it.rain.isNaN() }
+        assertTrue(year.sum > 1f); assertEquals(on.sumOf { it.rain.toDouble() }.toFloat(), year.sum, 0.01f); assertEquals(on.maxOf { it.rain }, year.hi); assertEquals(year.sum, Highs.by(rain, Highs.Per.WEEK).map { it.sum }.sum(), 0.01f)
+        val t = of("temp").associateBy { it.from }; assertEquals(d.size, t.size); for (x in d) { assertEquals(x.tmin, t[x.date]!!.lo); assertEquals(x.tmax, t[x.date]!!.hi) } }
     @Test fun aBackupComesBackWhole() { val d = Store.open(place("whole.db")); val got = Store.import(d, ByteArrayInputStream(backup)); assertNull(got.cut); assertEquals(rows(db.sql), rows(d)); assertEquals(0, Store.import(d, ByteArrayInputStream(backup)).new) }
     @Test fun aCutBackupGivesWhatItHasAndTheRestLater() { val d = Store.open(place("cut.db")); val got = Store.import(d, ByteArrayInputStream(backup.copyOf(backup.size * 7 / 10)))
         assertNotNull(got.cut); assertTrue(got.new in 1 until rows(db.sql).first.toInt()); assertEquals(rows(db.sql).first.toInt() - got.new, Store.import(d, ByteArrayInputStream(backup)).new); assertEquals(rows(db.sql), rows(d)) }
