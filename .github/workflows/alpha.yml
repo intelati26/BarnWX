@@ -33,9 +33,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           name="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)-next (build $((1000 + GITHUB_RUN_NUMBER)))"
-          { echo "$name, commit ${GITHUB_SHA::7}. Built from the latest changes; it can break."; echo; git log -5 --no-merges --format='- %s'; } > notes.md
+          code=$((1000 + GITHUB_RUN_NUMBER)); url="https://github.com/$GITHUB_REPOSITORY/releases/download/alpha/latest.json"
+          # latest.json is what the app reads to find an update. It goes with an APK only, and last, so that it never names one that is not there yet.
+          prev="$(curl -fsL "$url" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("commit", ""))' || true)"
+          if ls out/*.apk >/dev/null 2>&1; then python3 .github/scripts/release_info.py out/*.apk "$code" "${name%% (*}" latest.json "$prev"; fi
+          { echo "$name, commit ${GITHUB_SHA::7}. Built from the latest changes; it can break."; echo; if [ -f latest.json ]; then python3 -c 'import json; print("\n".join("- " + c for c in json.load(open("latest.json"))["changes"]))'; else git log -5 --no-merges --format='- %s'; fi; } > notes.md
           git tag -f alpha "$GITHUB_SHA" && git push -f origin alpha
           gh release view alpha >/dev/null 2>&1 || gh release create alpha --prerelease --title alpha --notes-file notes.md
           gh release edit alpha --prerelease --title "alpha: $name" --notes-file notes.md
           # an APK stays only until a newer one replaces it
           gh release upload alpha out/* --clobber
+          if [ -f latest.json ]; then gh release upload alpha latest.json --clobber; fi

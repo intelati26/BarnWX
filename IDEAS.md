@@ -5,7 +5,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 ## Built
 - **Release 1**: stored 24-hour graphs for every sensor at start-up, one shared time cursor, light and dark.
 - **Release 1.5**: a card for each calendar day, with that day's graphs one tap away.
-- **Safe data**: one signing key, on GitHub too, so that a newer alpha or test APK installs over the older one; updates that keep stored readings, backup and import (readings and settings, no keys).
+- **Safe data**: one signing key, on GitHub too, so that a newer alpha or test APK installs over the older one; updates from inside the app that keep stored readings, backup and import (readings and settings, no keys).
 - **One-screen front** with small graphs, and a **month calendar** with summary.
 - **Desktop version**: the same screens in a window.
 - **Records**: station records, counted days and streaks, dry and wet spells.

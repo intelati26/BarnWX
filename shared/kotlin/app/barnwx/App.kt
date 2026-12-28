@@ -69,7 +69,7 @@ fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" el
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -98,7 +98,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
         var told by remember { mutableStateOf(false) }
         LaunchedEffect(home != null) { if (home != null && !told) withFrameNanos { told = true; drawn() } }
         val added = { version++; place.updated() }
-        db?.let { d -> if (loaded) { Live.Keep(d.sql, home?.last ?: 0, added); Live.Fresh(d.sql, added); Area.Keep(d.sql) } }
+        db?.let { d -> if (loaded) { Live.Keep(d.sql, home?.last ?: 0, added); Live.Fresh(d.sql, added); Area.Keep(d.sql); Updates.Keep(d.sql) } }
         LaunchedEffect(Live.stored) { if (Live.stored > 0) added() }
         LaunchedEffect(Gauge.changes) { if (Gauge.changes > 0) added() }
         LaunchedEffect(Live.want != null) { if (Live.want != null) place.downloading() }

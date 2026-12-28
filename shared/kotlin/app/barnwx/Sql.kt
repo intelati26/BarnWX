@@ -5,7 +5,7 @@ import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
-// What each platform supplies. Its Platform.kt also has: deviceName, followName, logBench(), Back(), rememberFiles(), rememberGive().
+// What each platform supplies. Its Platform.kt also has: deviceName, followName, logBench(), Back(), rememberFiles(), rememberGive(), installed(), rememberUpdate(), updateWord.
 
 /** Rows of a query, read forward only; columns count from 0. */
 interface Rows {

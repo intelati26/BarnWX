@@ -10,6 +10,8 @@ permissions:
 env:
   NAME: ${{ inputs.name }}
   ALPHA: ${{ inputs.alpha }}
+  ALPHA_BUILD: ${{ inputs.alpha && github.run_number || '' }}          # the build number, in the phone app and the desktop one
+  RELEASE_BUILD: ${{ inputs.alpha && 'no' || 'yes' }}
 
 jobs:
   android:
@@ -36,7 +38,6 @@ jobs:
         if: steps.key.outputs.ready
         run: ./gradlew :app:assembleRelease -Ppublic --console=plain
         env:
-          ALPHA_BUILD: ${{ inputs.alpha && github.run_number || '' }}
           RELEASE_KEYSTORE: ${{ runner.temp }}/release.jks
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
       - name: Check and name the APK

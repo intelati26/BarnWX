@@ -31,10 +31,15 @@ jobs:
     permissions:
       contents: write      # creates the tag and the release
     steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }          # what changed since the last release is read from the history
       - uses: actions/download-artifact@v8
         with: { path: out, merge-multiple: true }
       - name: Tag and publish the pre-release
-        run: gh release create "v$VERSION" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --generate-notes --title "BarnWX $VERSION"
+        run: |
+          IFS=. read -r a b c d <<< "$VERSION"          # the same sum as codeOf in app/build.gradle.kts
+          python3 .github/scripts/release_info.py out/*.apk $(( (a * 1000000 + b * 10000 + c * 100 + 99) * 10 + ${d:-0} )) "$VERSION" out/latest.json "$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+          gh release create "v$VERSION" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --generate-notes --title "BarnWX $VERSION"
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}

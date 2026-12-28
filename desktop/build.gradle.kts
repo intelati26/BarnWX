@@ -23,10 +23,16 @@ dependencies {
 
 tasks.test { useJUnitPlatform(); systemProperty("user.timezone", "America/Chicago"); testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
 
+// Only a copy built for a release or the alpha knows its version, and so looks for newer ones (see Updates). The name is the phone app's.
+val version = Regex("versionName = \"([\\d.]+)\"").find(rootProject.file("app/build.gradle.kts").readText())!!.groupValues[1]
+val alpha = System.getenv("ALPHA_BUILD")?.toIntOrNull(); val released = System.getenv("RELEASE_BUILD") == "yes"
+
 compose.desktop.application {
     mainClass = "app.barnwx.MainKt"
+    if (alpha != null) jvmArgs("-Dbarnwx.version=$version-next", "-Dbarnwx.alpha=${1000 + alpha}") else if (released) jvmArgs("-Dbarnwx.version=$version")
     nativeDistributions {
-        packageName = "BarnWX"; packageVersion = "1.0.0"          // installers want a first number above 0; the release's own number is in its name
+        packageName = "BarnWX"          // below: installers want a first number above 0, and Windows replaces a copy only with a higher one
+        packageVersion = version.split('.').map { it.toInt() }.let { n -> if (alpha != null) "1.0.${1000 + alpha}" else "${n[0] + 1}.${n[1]}.${n[2] * 10 + n.getOrElse(3) { 0 }}" }
         description = "Your Ambient Weather station's readings, graphs and records"; licenseFile.set(rootProject.file("LICENSE"))
         modules("java.sql", "java.naming", "jdk.unsupported")
         targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe)

@@ -75,6 +75,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
 
         if (remember(Live.asked) { Live.ready(h.db.sql) }) TodayCard(h.db.sql, r)
 
+        UpdateCard()
         SixWeeksCard(h) { open("drought") }
         GaugeWarning { open("drought") }
 

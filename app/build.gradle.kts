@@ -5,6 +5,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Worked out from the name, so that every release is above the last: 0.1.0 is 100,990 and a hotfix 0.1.0.1 is 100,991. Updates.code does the same sum.
+fun codeOf(name: String) = name.split('.').map { it.toInt() }.let { n -> (n[0] * 1_000_000 + n[1] * 10_000 + n[2] * 100 + 99) * 10 + n.getOrElse(3) { 0 } }
+
 android {
     namespace = "app.barnwx"
     compileSdk = 37
@@ -12,8 +15,8 @@ android {
         applicationId = "app.barnwx"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
         versionName = "0.1.0"
+        versionCode = codeOf(versionName!!)
         manifestPlaceholders["appName"] = "BarnWX"
         // the alpha is a separate app beside the released one, so neither replaces the other; its build number is the workflow's run number above 1,000
         System.getenv("ALPHA_BUILD")?.toIntOrNull()?.let {

@@ -66,6 +66,17 @@ fun rememberGive(): suspend (String, ByteArray) -> Unit = { name, data ->
     d.file?.let { File(d.directory, it).writeBytes(data) }
 }
 
+const val updateWord = "Open the download page"
+
+/** A packaged copy is told its version when it is built (desktop/build.gradle.kts); one run from the source has none. */
+@Composable
+fun installed(): Installed? = remember { System.getProperty("barnwx.version")?.let { v -> val alpha = System.getProperty("barnwx.alpha")?.toIntOrNull(); (alpha ?: Updates.code(v))?.let { Installed(it, v, alpha != null) } } }
+
+/** The installer or the zip is the user's to choose. */
+@Composable
+fun rememberUpdate(): suspend (Updates.Build) -> Unit { val links = androidx.compose.ui.platform.LocalUriHandler.current
+    return { b -> try { links.openUri(b.page) } catch (e: Exception) { Updates.said = "The page is ${b.page}" } } }
+
 /** The database in the user's data folder (or BARNWX_HOME), seeded from the file prep_db.py makes; run that again and the next start adds what is new. */
 class ComputerPlace : Place {
     private val home = System.getProperty("user.home")

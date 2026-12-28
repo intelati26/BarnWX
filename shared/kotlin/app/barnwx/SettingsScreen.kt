@@ -99,6 +99,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
         Button(onClick = { files.open() }, enabled = !busy) { Text("Import a backup") }
         Text("Import adds readings that are missing and never changes stored ones.", color = c.soft, fontSize = 12.sp)
         if (said.isNotEmpty()) Text(said, color = c.ink, fontSize = 14.sp)
+        UpdateChoice(db.sql)
     }
 }
 
