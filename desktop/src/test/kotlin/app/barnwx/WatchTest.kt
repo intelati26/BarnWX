@@ -27,6 +27,12 @@ class WatchTest {
     @Test fun aFallWithinHoursHasItsEnds() {
         temp(70.0); rule("temp", Kind.FALL, 20f, 1); rule("temp", Kind.RISE, 20f, 1); look(); for (k in 1..24) temp(70.0 - k); assertTrue(look().isEmpty(), "a degree every 5 minutes is 12 in an hour"); temp(40.0); assertTrue(look().isEmpty(), "17 in an hour"); temp(36.0); val n = look().single()
         assertEquals("Temperature fell ${Show.GAP(20f, 1)}", n.title); assertTrue(n.text.startsWith("From 56"), n.text) }
+    /** Every ping of a rule of 30 degrees over some days of 5-minute readings, looked at after each: whole hours since the start. */
+    private fun pings(kind: Kind, days: Int, f: (Double) -> Double): List<Pair<Int, String>> { temp(f(0.0)); rule("temp", kind, 30f, 24); look(); val a = last; return (1..days * 288).flatMap { k -> temp(f(k / 288.0)); look().map { ((last - a) / 3600).toInt() to it.title } } }
+    @Test fun aChangeEitherWayIsOneAlert() { val p = pings(Kind.CHANGE, 5) { d -> if (d < 1) 70.0 else if (d < 1.25) 70 - 160 * (d - 1) else if (d < 3) 30.0 else 70.0 }; assertEquals(listOf(28, 72), p.map { it.first }); assertTrue("fell 30" in p[0].second && "rose 40" in p[1].second, p.toString()) }
+    @Test fun aDailySwingIsNoDifferenceFromYesterday() { assertTrue(pings(Kind.DAY, 4) { d -> 60 + 17 * kotlin.math.sin(2 * Math.PI * d) }.isEmpty()) }
+    @Test fun aFrontDiffersFromYesterday() { val p = pings(Kind.DAY, 5) { d -> (if (d < 2.5) 60 else 25) + 17 * kotlin.math.sin(2 * Math.PI * d) }; assertEquals(listOf(60), p.map { it.first }); assertEquals("Temperature ${Show.GAP(35f, 1)} lower than a day earlier", p[0].second) }
+    @Test fun withoutYesterdayThereIsNoDifference() { temp(70.0); rule("temp", Kind.DAY, 30f); look(); last += 80000; temp(20.0); assertTrue(look().isEmpty()) }
     @Test fun oldNewsIsNotTold() { temp(40.0); rule("temp", Kind.BELOW, 32f); look(); temp(30.0); repeat(12) { temp(50.0) }; assertTrue(look(last + 4 * 3600).isEmpty()) }
     @Test fun silenceNeedsALookThatWorked() {
         temp(40.0); rule("silent", Kind.ABOVE, 0f, 2); look(); assertTrue(look(last + 9000).isEmpty(), "offline since"); db.put("meta", "REPLACE", "k" to Watch.LOOKED, "v" to "${last + 9000}"); assertEquals("No readings from your station", look(last + 9000).single().title); assertTrue(look(last + 9300).isEmpty()); temp(40.0); look(); assertFalse(Watch.states.values.single().on) }

@@ -141,8 +141,8 @@ internal fun RiseAndFall(h: Home, go: (LocalDate) -> Unit) {
         Small("Eight times in ten the change over $span is between ${a.off(quantile(r.all, 0.1f))} and ${a.off(quantile(r.all, 0.9f))}. The rarest 1 in 1,000 at each end are left off.")
     }
     Card {
-        if (adding) WatchEdit(h.db, all, Watch.Rule(0, a.key, Sense.Kind.FALL, a.round(abs(r.falls.getOrNull(min(9, r.falls.size - 1))?.by ?: a.gap.back(a.step * 10)), 0, true), hours), h.last) { adding = false }
-        else Text("Alert me when it rises or falls like this", color = c.s1, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth().clickable { adding = true }.padding(vertical = 6.dp))
+        if (adding) WatchEdit(h.db, all, Watch.Rule(0, a.key, Sense.Kind.CHANGE, a.round(abs(r.falls.getOrNull(min(9, r.falls.size - 1))?.by ?: a.gap.back(a.step * 10)), 0, true), hours), h.last) { adding = false }
+        else Text("Alert me when it changes like this", color = c.s1, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth().clickable { adding = true }.padding(vertical = 6.dp))
         val n = Watch.rules.count { it.sense == a.key && it.kind >= Sense.Kind.RISE }; if (n > 0 && !adding) Small("${if (n == 1) "1 alert" else "$n alerts"} of this kind. They are listed in Settings.")
     }
     val some = r.of(m?.plus(1)); for ((title, list) in listOf("Rises" to some.rises, "Falls" to some.falls)) if (list.isNotEmpty()) Card {

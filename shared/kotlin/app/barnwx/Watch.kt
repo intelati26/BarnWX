@@ -34,7 +34,7 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
     val counts get() = field in Field.PEAKS && field != Field.GUST && field != Field.RRATE
     val kinds get() = when { this === BATTERY || this === SILENT || words != null -> listOf(Kind.ABOVE); field == Field.LDIST -> listOf(Kind.BELOW); counts -> listOf(Kind.ABOVE); else -> Kind.entries }
     /** It goes up and down, so its rises and falls mean something. */
-    val moves get() = kinds.size == 4 && field != Field.GUST && field != Field.RRATE
+    val moves get() = kinds.size > 1 && field != Field.GUST && field != Field.RRATE
 
     /** Every reading after [from], oldest first. The distance of a strike counts only for half an hour: the station repeats the last one for good. */
     fun each(db: Sql, from: Long, f: (Long, Float) -> Unit) {
@@ -46,7 +46,7 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
     }
     fun last(db: Sql, to: Long): Float { var x = Float.NaN; each(db, to - 7200) { _, v -> x = v }; return x }
 
-    enum class Kind(val label: String) { ABOVE("At least"), BELOW("At most"), RISE("Rises by"), FALL("Falls by") }
+    enum class Kind(val label: String) { ABOVE("At least"), BELOW("At most"), RISE("Rises by"), FALL("Falls by"), /** Either way. */ CHANGE("Changes by"), /** Either way, against the same time the day before. */ DAY("Differs from a day earlier by") }
     companion object {
         val BATTERY = Sense("battery", "A sensor's battery is low", null, Show.PLAIN, "", 0); val SILENT = Sense("silent", "No readings arrive", null, Show.PLAIN, "", 0)
         private val leave = setOf("neighbors", "d24", "dir", "vap", "dewn", "strikes", "near")          // others' readings, directions, and what is here under its own name
@@ -63,7 +63,7 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
 }
 
 /**
- * The user's own alerts: a sensor and a limit, or a rise or fall within some hours. They are looked at whenever new readings are stored, by the app or by the phone's
+ * The user's own alerts: a sensor and a limit, a rise or fall within some hours, or a difference from the day before. They are looked at whenever new readings are stored, by the app or by the phone's
  * background update, and every reading since the last look counts, so a short gust between two looks is not missed. Alerts are settings and so in backups; how each stands is not.
  */
 object Watch {
@@ -103,7 +103,8 @@ object Watch {
     /** The rule in words: "at most 32°", "falls 20° or more within 3 hours". */
     fun words(r: Rule, s: Sense): String { val h = if (r.hours == 1) "an hour" else "${r.hours} hours"
         return when { s === Sense.SILENT -> "for $h"; s === Sense.BATTERY -> ""; s.words != null -> s.words[1]; r.kind == Sense.Kind.ABOVE -> "at least ${s.say(r.limit, s.stepDec)}"; r.kind == Sense.Kind.BELOW -> "at most ${s.say(r.limit, s.stepDec)}"
-            else -> "${if (r.kind == Sense.Kind.RISE) "rises" else "falls"} ${s.by(r.limit, s.stepDec)} or more within $h" } }
+            r.kind == Sense.Kind.DAY -> "${s.by(r.limit, s.stepDec)} or more from the same time a day earlier"
+            else -> "${if (r.kind == Sense.Kind.RISE) "rises" else if (r.kind == Sense.Kind.FALL) "falls" else "changes"} ${s.by(r.limit, s.stepDec)} or more within $h" } }
 
     /** Looks at what is new. Fetches nothing. */
     fun check(d: Db, now: Long = System.currentTimeMillis() / 1000): List<Note> {
@@ -118,17 +119,18 @@ object Watch {
             if (r.sense == Sense.BATTERY.key) { val l = low(); simple(l.isNotEmpty(), "Low battery", "Sensor: ${l.joinToString()}"); continue }
             val s = by[r.sense]; if (s == null) { next[r.id] = was; continue }          // that sensor has not been heard for a month
             var on = was.on; var held = was.held; var seen = was.seen; var told = was.told; var what = was.what; var note: Note? = null
-            val back = if (r.kind >= Sense.Kind.RISE) r.hours * 3600L else 0; val from = if (first) last - 1 else max(seen, last - 7 * 86400); val win = ArrayDeque<Pair<Long, Float>>(); val rest = if (s.field == Field.LDIST) AGAIN else 86400L          // strikes come with silence between them
+            val back = if (r.kind == Sense.Kind.DAY) 86400L + 600 else if (r.kind >= Sense.Kind.RISE) r.hours * 3600L else 0; val from = if (first) last - 1 else max(seen, last - 7 * 86400); val win = ArrayDeque<Pair<Long, Float>>(); val rest = if (s.field == Field.LDIST) AGAIN else 86400L          // strikes come with silence between them
             s.each(db, from - back - 1) { t, v ->
                 if (v.isNaN()) return@each
                 win += t to v; while (win.first().first < t - back) win.removeFirst()
                 if (t <= from) return@each
-                val far = if (r.kind == Sense.Kind.RISE) win.minBy { it.second } else if (r.kind == Sense.Kind.FALL) win.maxBy { it.second } else win.last()
+                val far = when (r.kind) { Sense.Kind.RISE -> win.minBy { it.second }; Sense.Kind.FALL -> win.maxBy { it.second }; Sense.Kind.CHANGE -> win.maxBy { abs(it.second - v) }
+                    Sense.Kind.DAY -> win.minBy { abs(it.first - (t - 86400)) }.takeIf { abs(it.first - (t - 86400)) <= 600 } ?: run { seen = t; return@each }; else -> win.last() }
                 val holds = when (r.kind) { Sense.Kind.ABOVE -> if (s.words != null) v.roundToInt() == 1 else v >= r.limit - 1e-3f; Sense.Kind.BELOW -> v <= r.limit + 1e-3f; else -> abs(v - far.second) >= r.limit - 1e-3f }
                 if (holds) {
                     if ((!on || t - held > rest) && !first) { val at = clockTime(t); told = t
-                        what = if (r.kind >= Sense.Kind.RISE) "${s.name} ${if (r.kind == Sense.Kind.RISE) "rose" else "fell"} ${s.by(v - far.second)}" else "${s.name}: ${s.say(v)}"
-                        note = Note(r.id, what, if (r.kind >= Sense.Kind.RISE) "From ${s.say(far.second)} at ${clockTime(far.first)} to ${s.say(v)} at $at" else if (s.words != null) "At $at" else "At $at. Your alert: ${words(r, s)}", t) }
+                        what = if (r.kind == Sense.Kind.DAY) "${s.name} ${s.by(v - far.second)} ${if (v > far.second) "higher" else "lower"} than a day earlier" else if (r.kind >= Sense.Kind.RISE) "${s.name} ${if (v > far.second) "rose" else "fell"} ${s.by(v - far.second)}" else "${s.name}: ${s.say(v)}"
+                        note = Note(r.id, what, if (r.kind == Sense.Kind.DAY) "${s.say(v)} at $at, ${s.say(far.second)} the day before" else if (r.kind >= Sense.Kind.RISE) "From ${s.say(far.second)} at ${clockTime(far.first)} to ${s.say(v)} at $at" else if (s.words != null) "At $at" else "At $at. Your alert: ${words(r, s)}", t) }
                     on = true; held = t
                 } else if (on && t - held >= AGAIN) on = false
                 seen = t
@@ -154,10 +156,10 @@ internal fun WatchEdit(db: Db, senses: List<Sense>, start: Watch.Rule?, last: Lo
         FlowRow { all.forEach { x -> Choice(x.name, x === s && start != null) { s = x; if (kind !in x.kinds) kind = x.kinds[0]; hours = if (x === Sense.SILENT) 2 else 3; picking = false } } }; TextButton(done) { Text("Cancel") }; return }
     Row(verticalAlignment = Alignment.CenterVertically) { Text(s.name, color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); TextButton({ picking = true }) { Text("Change") } }
     if (!now.isNaN()) Text("Now ${s.say(now)}", color = c.soft, fontSize = 13.sp)
-    if (s.kinds.size > 1) Scroller { s.kinds.forEach { Choice(it.label, it == kind) { kind = it } } }
+    if (s.kinds.size > 1) FlowRow { s.kinds.forEach { Choice(it.label, it == kind) { kind = it } } }
     if (s.field != null && s.words == null) Row(verticalAlignment = Alignment.CenterVertically) { if (s.kinds.size == 1) Text(s.kinds[0].label + " ", color = c.soft, fontSize = 13.sp)
         Hold("\u2212", "Less") { limit = s.round(value, -1, diff) }; Text(if (diff) s.by(value, s.stepDec) else s.say(value, s.stepDec), color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium); Hold("+", "More") { limit = s.round(value, 1, diff) } }
-    if (diff || s === Sense.SILENT) Scroller { (if (s === Sense.SILENT) listOf(1, 2, 3, 6, 12, 24) else listOf(1, 3, 6, 12, 24)).forEach { n -> Choice((if (diff) "within " else "for ") + if (n == 1) "1 hour" else "$n hours", n == hours) { hours = n } } }
+    if (diff && kind != Sense.Kind.DAY || s === Sense.SILENT) Scroller { (if (s === Sense.SILENT) listOf(1, 2, 3, 6, 12, 24) else listOf(1, 3, 6, 12, 24)).forEach { n -> Choice((if (diff) "within " else "for ") + if (n == 1) "1 hour" else "$n hours", n == hours) { hours = n } } }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Button({ Watch.put(db.sql, Watch.Rule(start?.id ?: 0, s.key, kind, value, hours)); done() }) { Text("Save alert") }; TextButton(done) { Text("Cancel") } }
 }
 
