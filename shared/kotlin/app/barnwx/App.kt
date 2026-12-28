@@ -184,7 +184,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                 items(all.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
                 if (g == "wind") rose(r!!, wind)
                 if (g == "temp" && h.spans.isNotEmpty()) item { Card { Ranges(h) } }
-                item(key = "highs") { HighsCard(h, all.filter { g in it.tiles }.flatMap { p -> p.series.map { it.need } }.toSet(), if (h.days.isEmpty()) null else { k -> sensor = k; group = null; page = "Days"; view = "Highs" }, show) }
+                item(key = "highs") { HighsCard(h, all.filter { g in it.tiles }.flatMap { p -> p.series.map { it.need } }.toSet(), g, if (h.days.isEmpty()) null else { k -> sensor = k; group = null; page = "Days"; view = "Highs" }, show) }
             }
             page == "Graphs" -> PageGrid(Columns, state = graphs) {
                 allPanels(r!!, h.seen + r.seen, all, wind) { p -> PanelCard(p, h, r, zoom.start == null, cursor) }

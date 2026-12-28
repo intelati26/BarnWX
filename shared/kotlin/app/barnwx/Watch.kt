@@ -16,7 +16,7 @@ import kotlin.math.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** One value of one sensor that an alert or a chart can be about. [key] is its column, or "feels", which is worked out here. [words] name the states of a sensor that has only those. */
+/** One value of one sensor that an alert or a chart can be about. [key] is its column, or "feels" or "heat", which are worked out here. [words] name the states of a sensor that has only those. */
 class Sense(val key: String, val name: String, val field: Field?, val show: Show, private val unit: String, val dec: Int, val words: List<String>? = null) {
     fun say(v: Float, d: Int = dec) = if (v.isNaN()) "-" else words?.getOrNull(v.roundToInt()) ?: (show(v, d) + unit)
     val gap get() = if (show == Show.TEMP) Show.GAP else show
@@ -39,6 +39,10 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
     /** Every reading after [from], oldest first. The distance of a strike counts only for half an hour: the station repeats the last one for good. */
     fun each(db: Sql, from: Long, f: (Long, Float) -> Unit) {
         if (field == null) return; val near = field == Field.LDIST
+        if (key == Heat.KEY) { val (lat, lon) = Climate.place ?: return; val run = Heat.Run(lat, lon)
+            db.query("SELECT t, temp, rh, wind, solar, pabs FROM obs WHERE solar IS NOT NULL AND t > ? ORDER BY t", if (from > Long.MIN_VALUE + 600) from - 600 else from) { r -> fun v(i: Int, f: Field) = if (r.isNull(i)) Float.NaN else r.getInt(i) / f.scale
+                while (r.next()) { val t = r.getLong(0); val x = run.next(t, v(1, Field.TEMP), v(2, Field.RH), v(3, Field.WIND), v(4, Field.SOLAR), v(5, Field.PABS)); if (t > from && !x.isNaN()) f(t, x) } }
+            return }
         val cols = if (key == "feels") "temp, rh, wind" else if (near) "ldist, ltime" else field.col
         val winds = ArrayDeque<Pair<Long, Float>>(); val early = if (key == "feels" && from > Long.MIN_VALUE + 600) from - 600 else from          // what it feels like goes by the mean wind of 10 minutes, as on the front page
         db.query("SELECT t, $cols FROM obs WHERE ${field.col} IS NOT NULL AND t > ? ORDER BY t", early) { r -> while (r.next()) { val v = r.getInt(1) / field.scale; val t = r.getLong(0)
@@ -57,7 +61,8 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
         /** Everything a station with the sensors in [seen] measures, in the order of its graphs, then what has no graph. */
         fun all(seen: Set<Field>): List<Sense> { val out = ArrayList<Sense>(); val had = HashSet<Field>()
             for (p in panels(seen)) { if (p.id in leave) continue
-                for (s in p.series) if (had.add(s.need)) { val name = when (s.need) { Field.TEMP -> "Temperature"; Field.DEW -> "Dew point"; Field.RH -> "Humidity"; Field.GUST -> "Wind gust"; Field.WIND, Field.WIND2, Field.WIND10 -> "Wind speed"; Field.PRES -> "Pressure"; Field.RRATE -> "Rain per hour"; Field.RDAY -> "Rain today"; else -> if (p.series.size == 1 || s.label == "Temperature") p.title else "${p.title}, ${s.label.lowercase()}" }
+                if (p.id == "wbgt" && Heat.can(seen)) out += Sense(Heat.KEY, "Heat stress, estimated", Field.SOLAR, Show.TEMP, "", 1)
+                for (s in p.series) if (s.label != Heat.LABEL && had.add(s.need)) { val name = when (s.need) { Field.TEMP -> "Temperature"; Field.DEW -> "Dew point"; Field.RH -> "Humidity"; Field.GUST -> "Wind gust"; Field.WIND, Field.WIND2, Field.WIND10 -> "Wind speed"; Field.PRES -> "Pressure"; Field.RRATE -> "Rain per hour"; Field.RDAY -> "Rain today"; else -> if (p.series.size == 1 || s.label == "Temperature") p.title else "${p.title}, ${s.label.lowercase()}" }
                     out += Sense(s.need.col, name, s.need, p.show, if (p.show != Show.PLAIN || p.unit.isEmpty()) "" else if (p.unit == "%") "%" else " ${p.unit}", p.dec, p.words)
                     if (s.need == Field.TEMP) out += Sense("feels", "Feels like", Field.TEMP, Show.TEMP, "", 1) } }
             for ((f, name, show, unit) in unseen) if (f in seen && had.add(f) && (f != Field.LDIST || Field.LTIME in seen)) out += Sense(f.col, name, f, show ?: Show.PLAIN, if (show == null) unit else "", if (f.scale == 1f) 0 else if (f.scale == 100f) 2 else 1)
@@ -111,7 +116,7 @@ object Watch {
 
     /** Looks at what is new. Fetches nothing. */
     fun check(d: Db, now: Long = System.currentTimeMillis() / 1000): List<Note> {
-        load(d.sql); if (rules.isEmpty()) return emptyList(); val last = d.lastTime() ?: return emptyList(); val seen = d.seen(last)
+        load(d.sql); if (rules.isEmpty()) return emptyList(); if (Climate.place == null) Climate.load(d.sql); val last = d.lastTime() ?: return emptyList(); val seen = d.seen(last)
         return check(d.sql, Sense.all(seen), last, now) { batteries(d.readings(last - 3600, last + 1, "batteries"), seen).filter { it.second == true }.map { it.first } }
     }
     @Synchronized fun check(db: Sql, senses: List<Sense>, last: Long, now: Long, low: () -> List<String>): List<Note> {

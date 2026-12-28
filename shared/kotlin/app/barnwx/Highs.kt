@@ -31,7 +31,7 @@ object Highs {
 
     /** What can be said of a sensor: both ends; only the high, of what is at 0 most of the time; only the low, of a distance; or how much in all. */
     enum class Shape { RANGE, TOP, NEAR, SUM }
-    fun shape(s: Sense) = when (s.field) { Field.RDAY, Field.LDAY -> Shape.SUM; Field.LDIST -> Shape.NEAR; Field.WIND, Field.WIND2, Field.WIND10, Field.SOLAR, Field.UV -> Shape.TOP; in Field.PEAKS -> Shape.TOP; else -> Shape.RANGE }
+    fun shape(s: Sense) = if (s.key == Heat.KEY) Shape.RANGE else when (s.field) { Field.RDAY, Field.LDAY -> Shape.SUM; Field.LDIST -> Shape.NEAR; Field.WIND, Field.WIND2, Field.WIND10, Field.SOLAR, Field.UV -> Shape.TOP; in Field.PEAKS -> Shape.TOP; else -> Shape.RANGE }
     fun averaged(s: Sense) = shape(s) == Shape.RANGE || shape(s) == Shape.TOP && s.field !in Field.PEAKS && s.field != Field.UV
     fun name(s: Sense) = when (s.field) { Field.RDAY -> "Rain"; Field.LDAY -> "Lightning strikes"; else -> s.name }
     /** All but states, and counters over days, whose high is only the last value before they start again. */
@@ -116,8 +116,8 @@ fun HighsPage(h: Home, key: String, pick: (String) -> Unit, open: (Int) -> Unit)
 
 /** On the page of a front tile: today, this week, month and year, and all of it, for the sensors in [of]. */
 @Composable
-fun HighsCard(h: Home, of: Set<Field>, more: ((String) -> Unit)?, open: (Int) -> Unit) {
-    val all = remember(h, of, Units.celsius) { Highs.senses(h.seen).filter { it.field in of && it.key != "temp" } }; if (all.isEmpty()) return; val c = look()          // the temperature has its own, with bars
+fun HighsCard(h: Home, of: Set<Field>, /** The front card it goes with. */ tile: String?, more: ((String) -> Unit)?, open: (Int) -> Unit) {
+    val all = remember(h, of, tile, Units.celsius) { Highs.senses(h.seen).filter { it.field in of && it.key != "temp" && (if (tile == "wbgt") it.field != Field.SOLAR || it.key == Heat.KEY else it.key != Heat.KEY) } }; if (all.isEmpty()) return; val c = look()          // the temperature has its own, with bars
     var key by remember { mutableStateOf(all[0].key) }; val s = all.firstOrNull { it.key == key } ?: all[0]; val now = Daily.dayOf(h.last, zone); val index = remember(h) { h.days.withIndex().associate { it.value.date to it.index } }
     Card { Head("Lows and highs", if (all.size == 1) Highs.name(s) else ""); if (all.size > 1) Scroller { all.forEach { Choice(Highs.name(it), it.key == s.key) { key = it.key } } }
         val days = figured(h, s.key) { Highs.days(h.db.sql, s, h.days) }; if (days == null) { Text("Working it out", color = c.soft, fontSize = 13.sp, modifier = Modifier.height(190.dp)); return@Card }; if (days.isEmpty()) { Small("No readings from this sensor yet"); return@Card }

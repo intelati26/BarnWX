@@ -37,6 +37,11 @@ class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Ar
         }
     }
 
+    /** Heat stress (WBGT) worked out from the other sensors (Heat). */
+    val heat: FloatArray by lazy { Heat.line(this) }
+    /** Heat stress now: the station's own, or the estimate. */
+    val stress: Float get() = last(Field.WBGT).let { if (it.isNaN()) heat.lastOrNull { x -> !x.isNaN() } ?: Float.NaN else it }
+
     /** Counter increases between readings (the counters fall back to 0 at midnight; see Daily.gain). */
     private fun increments(f: Field): FloatArray {
         if (raw != null) return hours(raw.increments(f)) { a, b -> a + b }

@@ -68,7 +68,7 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     if (near.isNotEmpty()) add("neighbors", "Yours and nearby", warm, F, 1, "temp", Series("Yours", slotColor(1), need = Field.TEMP) { if (Neighbors.covers(it)) it[Field.TEMP] else FloatArray(it.size) { Float.NaN } },
         *near.mapIndexed { k, p -> Series(p.name, pickColor(k), need = Field.TEMP) { Neighbors.line(p.id, it.t) } }.toTypedArray(), least = 5f, hideWhenEmpty = true)
     add("d24", "24-hour change", Show.GAP, F, 1, "temp", Series("Against a day earlier", slotColor(1), need = Field.TEMP) { it.change ?: FloatArray(it.size) { Float.NaN } }, least = 10f, hideWhenEmpty = true)
-    add("wbgt", "Heat stress, WBGT", warm, F, 1, "wbgt", s("WBGT", 2, Field.WBGT), least = 5f) { r -> r[Field.WBGT].filter { !it.isNaN() }.maxOrNull()?.let(::rest)?.let { "at its highest: rest $it min an hour" } }
+    add("wbgt", "Heat stress, WBGT", warm, F, 1, "wbgt", s("Station", 2, Field.WBGT), *(if (Heat.can(seen)) arrayOf(Series(Heat.LABEL, slotColor(1), need = Field.SOLAR) { it.heat }) else emptyArray()), least = 5f) { r -> (if (Field.WBGT in seen) r[Field.WBGT] else r.heat).filter { !it.isNaN() }.maxOrNull()?.let(::rest)?.let { "at its highest: rest $it min an hour" } }
     add("rh", "Humidity", Show.PLAIN, "%", 0, "rh", s("Outdoor", 1, Field.RH), from = 0f, to = 100f)
     Climate.dew?.let { n -> add("dewn", "Dew point", warm, F, 1, "rh", s("Dew point", 3, Field.DEW), least = 10f, band = { n.low(it) to n.high(it) }) { r -> if (r.to - r.from > 2 * 86400) "gray: usual for the date" else today?.let { "gray: usual ${warm.n(n.low(it))} to ${warm.n(n.high(it))}, normal ${warm(n.normal(it))}" } } }
     add("vap", "Vapor pressure", Show.PLAIN, "hPa", 1, "rh", Series("Outdoor", slotColor(3), need = Field.DEW) { it.vapor }, least = 4f)
@@ -124,7 +124,8 @@ fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
     if (speed != null || gust != null) add(Tile("wind", "Wind", if (speed != null) Show.WIND(r.last(speed)) else gust + Show.WIND.unit, listOfNotNull(toward, gust.takeIf { speed != null }).joinToString(), r[if (gust != null) Field.GUST else speed!!], 10f, (if (gust != null) "Gust, " else "Speed, ") + Show.WIND.short) { Show.WIND.n(it) })
     else if (from != null) add(Tile("wind", "Wind", toward!!, "direction only", FloatArray(r.size) { Float.NaN }, 1f, ""))
     if (any(Field.RH)) add(Tile("rh", "Humidity", "${num(r.last(Field.RH), 0)}%", "outdoor", r[Field.RH], 20f, "Humidity, %"))
-    if (any(Field.WBGT)) add(Tile("wbgt", "Heat stress", Show.TEMP(r.last(Field.WBGT)), rest(r.last(Field.WBGT))?.let { "rest $it min an hour" } ?: "wet bulb globe", r[Field.WBGT], 5f, "WBGT, ${Show.TEMP.short}") { Show.TEMP.n(it) })
+    val own = any(Field.WBGT)          // an estimate only gets a card in warm weather: in winter it says nothing
+    if (own || Heat.can(seen) && r.heat.any { it >= 65f }) add(Tile("wbgt", "Heat stress", Show.TEMP(r.stress), rest(r.stress)?.let { "rest $it min an hour" } ?: if (own) "wet bulb globe" else "estimated", if (own) r[Field.WBGT] else r.heat, 5f, (if (own) "WBGT, " else "Estimated WBGT, ") + Show.TEMP.short) { Show.TEMP.n(it) })
     if (any(Field.PRES)) {
         val pres = r[Field.PRES]; val j = nearest(r.t, r.to - 1 - 10800)
         add(Tile("pres", "Pressure", Show.PRESS.n(r.last(Field.PRES)), if (j < 0 || pres[j].isNaN()) "" else (r.last(Field.PRES) - pres[j]).let { "${if (it >= 0) "\u2191" else "\u2193"} ${Show.PRESS.n(abs(it), 1)} in 3 h" }, pres, 4f, "Sea level, ${Show.PRESS.short}") { Show.PRESS.n(it) })

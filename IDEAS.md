@@ -41,7 +41,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **IEM's Autoplot**: of its 263 charts, 116 can be filled by a home station or a long daily record. All 116 were compared with the app. About 45 were here already in some form; 24 more are now, several as one chart with a choice of reading: 14, 15, 19, 31, 35, 42, 63, 67, 85, 104, 105, 115, 126, 132, 138, 139, 142, 146, 147, 153, 157, 173, 213 and 215, besides the first five (154, 169, 79, 20 and 93). Left out: those that repeat these for another span or value, those that need snow depth, cloud reports or crops, and a few that say little (the day of the month that is coldest, one month against another).
 - **Any long-term station**: Explore takes stations from a search over all 2,272, besides the nearest five.
 - **Sun and moon**: sunrise, sunset, daylight and the moon on the front page, on each day and in the calendar (the moon beside each date, nights shaded), worked out in the app for the long-term station nearest you; checked against the US Naval Observatory.
-- **Heat stress**: the wet bulb globe temperature, from stations that send it, with the rest it calls for by the ranges of the National Weather Service in Tulsa.
+- **Heat stress**: the wet bulb globe temperature, from stations that send it or worked out from the station's other sensors (Liljegren 2008) for every stored reading, with the rest it calls for by the ranges of the National Weather Service in Tulsa.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
@@ -62,7 +62,14 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 - The next 24 hours belong in simplemodelviewer: the same score from the National Blend's high, low and dew point, corrected by how the station usually differs from it.
 
 ## Later
-- From a comparison with Ambient's own app (4.6.5), still missing here: more than one station, several sensors on one graph, and plain CSV and graph pictures.
+- From a comparison with Ambient's own app (4.6.5), still missing here:
+  - **Several sensors on one graph.** Sketched: the second one in its own graph right under the first, sharing the time cursor, not two scales on one graph.
+  - **Plain CSV and graph pictures**, to share or use elsewhere. Backups are compressed CSV; only the station check can be shared as a picture.
+  - **More than one station.** The biggest: one database holds one station.
+  - Left out on purpose: hourly and 10-day forecasts (see Scope); what needs a server or a community (text and email alerts, the feed, cameras, team accounts); more map layers (fires, tropical cyclones, river gauges).
+- **What makes the heat** (sketched): temperature across, a second sensor up (humidity, sun or wind), and heat stress as the color, with today's path through the past hours.
+- **Heat over the day**: WBGT above 80 added up over time, in degree-hours, as a bar a day beside the degree days, and the hours at each step of rest. One moment's WBGT does not tell ten minutes from six hours. It could also feed "Heat so far" above, in place of the heat index. Not a safety limit; the rest advice stays with WBGT itself.
+- **The phone's own temperature** as a line of its own beside the outdoor one. It is the battery's, warmed by charging, use, pocket and sun, so never part of heat stress.
 - Nearby stations: dew point and wind beside yours too, and the day before from the history service. The key's daily limit is not in the public documents.
 - A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
 
