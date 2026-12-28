@@ -36,12 +36,17 @@ object Sun {
         private set
     private var done: Any? = null
 
+    /** Where it stands along its yearly path, in radians from the spring point. */
+    internal fun along(t: Long): Double {
+        val c = (t / 86400.0 + 2440587.5 - 2451545.0) / 36525.0; val m = Math.toRadians(357.52911 + c * (35999.05029 - 0.0001537 * c))
+        return Math.toRadians((280.46646 + c * (36000.76983 + c * 0.0003032)) % 360 + sin(m) * (1.914602 - c * 0.004817) + sin(2 * m) * (0.019993 - 0.000101 * c) + sin(3 * m) * 0.000289 - 0.00569 - 0.00478 * sin(Math.toRadians(125.04 - 1934.136 * c)))
+    }
     /** The sun's height above the horizon in degrees (NOAA's short formulas, good to about a tenth of a degree). */
     fun height(t: Long, lat: Double, lon: Double): Double {
         val c = (t / 86400.0 + 2440587.5 - 2451545.0) / 36525.0
         val l = Math.toRadians((280.46646 + c * (36000.76983 + c * 0.0003032)) % 360); val m = Math.toRadians(357.52911 + c * (35999.05029 - 0.0001537 * c)); val e = 0.016708634 - c * 0.000042037
         val o = Math.toRadians(125.04 - 1934.136 * c)
-        val lam = l + Math.toRadians(sin(m) * (1.914602 - c * 0.004817) + sin(2 * m) * (0.019993 - 0.000101 * c) + sin(3 * m) * 0.000289 - 0.00569 - 0.00478 * sin(o))
+        val lam = along(t)
         val ob = Math.toRadians(23.439291 - 0.0130042 * c + 0.00256 * cos(o)); val dec = asin(sin(ob) * sin(lam)); val y = tan(ob / 2).pow(2)
         val eq = 4 * Math.toDegrees(y * sin(2 * l) - 2 * e * sin(m) + 4 * e * y * sin(m) * cos(2 * l) - 0.5 * y * y * sin(4 * l) - 1.25 * e * e * sin(2 * m))
         val minutes = Math.floorMod(t, 86400L) / 60.0 + eq + 4 * lon; val ha = Math.toRadians(minutes / 4 - 180); val p = Math.toRadians(lat)

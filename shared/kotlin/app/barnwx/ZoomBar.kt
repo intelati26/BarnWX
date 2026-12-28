@@ -57,7 +57,7 @@ private fun FromTo(h: Home, from: ZonedDateTime, to: ZonedDateTime, close: () ->
     val years = minOf(first?.year ?: 2000, from.year)..end.year
     val days = rememberDateRangePickerState(initialSelectedStartDateMillis = pickerTime(from.toLocalDate()), initialSelectedEndDateMillis = pickerTime(minOf(to.toLocalDate(), end)), yearRange = years,
         selectableDates = remember(first, end) { object : SelectableDates { override fun isSelectableDate(utcTimeMillis: Long) = pickerDate(utcTimeMillis).let { it <= end && (first == null || it >= first) } } })
-    val a = rememberTimePickerState(from.hour, from.minute, false); val b = rememberTimePickerState(to.hour, to.minute, false)
+    val a = rememberTimePickerState(from.hour, from.minute, Units.day24); val b = rememberTimePickerState(to.hour, to.minute, Units.day24)
     var times by remember { mutableStateOf(false) }
     val one = days.selectedStartDateMillis?.let(::pickerDate); val two = days.selectedEndDateMillis?.let(::pickerDate) ?: one
     val cancel = @Composable { TextButton(close) { Text("Cancel") } }

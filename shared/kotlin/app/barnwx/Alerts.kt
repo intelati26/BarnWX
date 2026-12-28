@@ -85,7 +85,7 @@ object Alerts {
 
 /** "until 11 AM", "from 9 PM", with the day once it is not today. */
 fun Alert.whenText(now: Long): String {
-    fun at(t: Long) = (if (Daily.dayOf(t, zone) == Daily.dayOf(now, zone)) "" else Daily.dayOf(t, zone).dayOfWeek.name.lowercase().replaceFirstChar(Char::uppercase).take(3) + " ") + clockTime(t).replace(":00", "")
+    fun at(t: Long) = (if (Daily.dayOf(t, zone) == Daily.dayOf(now, zone)) "" else Daily.dayOf(t, zone).dayOfWeek.name.lowercase().replaceFirstChar(Char::uppercase).take(3) + " ") + if (t % 3600 == 0L) hourName(t) else clockTime(t)
     return if (from > now) "from ${at(from)} to ${at(to)}" else "until ${at(to)}"
 }
 

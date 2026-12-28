@@ -105,10 +105,9 @@ object Hours {
     }
 }
 
-private fun oclock(h: Int) = if (h == 0) "12 AM" else if (h < 12) "$h AM" else if (h == 12) "12 PM" else "${h - 12} PM"
 private fun monthName(m: Int, how: Names3 = Names3.FULL) = java.time.Month.of(m + 1).getDisplayName(how, Locale.US)
 private val twelve = (0 until 12).map { it to monthName(it, Names3.SHORT) }
-private val quarters = (0 until 24 step 3).map { it to oclock(it) }
+private val quarters get() = (0 until 24 step 3).map { it to hourOf(it) }
 private fun count(n: Int) = "%,d".format(Locale.US, n)
 
 /** Temperature by month across and hour down. */
@@ -121,7 +120,7 @@ internal fun HourOfDay(h: Home) {
     fun shade(v: Float) = Color.hsl(225f * (1f - ((v - lo) / max(1f, hi - lo)).coerceIn(0f, 1f)), 0.7f, if (dark) 0.42f else 0.62f)
     val ms = rememberTextMeasurer()
     Card {
-        Head("${monthName(spot.first)}, ${oclock(spot.second)}", if (r[spot.first][spot.second].isNaN()) "no readings yet" else "average ${Show.TEMP(r[spot.first][spot.second], 1)}")
+        Head("${monthName(spot.first)}, ${hourOf(spot.second)}", if (r[spot.first][spot.second].isNaN()) "no readings yet" else "average ${Show.TEMP(r[spot.first][spot.second], 1)}")
         Canvas(Modifier.fillMaxWidth().padding(top = 8.dp).height(380.dp).pointerInput(r) { detectTapGestures { o -> val left = 40.dp.toPx(); val a = floor((o.x - left) / ((size.width - left) / 12)).toInt(); val b = floor(o.y / ((size.height - 18.dp.toPx()) / 24)).toInt(); at = if (a in 0..11 && b in 0..23) a to b else null } }) {
             val style = TextStyle(fontSize = 10.sp, color = c.soft); val left = 40.dp.toPx(); val w = (size.width - left) / 12; val hh = (size.height - 18.dp.toPx()) / 24; val gap = 1.dp.toPx()
             for (a in 0 until 12) for (b in 0 until 24) drawRect(if (r[a][b].isNaN()) c.grid.copy(alpha = 0.35f) else shade(r[a][b]), Offset(left + a * w, b * hh), Size(w - gap, hh - gap))
@@ -133,9 +132,9 @@ internal fun HourOfDay(h: Home) {
     }
     val v = r[m]; if (v.any { !it.isNaN() }) Card {
         val on = v.indices.filter { !v[it].isNaN() }; val top = on.maxBy { v[it] }; val low = on.minBy { v[it] }; val mark = remember(m) { mutableStateOf<Int?>(null) }
-        Head("A usual day in ${monthName(m)}", mark.value?.let { "${oclock(it)}: ${if (v[it].isNaN()) "-" else Show.TEMP(v[it], 1)}" } ?: "")
+        Head("A usual day in ${monthName(m)}", mark.value?.let { "${hourOf(it)}: ${if (v[it].isNaN()) "-" else Show.TEMP(v[it], 1)}" } ?: "")
         Frame(24, v.toList(), quarters, mark, "\u00B0", tall = 170, show = Show.TEMP) { x, y, _ -> curve(v, c.s1, 2f, x, y) }
-        Small("Coldest around ${oclock(low)}, ${Show.TEMP(v[low], 1)}; warmest around ${oclock(top)}, ${Show.TEMP(v[top], 1)}.")
+        Small("Coldest around ${hourOf(low)}, ${Show.TEMP(v[low], 1)}; warmest around ${hourOf(top)}, ${Show.TEMP(v[top], 1)}.")
     }
 }
 
@@ -192,8 +191,8 @@ internal fun WetHours(h: Home) {
     }
     if (r.day.any { it > 0 }) Card {
         val k = hour.value; val best = r.day.indices.filter { !r.day[it].isNaN() }.maxBy { r.day[it] }
-        Head("By the time of day", if (k == null) "" else "${oclock(k)}: ${if (r.day[k].isNaN()) "-" else num(r.day[k], 1) + "%"}")
-        bars(r.day, hour, quarters, "%")(); Small("How often it rains in each hour of the day, all months together. Most often in the hour from ${oclock(best)}.")
+        Head("By the time of day", if (k == null) "" else "${hourOf(k)}: ${if (r.day[k].isNaN()) "-" else num(r.day[k], 1) + "%"}")
+        bars(r.day, hour, quarters, "%")(); Small("How often it rains in each hour of the day, all months together. Most often in the hour from ${hourOf(best)}.")
     }
 }
 

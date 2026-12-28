@@ -68,13 +68,14 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     if (near.isNotEmpty()) add("neighbors", "Yours and nearby", warm, F, 1, "temp", Series("Yours", slotColor(1), need = Field.TEMP) { if (Neighbors.covers(it)) it[Field.TEMP] else FloatArray(it.size) { Float.NaN } },
         *near.mapIndexed { k, p -> Series(p.name, pickColor(k), need = Field.TEMP) { Neighbors.line(p.id, it.t) } }.toTypedArray(), least = 5f, hideWhenEmpty = true)
     add("d24", "24-hour change", Show.GAP, F, 1, "temp", Series("Against a day earlier", slotColor(1), need = Field.TEMP) { it.change ?: FloatArray(it.size) { Float.NaN } }, least = 10f, hideWhenEmpty = true)
+    add("wbgt", "Heat stress, WBGT", warm, F, 1, "wbgt", s("WBGT", 2, Field.WBGT), least = 5f) { r -> r[Field.WBGT].filter { !it.isNaN() }.maxOrNull()?.let(::rest)?.let { "at its highest: rest $it min an hour" } }
     add("rh", "Humidity", Show.PLAIN, "%", 0, "rh", s("Outdoor", 1, Field.RH), from = 0f, to = 100f)
     Climate.dew?.let { n -> add("dewn", "Dew point", warm, F, 1, "rh", s("Dew point", 3, Field.DEW), least = 10f, band = { n.low(it) to n.high(it) }) { r -> if (r.to - r.from > 2 * 86400) "gray: usual for the date" else today?.let { "gray: usual ${warm.n(n.low(it))} to ${warm.n(n.high(it))}, normal ${warm(n.normal(it))}" } } }
     add("vap", "Vapor pressure", Show.PLAIN, "hPa", 1, "rh", Series("Outdoor", slotColor(3), need = Field.DEW) { it.vapor }, least = 4f)
     add("wind", "Wind", Show.WIND, Show.WIND.short, 1, "wind", s("Gust", 0, Field.GUST, Mark.BAR), s("Speed", 1, speeds.firstOrNull { it in seen } ?: Field.WIND), from = 0f, least = 10f)
     val turn = if (Field.DIR10 in seen) s("10-minute mean", 1, Field.DIR10, Mark.DOT) else if (Field.DIR in seen) s("Direction", 1, Field.DIR, Mark.DOT) else s("2-minute mean", 1, Field.DIR2, Mark.DOT)
     add("dir", "Wind direction", Show.PLAIN, "", 0, "wind", turn, from = 0f, to = 360f, direction = true) { r -> r.last(Field.DIR).takeIf { !it.isNaN() }?.let { "last ${compass(it)} (${it.toInt()}\u00B0)" } }
-    add("pres", "Pressure, sea level", Show.PLAIN, "hPa", 1, "pres", s("Relative", 1, Field.PRES), least = 4f) { r -> r.last(Field.PABS).takeIf { !it.isNaN() }?.let { "absolute ${num(it, 1)} hPa" } }
+    add("pres", "Pressure, sea level", Show.PRESS, Show.PRESS.short, 1, "pres", s("Relative", 1, Field.PRES), least = 4f) { r -> r.last(Field.PABS).takeIf { !it.isNaN() }?.let { "absolute ${Show.PRESS(it, 1)}" } }
     add("rain", "Rain", Show.RAIN, Show.RAIN.short, 2, "rain", s("Rate per hour", 0, Field.RRATE, Mark.BAR), Series("Total", slotColor(1), need = Field.RDAY) { it.rainTotal }, from = 0f, least = 0.2f) { r -> r.last(Field.REVENT).takeIf { !it.isNaN() }?.let { "event ${Show.RAIN(it, 2)}" } }
     add("solar", "Solar radiation", Show.PLAIN, "W/m\u00B2", 0, "sun", s("Solar", 1, Field.SOLAR), *(Sun.sky?.let { k -> arrayOf(Series("Clear sky", slotColor(0), need = Field.SOLAR) { k.line(it.t) }) } ?: emptyArray()), from = 0f, least = 100f) { r -> Sun.sky?.takeIf { r.raw == null }?.share(r, r.from, r.to)?.takeIf { !it.isNaN() }?.let { "${num(it, 0)}% of a clear sky" } }
     add("uv", "UV index", Show.PLAIN, "", 0, "sun", s("UV", 1, Field.UV), from = 0f, least = 4f)
@@ -123,9 +124,10 @@ fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
     if (speed != null || gust != null) add(Tile("wind", "Wind", if (speed != null) Show.WIND(r.last(speed)) else gust + Show.WIND.unit, listOfNotNull(toward, gust.takeIf { speed != null }).joinToString(), r[if (gust != null) Field.GUST else speed!!], 10f, (if (gust != null) "Gust, " else "Speed, ") + Show.WIND.short) { Show.WIND.n(it) })
     else if (from != null) add(Tile("wind", "Wind", toward!!, "direction only", FloatArray(r.size) { Float.NaN }, 1f, ""))
     if (any(Field.RH)) add(Tile("rh", "Humidity", "${num(r.last(Field.RH), 0)}%", "outdoor", r[Field.RH], 20f, "Humidity, %"))
+    if (any(Field.WBGT)) add(Tile("wbgt", "Heat stress", Show.TEMP(r.last(Field.WBGT)), rest(r.last(Field.WBGT))?.let { "rest $it min an hour" } ?: "wet bulb globe", r[Field.WBGT], 5f, "WBGT, ${Show.TEMP.short}") { Show.TEMP.n(it) })
     if (any(Field.PRES)) {
         val pres = r[Field.PRES]; val j = nearest(r.t, r.to - 1 - 10800)
-        add(Tile("pres", "Pressure", num(r.last(Field.PRES), 0), if (j < 0 || pres[j].isNaN()) "" else (r.last(Field.PRES) - pres[j]).let { "${if (it >= 0) "\u2191" else "\u2193"} ${num(abs(it), 1)} in 3 h" }, pres, 4f, "Sea level, hPa"))
+        add(Tile("pres", "Pressure", Show.PRESS.n(r.last(Field.PRES)), if (j < 0 || pres[j].isNaN()) "" else (r.last(Field.PRES) - pres[j]).let { "${if (it >= 0) "\u2191" else "\u2193"} ${Show.PRESS.n(abs(it), 1)} in 3 h" }, pres, 4f, "Sea level, ${Show.PRESS.short}") { Show.PRESS.n(it) })
     }
     if (any(Field.RDAY)) add(Tile("rain", "Rain", Show.RAIN(r.rainTotal.lastOrNull { !it.isNaN() } ?: Float.NaN, 2), "in 24 h", r.rainTotal, 0.2f, "Total, ${Show.RAIN.short}") { Show.RAIN.n(it, 2) })
     if (any(Field.SOLAR)) add(Tile("sun", "Sun", num(r.last(Field.SOLAR), 0), "W/m\u00B2" + if (any(Field.UV)) ", UV ${num(r.last(Field.UV), 0)}" else "", r[Field.SOLAR], 100f, "Solar, W/m\u00B2"))
@@ -210,7 +212,7 @@ fun others(r: Readings, seen: Set<Field>, indoor: Boolean): List<Pair<String, St
             v.isNaN() -> "-"
             f == Field.RLAST || f == Field.LTIME -> r.lastWhole(f).let { "${Daily.dayOf(it, zone).format(dayName)}, ${clockTime(it)}" }
             f == Field.DIR || f == Field.DIR2 || f == Field.GDIR -> "${compass(v)} (${v.toInt()}\u00B0)"
-            else -> { val dec = if (f.scale == 1f) 0 else if (f.scale == 100f) 2 else 1; val show = when (unit) { "\u00B0" -> Show.TEMP; " mph" -> Show.WIND; " in" -> Show.RAIN; else -> null }; show?.invoke(v, dec) ?: (num(v, dec) + unit) }
+            else -> { val dec = if (f.scale == 1f) 0 else if (f.scale == 100f) 2 else 1; val show = when (unit) { "\u00B0" -> Show.TEMP; " mph" -> Show.WIND; " in" -> Show.RAIN; " hPa" -> Show.PRESS; else -> null }; show?.invoke(v, dec) ?: (num(v, dec) + unit) }
         }
     }
 }

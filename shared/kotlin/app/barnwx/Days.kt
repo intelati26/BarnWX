@@ -73,7 +73,7 @@ private fun facts(d: Day, n: Normals?, sun: Float): List<Pair<String, String>> =
     areaFact(d, Area.gaps)?.let { add("Area" to it) }
     if (!d.dmin.isNaN()) add("Moisture" to "dew point ${Show.TEMP.n(d.dmin)} to ${Show.TEMP(d.dmax)}, RH ${num(d.rhmin, 0)} to ${num(d.rhmax, 0)}%, vapor ${num(d.vapor, 1)} hPa" + (Climate.dew?.off(d)?.let { ", " + if (abs(it) < 0.5f) "near normal" else "${Show.GAP(abs(it))} ${if (it > 0) "more humid" else "drier"} than normal" } ?: ""))
     if (!d.gust.isNaN()) add("Wind" to "gust ${Show.WIND(d.gust)}${if (d.gust > 0) " at ${clockTime(d.gustT)}" else ""}, mean ${Show.WIND.n(d.wmean, 1)}, from ${compass(d.wdir)}")
-    if (!d.pmin.isNaN()) add("Pressure" to "${num(d.pmin, 1)} to ${num(d.pmax, 1)} hPa" + if (d.dp3.isNaN()) "" else ", most in 3 h ${signed(d.dp3, 1)}")
+    if (!d.pmin.isNaN()) add("Pressure" to "${Show.PRESS.n(d.pmin, 1)} to ${Show.PRESS(d.pmax, 1)}" + if (d.dp3.isNaN()) "" else ", most in 3 h ${signed(Show.PRESS.to(d.dp3), Show.PRESS.dec(1))}")
     if (d.gaugeOff) add("Rain" to "unknown, the gauge was not working") else if (!d.rain.isNaN()) add("Rain" to if (d.rain > 0) Show.RAIN(d.rain, 2) + (if (d.wet > 5) ", longest spell ${if (d.wet >= 60) "${d.wet / 60} h ${d.wet % 60} min" else "${d.wet} min"}" else "") else "none")
     listOfNotNull(if (d.solar.isNaN()) null else "peak ${num(d.solar, 0)} W/m\u00B2", if (d.uv.isNaN()) null else "UV ${num(d.uv, 0)}", if (sun.isNaN()) null else "${num(sun, 0)}% of a clear sky").let { if (it.isNotEmpty()) add("Sun" to it.joinToString()) }
     if (!d.strikes.isNaN()) add("Lightning" to if (d.strikes > 0) "${d.strikes.toInt()} strikes" + (if (d.near.isNaN()) "" else ", nearest ${Show.FAR(d.near)}") else "none")

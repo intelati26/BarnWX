@@ -131,8 +131,8 @@ private fun Extremes(h: Home, go: (LocalDate) -> Unit) {
             put("Lowest dew point", h.days, -1, { it.dmin }, deg)
             put("Wettest day", h.days.filter { it.rain > 0 }, 1, { it.rain }) { Show.RAIN(it, 2) }
             put("Strongest gust", h.days, 1, { it.gust }) { Show.WIND(it) }
-            put("Highest pressure", h.days, 1, { it.pmax }) { "${num(it, 1)} hPa" }
-            put("Lowest pressure", h.days, -1, { it.pmin }) { "${num(it, 1)} hPa" }
+            put("Highest pressure", h.days, 1, { it.pmax }) { Show.PRESS(it, 1) }
+            put("Lowest pressure", h.days, -1, { it.pmin }) { Show.PRESS(it, 1) }
             put("Most lightning", h.days.filter { it.strikes > 0 }, 1, { it.strikes }) { "${it.toInt()} strikes" }
         }
     }

@@ -51,6 +51,9 @@ class Field private constructor(val col: String, val ambient: String, val scale:
         val LEAK = each("leak", "leak#", 1f, 1..4); val RELAY = each("relay", "relay#", 1f, 1..10)
         val B25IN = f("b25in", "batt_25in", 1f); val BSOIL = each("bsm", "battsm#", 1f, 1..4); val BCELL = f("bcell", "batt_cellgateway", 1f); val BLEAK = each("bleak", "batleak#", 1f, 1..4)
 
+        /** Wet bulb globe temperature: heat, damp, wind and sun in one. Not in Ambient's list; the stations that measure it send it. */
+        val WBGT = f("wbgt", "wbgtf", 10f)
+
         val entries: List<Field> = all.toList()
 
         /** Wind directions. */

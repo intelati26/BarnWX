@@ -15,6 +15,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -64,6 +65,9 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
         }
     }
 
+    val place = skyPlace(h.db.sql); val suns = remember(month, place) { place?.let { (lat, lon) -> (1..month.lengthOfMonth()).map { SunMoon(month.atDay(it), lat, lon, zone) } } }
+    val quarters = remember(month) { phases(month, zone).map { it.first }.toSet() }
+
     Page {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Arrow("\u2039", month > YearMonth.from(first) || canAsk && month.year > 2010) { go(month.minusMonths(1)) }
@@ -82,7 +86,7 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
                 week.forEach { date ->
                     if (date == null) Spacer(Modifier.weight(1f)) else {
                         val i = byDate[date]; val d = i?.let { h.days[it] }
-                        DayBox(date, d, cells[date], r, lo, hi, rainTop, Modifier.weight(1f)) { i?.let(open) }
+                        DayBox(date, d, cells[date], suns?.get(date.dayOfMonth - 1), (place?.first ?: 1.0) < 0, date in quarters, r, lo, hi, rainTop, Modifier.weight(1f)) { i?.let(open) }
                     }
                 }
                 repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
@@ -90,6 +94,7 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
         }
         Climate.normals?.let { Text("+ and \u2212: degrees above and below the 1991\u20132020 average at ${it.name}", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) }
         if (canAsk) Card { Download(h.db.sql, month) }
+        MonthSky(month, suns?.first(), suns?.last())
         if (days.isNotEmpty()) Card { Summary(days, r) }
     }
 }
@@ -115,14 +120,16 @@ private fun Arrow(text: String, enabled: Boolean, go: () -> Unit) {
 }
 
 @Composable
-private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Float, hi: Float, rainTop: Float, modifier: Modifier, open: () -> Unit) {
+private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, sun: SunMoon?, south: Boolean, /** Whether the moon is new, full or at a quarter: it stands out then. */ quarter: Boolean, r: Readings?, lo: Float, hi: Float, rainTop: Float, modifier: Modifier, open: () -> Unit) {
     val c = look()
     val tint = d?.tmean?.let { Color.hsl(225f * (1f - ((it + 10f) / 115f).coerceIn(0f, 1f)), 0.7f, 0.5f, if (isDark()) 0.22f else 0.15f) } ?: Color.Transparent
+    val night = Color.Black.copy(alpha = if (isDark()) 0.35f else 0.08f)
     val shape = RoundedCornerShape(6.dp)
     Column(modifier.padding(1.dp).height(96.dp).clip(shape).background(c.card).background(tint).border(1.dp, c.grid, shape).clickable(d != null, onClick = open).padding(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().height(13.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${date.dayOfMonth}", color = c.soft, fontSize = 10.sp, lineHeight = 12.sp)
+            MoonFace(remember(date) { Moon.ahead(date.atTime(12, 0).atZone(zone).toEpochSecond()) }, south, Modifier.padding(start = 3.dp).size(if (quarter) 13.dp else 8.dp).alpha(if (quarter) 1f else 0.45f)); Spacer(Modifier.weight(1f))
             if (d != null && d.strikes > 0) Text("\u26A1${d.strikes.toInt()}", color = c.ink, fontSize = 9.sp, lineHeight = 12.sp)
         }
         if (d == null) return@Column
@@ -137,6 +144,7 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Floa
             if (cell == null || r == null) return@Canvas
             val lineH = size.height * 0.68f; val x = { t: Long -> size.width * (t - d.start) / (d.end - d.start) }
             val y = { v: Float -> lineH * (1 - (v - lo) / (hi - lo).coerceAtLeast(1f)) }
+            sun?.nights?.forEach { (a, b) -> drawRect(night, Offset(x(a), 0f), Size(x(b) - x(a), size.height)) }
             val temps = r[Field.TEMP]
             val slice = FloatArray(cell.to - cell.from) { temps[cell.from + it] }
             drawPath(linePath(r.t.copyOfRange(cell.from, cell.to), slice, x, y), c.ink, style = Stroke(1.dp.toPx()))
@@ -190,7 +198,7 @@ private fun Summary(days: List<Day>, r: Readings?) {
         days.filter { !it.gust.isNaN() }.maxByOrNull { it.gust }?.let { add("Peak gust" to on(Show.WIND(it.gust), it)) }
         if (days.any { !it.strikes.isNaN() }) add("Lightning strikes" to "${days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }}")
         days.filter { !it.near.isNaN() }.minByOrNull { it.near }?.let { add("Closest strike" to on(Show.FAR(it.near, 1), it)) }
-        days.filter { !it.pmin.isNaN() }.let { p -> if (p.isNotEmpty()) { val lo = p.minBy { it.pmin }; val hi = p.maxBy { it.pmax }; add("Lowest pressure" to on("${num(lo.pmin, 1)} hPa", lo)); add("Highest pressure" to on("${num(hi.pmax, 1)} hPa", hi)) } }
+        days.filter { !it.pmin.isNaN() }.let { p -> if (p.isNotEmpty()) { val lo = p.minBy { it.pmin }; val hi = p.maxBy { it.pmax }; add("Lowest pressure" to on(Show.PRESS(lo.pmin, 1), lo)); add("Highest pressure" to on(Show.PRESS(hi.pmax, 1), hi)) } }
         degreeKinds.forEach { v -> val x = days.map { it.degrees(v) }.filter { !it.isNaN() }; if (x.any { it > 0 }) add("${v.label} degree days" to Show.DAYS.n(x.sum()) + if (x.size < days.size) ", ${x.size} days" else "") }
         r?.let { q ->
             val s = q[Field.SOLAR]; var mj = 0.0

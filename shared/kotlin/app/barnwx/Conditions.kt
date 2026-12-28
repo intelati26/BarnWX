@@ -19,6 +19,9 @@ fun outdoor(temp: Float, feels: Float): Condition? = when {
     else -> null
 }
 
+/** Minutes of rest in each hour of work or sport in the sun at a wet bulb globe temperature of [w], as the National Weather Service in Tulsa advises; null below 80 °F. */
+fun rest(w: Float): Int? = if (w >= 90f) 45 else if (w >= 88f) 40 else if (w >= 85f) 30 else if (w >= 80f) 15 else null
+
 /** The front card [key], judged on readings no older than half an hour at [now], or an hour and a half where they are hourly; null when nothing stands out. */
 fun condition(key: String, r: Readings, now: Long): Condition? {
     if (r.size == 0 || now - r.t.last() > maxOf(1800, usualStep(r.t) * 3 / 2)) return null
@@ -27,6 +30,7 @@ fun condition(key: String, r: Readings, now: Long): Condition? {
         key == "wind" -> most(r[Field.GUST], 900).let { if (it >= 58f) Condition("Severe", Tone.BAD) else if (it >= 40f) Condition("Very windy", Tone.WARN) else if (it >= 25f) Condition("Windy", Tone.NOTE) else null }
         key == "rh" -> r.last(Field.DEW).let { d -> val h = r.last(Field.RH); val warm = r.last(Field.TEMP) >= 70f          // damp air only feels bad when it is warm
             if (warm && d >= 75f) Condition("Oppressive", Tone.WARN) else if (warm && d >= 60f) Condition("Muggy", Tone.NOTE) else if (h <= 25f) Condition("Dry", Tone.NOTE) else null }
+        key == "wbgt" -> r.last(Field.WBGT).let { if (it >= 90f) Condition("Extreme", Tone.WORST) else if (it >= 88f) Condition("Very high", Tone.BAD) else if (it >= 85f) Condition("High", Tone.WARN) else if (it >= 80f) Condition("Raised", Tone.NOTE) else null }
         key == "pres" -> { val p = r[Field.PRES]; val j = nearest(r.t, r.t.last() - 10800); if (kotlin.math.abs(r.t[j] - (r.t.last() - 10800)) > 1200) return null
             val d = r.last(Field.PRES) - p[j]; if (d <= -3.5f) Condition("Falling", Tone.NOTE) else if (d >= 3.5f) Condition("Rising", Tone.COLD) else null }
         key == "rain" -> r.last(Field.RRATE).let { if (it > 0.3f) Condition("Heavy", Tone.WARN) else if (it > 0f) Condition("Raining", Tone.COLD) else null }

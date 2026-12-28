@@ -32,10 +32,12 @@ import kotlin.math.*
 
 /** The device's time zone, read on each use so a change applies without restarting. */
 val zone: ZoneId get() = ZoneId.systemDefault()
-private val hour = DateTimeFormatter.ofPattern("h a")
-fun hourName(t: Long) = Instant.ofEpochSecond(t).atZone(zone).format(hour)
-private val clock = DateTimeFormatter.ofPattern("h:mm a")
-fun clockTime(t: Long): String = Instant.ofEpochSecond(t).atZone(zone).format(clock)
+private val hour = DateTimeFormatter.ofPattern("h a"); private val clock = DateTimeFormatter.ofPattern("h:mm a"); private val clock24 = DateTimeFormatter.ofPattern("HH:mm")
+/** A full hour: "3 PM" or "15:00". */
+fun hourName(t: Long): String = Instant.ofEpochSecond(t).atZone(zone).format(if (Units.day24) clock24 else hour)
+fun hourOf(h: Int): String = java.time.LocalTime.of(h, 0).format(if (Units.day24) clock24 else hour)
+/** "3:05 PM" or "15:05". */
+fun clockTime(t: Long): String = Instant.ofEpochSecond(t).atZone(zone).format(if (Units.day24) clock24 else clock)
 fun num(v: Float, dec: Int): String = if (v.isNaN()) "-" else "%.${dec}f".format(java.util.Locale.US, v).let { if (it.toFloat() == 0f) it.removePrefix("-") else it }
 fun compass(d: Float): String = if (d.isNaN()) "-" else listOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")[(d / 22.5f).roundToInt() % 16]
 

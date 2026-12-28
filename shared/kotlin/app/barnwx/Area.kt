@@ -444,10 +444,9 @@ fun fit(gaps: List<AreaHour>): Fit {
 @Composable
 private fun ByHour(gaps: List<AreaHour>) {
     val c = look(); val r = remember(gaps) { byHour(gaps) }; val at = remember { mutableStateOf<Int?>(null) }; val i = at.value ?: r.indices.filter { !r[it].mean.isNaN() }.maxBy { abs(r[it].mean) }
-    fun hour(k: Int) = java.time.LocalTime.of(k, 0).format(java.time.format.DateTimeFormatter.ofPattern("h a"))
     Text("Through the day, ${Show.TEMP.short} against the area", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-    Marks { Tag(c.s1, hour(i), Show.GAP.off(r[i].mean, 1)); Tag(c.mute, "8 of 10", "${off(Show.GAP.to(r[i].lo), 1)} to ${Show.GAP.off(r[i].hi, 1)}") }
-    Frame(24, listOf(0f) + r.flatMap { listOf(it.lo, it.hi) }, (0 until 24 step 6).map { it to hour(it) }, at, "\u00B0", true, 150, Show.GAP) { x, y, _ ->
+    Marks { Tag(c.s1, hourOf(i), Show.GAP.off(r[i].mean, 1)); Tag(c.mute, "8 of 10", "${off(Show.GAP.to(r[i].lo), 1)} to ${Show.GAP.off(r[i].hi, 1)}") }
+    Frame(24, listOf(0f) + r.flatMap { listOf(it.lo, it.hi) }, (0 until 24 step 6).map { it to hourOf(it) }, at, "\u00B0", true, 150, Show.GAP) { x, y, _ ->
         band(FloatArray(24) { r[it].lo }, FloatArray(24) { r[it].hi }, c.mute.copy(alpha = 0.4f), x, y); drawLine(c.soft, Offset(x(0), y(0f)), Offset(size.width, y(0f)), 1.5.dp.toPx()); curve(FloatArray(24) { r[it].mean }, c.s1, 2.5f, x, y) }
 }
 
@@ -497,7 +496,7 @@ fun AreaCard(h: Home, go: (LocalDate) -> Unit) {
     if (about) { Text(Area.ABOUT, color = c.ink, fontSize = 13.sp); Text(Area.READING, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp)) }
     if (gaps.isEmpty()) { Text(Area.said.ifEmpty { "No hours to compare yet" }, color = c.soft, fontSize = 13.sp); return }
     Text("Against NOAA's URMA estimate, ${"%,d".format(java.util.Locale.US, gaps.size)} hours since ${gaps[0].date.format(dayName)}", color = c.soft, fontSize = 12.sp)
-    val rows = remember(gaps) { listOf("Calm nights, under ${Show.WIND(1f)}" to gaps.filter { it.night && it.wind < 1 }, "Windy nights, ${Show.WIND(5f)} or more" to gaps.filter { it.night && it.wind >= 5 }, "All nights, 9 PM to 7 AM" to gaps.filter { it.night }, "Afternoons, noon to 6 PM" to gaps.filter { it.afternoon })
+    val rows = remember(gaps) { listOf("Calm nights, under ${Show.WIND(1f)}" to gaps.filter { it.night && it.wind < 1 }, "Windy nights, ${Show.WIND(5f)} or more" to gaps.filter { it.night && it.wind >= 5 }, "All nights, ${hourOf(21)} to ${hourOf(7)}" to gaps.filter { it.night }, "Afternoons, noon to ${hourOf(18)}" to gaps.filter { it.afternoon })
         .filter { it.second.size >= 20 }.map { (k, v) -> Triple(k, words(v.mean()), "${"%,d".format(java.util.Locale.US, v.size)} h") } }
     rows.forEach { (k, v, n) -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(k, color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(v, color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)

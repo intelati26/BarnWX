@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import java.time.Instant
+import java.time.LocalDate
 import kotlin.math.abs
 
 /** A place with a thermometer. */
@@ -90,7 +91,10 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
         }
         val (inside, tiles) = tiles(r, h.seen).partition { Places.tile(it.key) }
         val degree = remember(h) { degreeTiles(h) }
-        (tiles.chunked(3) + degree.chunked(3) + inside.chunked(3)).forEach { row ->
+        val sky = skyPlace(h.db.sql); val date = remember(age) { LocalDate.now(zone) }
+        val rows = tiles.chunked(3) + degree.chunked(3)
+        (rows + inside.chunked(3)).forEachIndexed { n, row ->
+            if (n == rows.size) SunMoonCard(date, sky, true)
             if (row[0] === inside.firstOrNull()) Text("Indoors", color = c.soft, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { s ->
@@ -107,6 +111,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+        if (inside.isEmpty()) SunMoonCard(date, sky, true)
         remember(h) { if (Airport.home(h.db.sql) != null) null else Backup.due(h.db.sql, h.days.size) }?.let { Text(it, color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable(onClick = settings).padding(8.dp)) }
         val low = batteries(r, h.seen).filter { it.second == true }
         if (low.isNotEmpty()) Text("Low battery: ${low.joinToString { it.first }}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))

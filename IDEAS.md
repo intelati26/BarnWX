@@ -13,7 +13,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Widget**: temperature, feels like, today's rain and the NWS high, low and chance of rain or snow, with a background update.
 - **Missed lows and highs**: marked where a gap in the readings may hide the real one.
 - **Theme**: follow phone, light gray, dark, OLED black.
-- **Units**: °F or °C, inches or mm, four for wind, miles or km, on every page, graph and the widget. Readings stay as Ambient sends them, and scales get marks that are round in the unit shown. The station check picture stays in °F and mph, like plotter.py.
+- **Units**: °F or °C, inches or mm, four for wind, miles or km, hPa or inHg, and a 12 or 24-hour clock, on every page, graph and the widget. Readings stay as Ambient sends them, and scales get marks that are round in the unit shown. The station check picture stays in °F and mph, like plotter.py.
 - **Any Ambient sensor**: every field in Ambient's list is stored; a value that cannot be used is shown as an error.
 - **Above and below average**: each day against the 1991-2020 average at the nearest long-term station.
 - **Downloads**: a rolling alpha on GitHub (APK, Windows, Linux), and a release workflow for numbered versions.
@@ -39,6 +39,8 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Nearby stations**: Weather Underground's personal stations around yours on a map and in a list, the odd ones marked, and up to three beside your own on a graph.
 - **An airport as home**, for people without a station: hourly reports from IEM, chosen by state or airport code, so no location is asked for. Every page works on them. One database holds one station: an airport can only be chosen while nothing is stored, and backups of another station are refused.
 - **Hours**: five charts after IEM's Autoplot (154, 169, 79, 20 and 93), worked out here from the station's own readings.
+- **Sun and moon**: sunrise, sunset, daylight and the moon on the front page, on each day and in the calendar (the moon beside each date, nights shaded), worked out in the app for the long-term station nearest you; checked against the US Naval Observatory.
+- **Heat stress**: the wet bulb globe temperature, from stations that send it, with the rest it calls for by the ranges of the National Weather Service in Tulsa.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
@@ -59,6 +61,7 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 - The next 24 hours belong in simplemodelviewer: the same score from the National Blend's high, low and dew point, corrected by how the station usually differs from it.
 
 ## Later
+- From a comparison with Ambient's own app (4.6.5), still missing here: alerts you set yourself as phone notifications, more than one station, low to high by day, week, month and year for more than the temperature, several sensors on one graph, plain CSV and graph pictures, and cards you can arrange or hide.
 - Nearby stations: dew point and wind beside yours too, and the day before from the history service. The key's daily limit is not in the public documents.
 - A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
 

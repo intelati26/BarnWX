@@ -44,7 +44,7 @@ FIELDS += [*each('t', 'temp#f', 10, 2, 10), *each('rh', 'humidity#', 1, 2, 10), 
            ('tair', 'pm_in_temp_aqin', 10), ('rhair', 'pm_in_humidity_aqin', 1),
            *each('st', 'soiltemp#', 10, 1, 10), *each('sm', 'soilhum#', 1, 1, 10), *each('sc', 'soiltens#', 10, 1, 4), *each('lw', 'leafwetness#', 1, 1, 8),
            ('gdd', 'gdd', 10), ('etos', 'etos', 1000), ('etrs', 'etrs', 1000), *each('leak', 'leak#', 1, 1, 4), *each('relay', 'relay#', 1, 1, 10),
-           ('b25in', 'batt_25in', 1), *each('bsm', 'battsm#', 1, 1, 4), ('bcell', 'batt_cellgateway', 1), *each('bleak', 'batleak#', 1, 1, 4)]
+           ('b25in', 'batt_25in', 1), *each('bsm', 'battsm#', 1, 1, 4), ('bcell', 'batt_cellgateway', 1), *each('bleak', 'batleak#', 1, 1, 4), ('wbgt', 'wbgtf', 10)]
 COLS = [f[0] for f in FIELDS]; IX = {c: i for i, c in enumerate(COLS)}
 PM = {'pm25', 'pm25d', 'pm25in', 'pm10in', 'pm25i', 'pm25id', 'pm25ind', 'pm10ind'}
 INDEX = {'aqi': 'pm25', 'aqid': 'pm25_24h', 'aqii': 'pm25_in', 'aqiid': 'pm25_in_24h', 'aqin': 'pm25_in_aqin', 'aqind': 'pm25_in_24h_aqin', 'aqi10': 'pm10_in_aqin', 'aqi10d': 'pm10_in_24h_aqin'}

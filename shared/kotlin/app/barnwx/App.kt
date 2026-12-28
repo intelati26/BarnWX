@@ -287,6 +287,7 @@ private fun DayScreen(h: Home, i: Int, go: (Int) -> Unit, zoom: (Zoom) -> Unit, 
         }
         PageGrid(Columns, state = list) {
             item(key = "card", span = { GridItemSpan(maxLineSpan) }) { DayCard(d, i, h.ctx, r?.takeIf { it.from == d.start }, night?.takeIf { it.first == d.day }?.second) {} }
+            item(key = "sun and moon", span = { GridItemSpan(maxLineSpan) }) { SunMoonCard(d.date, skyPlace(h.db.sql), false) }
             item(key = "zoom", span = { GridItemSpan(maxLineSpan) }) { Scroller { Text(cursor.value?.let { "Zoom in at ${clockTime(it)}:" } ?: "Zoom in:", color = look().soft, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp))
                 listOf(2, 4, 8, 12).map { it * Zoom.HOUR }.forEach { n -> Choice(Zoom.name(n), false) { zoom(Zoom(Zoom.DAY, d.start).length(n, cursor.value, h.now.t.last())) } } } }
             r?.takeIf { it.from == d.start && it.size > 0 }?.let { panelItems(it, h.ctx, h.seen + it.seen, cursor) }

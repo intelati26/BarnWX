@@ -33,4 +33,9 @@ class UnitsTest {
     }
     @Test fun theLimitOfNearFollowsTheUnit() { use(); assertEquals(3f, Climate.close); assertEquals("3\u00B0", closeText(Climate.close)); use("c"); assertEquals("1.5\u00B0", closeText(Climate.close)) }
     @Test fun keptAndReadAgain() { use("c"); Settings.set(db, "unit_rain", "mm"); Units.load(db); assertTrue(Units.celsius && Units.metric && !Units.km); Settings.set(db, "unit_temp", "unknown"); Units.load(db); assertFalse(Units.celsius) }
+    @Test fun pressure() { use(); assertEquals("1013.2 hPa", Show.PRESS(1013.2f, 1)); assertEquals("1013", Show.PRESS.n(1013.2f)); use("inhg"); assertEquals("29.92 inHg", Show.PRESS(1013.2f, 1)); assertEquals("29.92", Show.PRESS.n(1013.2f)); assertEquals("0.10", Show.PRESS.n(3.5f, 1))
+        val s = fitted(1003f, 1021f, Show.PRESS); assertEquals(listOf("29.8", "30.0"), s.marks.map(s::say).filter { it in listOf("29.8", "30.0") }) }
+    @Test fun clocks() { val t = java.time.LocalDate.of(2026, 7, 1).atTime(15, 5).atZone(zone).toEpochSecond(); use(); assertEquals("3:05 PM", clockTime(t)); assertEquals("3 PM", hourName(t - 300)); assertEquals("12 AM", hourOf(0))
+        use("24"); assertEquals("15:05", clockTime(t)); assertEquals("15:00", hourName(t - 300)); assertEquals("00:00", hourOf(0)) }
+    @Test fun restInTheHeat() { assertNull(rest(79.9f)); assertNull(rest(Float.NaN)); assertEquals(listOf(15, 30, 40, 45), listOf(80f, 85f, 88f, 90f).map(::rest)) }
 }
