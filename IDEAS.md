@@ -16,7 +16,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Units**: °F or °C, inches or mm, four for wind, miles or km, hPa or inHg, and a 12 or 24-hour clock, on every page, graph and the widget. Readings stay as Ambient sends them, and scales get marks that are round in the unit shown. The station check picture stays in °F and mph, like plotter.py.
 - **Any Ambient sensor**: every field in Ambient's list is stored; a value that cannot be used is shown as an error.
 - **Above and below average**: each day against the 1991-2020 average at the nearest long-term station.
-- **Downloads**: a rolling alpha on GitHub (APK, Windows, Linux), and a release workflow for numbered versions.
+- **Downloads**: a rolling alpha on GitHub (APK, Windows, Linux), and a release workflow for numbered versions. Neither goes out unless the tests pass.
 - **Years**: a graph per year over the average range, rain through the year, seasons in numbers.
 - **Compare with the area**: the station against NOAA's URMA, for anyone in the lower 48, off until turned on. Temperature and dew point, older hours on request, monthly averages. The Area page follows plotter.py of StationComparisonScripts, with RTMA for the hours URMA does not have yet, and a guess from HRRR for the last hour or two. The hours come straight from NOAA's files on Amazon (Noaa.kt): not compressed, so about 5 KB an hour is read, always from the same place in each file; dynamical.org is the backup.
 - **Desktop comfort**: point at any graph to read them all at that time, scroll bars.
@@ -42,13 +42,33 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Any long-term station**: Explore takes stations from a search over all 2,272, besides the nearest five.
 - **Sun and moon**: sunrise, sunset, daylight and the moon on the front page, on each day and in the calendar (the moon beside each date, nights shaded), worked out in the app for the long-term station nearest you; checked against the US Naval Observatory.
 - **Heat stress**: the wet bulb globe temperature, from stations that send it or worked out from the station's other sensors (Liljegren 2008) for every stored reading, with the rest it calls for by the ranges of the National Weather Service in Tulsa.
+- **Your own alerts**: for any sensor, at a limit, a rise, a fall, a change either way within some hours, or a difference from the same time the day before; also a low battery and a silent station. Each is told once, until it has been over for an hour. With the app closed the phone looks about every 15 minutes.
+- **Rise and fall** for every sensor, with an alert from the change shown.
+- **Highs**: the low, high and average of every sensor by day, week, month and year, with when.
+- **Your own front page**: cards in any order and size, or hidden. Warnings always show.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
-1. **First numbered release**: a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.)
-2. **Another make of station as home**: one that uploads to Weather Underground, yours or a nearby one, with your Weather Underground key. Such a key only goes to station owners.
+1. **First numbered release**, after a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.) What only a real phone can show:
+   - how soon an alert comes with the app closed, and whether the phone's battery saving stops it;
+   - holding a card to arrange the front page, and dragging it with a finger;
+   - speed and scrolling, then a baseline profile;
+   - an update from inside the app.
+2. **Several sensors on one graph.** Sketched: the second one in its own graph right under the first, sharing the time cursor, not two scales on one graph.
+3. **Plain CSV and graph pictures**, to share or use elsewhere. Backups are compressed CSV; only the station check can be shared as a picture.
 
-## Heat so far (sketch, not built)
+With 2 and 3 done, a single station misses nothing known from Ambient's own app (4.6.5, compared by its field names and Ambient's feature pages, not by using it). Left out on purpose: hourly and 10-day forecasts (see Scope); what needs a server or a community (text and email alerts, the feed, cameras, team accounts); more map layers (fires, tropical cyclones, river gauges).
+
+## Heat (sketches, not built)
+All three can use the estimated heat stress (WBGT), which reaches back over every stored reading with sun, wind and humidity.
+
+### Heat over the day
+WBGT above 80 added up over time, in degree-hours, as a bar a day beside the degree days, and the hours at each step of rest. One moment's WBGT does not tell ten minutes from six hours. Not a safety limit: the rest advice stays with WBGT itself.
+
+### What makes the heat
+Temperature across, a second sensor up (humidity, sun or wind), and heat stress as the color, with today's path through the past hours. Two days at the same temperature can differ in color, and it shows why.
+
+### Heat so far
 How hard the heat has been, 0 to 4, from the station's own readings. After NWS HeatRisk, which rates a forecast high and low against local thresholds that are not published; so this is a separate score and must not be called HeatRisk.
 
 1. **Day**, by hours at a heat index: 1 = two hours at 90, 2 = two hours at 100, 3 = one hour at 107 or four at 103, 4 = five hours at 107.
@@ -57,23 +77,21 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 
 - Shown as a word and a color with the reason beside it ("4: 7 hours above 103, low 76, day 5"), on the front page in summer and on the day cards; the calendar could be colored by it.
 - A second answer beside the number: how much a fan or shade helps, from how much moisture the air can still take (skin near 95 degrees against the dew point). Hot and dry is easier to manage than hot and humid. Never suggest a fan makes extreme heat safe.
+- To settle: whether the hours go by heat index, as here, or by WBGT, which counts sun and wind too. The limits above are for the heat index and would have to be set again.
 - To settle: level 4 comes up too often in this draft, mostly from the run rule. Try hours at a dew point of 75 or more as the way up to 4 instead.
 - The levels are for a healthy person's sense of a day, not health advice, and the app has to say so.
 - The next 24 hours belong in simplemodelviewer: the same score from the National Blend's high, low and dew point, corrected by how the station usually differs from it.
 
 ## Later
-- From a comparison with Ambient's own app (4.6.5), still missing here:
-  - **Several sensors on one graph.** Sketched: the second one in its own graph right under the first, sharing the time cursor, not two scales on one graph.
-  - **Plain CSV and graph pictures**, to share or use elsewhere. Backups are compressed CSV; only the station check can be shared as a picture.
-  - **More than one station.** The biggest: one database holds one station.
-  - Left out on purpose: hourly and 10-day forecasts (see Scope); what needs a server or a community (text and email alerts, the feed, cameras, team accounts); more map layers (fires, tropical cyclones, river gauges).
-- **What makes the heat** (sketched): temperature across, a second sensor up (humidity, sun or wind), and heat stress as the color, with today's path through the past hours.
-- **Heat over the day**: WBGT above 80 added up over time, in degree-hours, as a bar a day beside the degree days, and the hours at each step of rest. One moment's WBGT does not tell ten minutes from six hours. It could also feed "Heat so far" above, in place of the heat index. Not a safety limit; the rest advice stays with WBGT itself.
+- **More than one station.** The biggest job: one database holds one station.
+- **Another make of station as home**: one that uploads to Weather Underground, yours or a nearby one, with your Weather Underground key. Such a key only goes to station owners.
 - **The phone's own temperature** as a line of its own beside the outdoor one. It is the battery's, warmed by charging, use, pocket and sun, so never part of heat stress.
 - Nearby stations: dew point and wind beside yours too, and the day before from the history service. The key's daily limit is not in the public documents.
 - A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
 
 ## Open questions
-- Speed and scrolling are measured on an emulator only; try a real phone and a baseline profile.
+- Heat stress, estimated: how far is it from the WBGT a station sends? The graph draws both. The wind counts as measured at 2 m, so a high sensor makes it a little low.
+- Test APKs of `claude/` branches are signed with the lasting key, so whoever can push a branch can use it. A key of their own would end that, for one uninstall of "BarnWX test".
+- Alerts on a computer (Windows, Linux) are not tried yet.
 - Room against plain SQLite.
 - Compose 1.13 needs compile SDK 37.1.
