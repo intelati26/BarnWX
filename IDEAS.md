@@ -1,11 +1,11 @@
 # BarnWX: ideas
 
-Scope: the station and its climate, from the past up to now. Forecasts stay out, with one exception: a line for today only.
+Scope: the station and its climate, from the past up to now. Forecasts stay out, with two exceptions: the National Weather Service lines for today and tonight (tomorrow's high from the evening on), and the dotted guess up to now on the Area page.
 
 ## Built
 - **Release 1**: stored 24-hour graphs for every sensor at start-up, one shared time cursor, light and dark.
 - **Release 1.5**: a card for each calendar day, with that day's graphs one tap away.
-- **Safe data**: one signing key, updates that keep stored readings, backup and import (readings and settings, no keys).
+- **Safe data**: one signing key, on GitHub too, so that a newer alpha or test APK installs over the older one; updates that keep stored readings, backup and import (readings and settings, no keys).
 - **One-screen front** with small graphs, and a **month calendar** with summary.
 - **Desktop version**: the same screens in a window.
 - **Records**: station records, counted days and streaks, dry and wet spells.
@@ -17,7 +17,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Above and below average**: each day against the 1991-2020 average at the nearest long-term station.
 - **Downloads**: a rolling alpha on GitHub (APK, Windows, Linux), and a release workflow for numbered versions.
 - **Years**: a graph per year over the average range, rain through the year, seasons in numbers.
-- **Compare with the area**: the station against NOAA's URMA, for anyone in the lower 48, off until turned on. Temperature and dew point, older hours on request, monthly averages. The Area page follows plotter.py of StationComparisonScripts, with RTMA for the hours URMA does not have yet (HRRR would add none). The hours come straight from NOAA's files on Amazon (Noaa.kt): not compressed, so about 5 KB an hour is read, always from the same place in each file; dynamical.org is the backup.
+- **Compare with the area**: the station against NOAA's URMA, for anyone in the lower 48, off until turned on. Temperature and dew point, older hours on request, monthly averages. The Area page follows plotter.py of StationComparisonScripts, with RTMA for the hours URMA does not have yet, and a guess from HRRR for the last hour or two. The hours come straight from NOAA's files on Amazon (Noaa.kt): not compressed, so about 5 KB an hour is read, always from the same place in each file; dynamical.org is the backup.
 - **Desktop comfort**: point at any graph to read them all at that time, scroll bars.
 - **24-hour change**: a graph against the same time a day earlier, and how many stored days had a change that big.
 - **Dusk and overnight** on the day cards, timed by the station's own light sensor.
@@ -29,11 +29,16 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Today**: NWS cold and heat alerts for the zone, MRMS radar rain within 60 miles, the nearest lightning from the station's detector, and the NWS HeatRisk level, tinted by the graver of alert and HeatRisk. Off until opened. The zone is found once from a position rounded to 0.1 degree; no regional limits are kept in the app, because each NWS office sets its own.
 - **Degree days**: heating, cooling and growing as front cards with a page each, on the day cards and in the month summary.
 - **The rest of StationComparisonScripts**: this date in every year, climate by month, temperature against humidity, sunshine against a clear sky, a fuller month summary, and the area difference by hour and by temperature. Left out: hour-by-hour comparison with other airports (needs hourly downloads from IEM; URMA covers it) and the forecast collection.
+- **Station check**: the days on the Area page as a picture, in the manner of plotter.py.
+- **Graphs of any length**, from any date and time to any other, with scales that fit the readings.
+- **Widget graph**: the last 24 hours behind the numbers, or as a graph when it is made taller.
+- **Indoor and outdoor** readings kept apart; each numbered sensor can be placed.
+- **Rain gauge**: dates it did not work count as unknown rain, and a warning when it may be clogged. Radar rain from URMA fills in for the drought figures.
 - **Drought**: the Drought Monitor's history, map, change and discussion, six weeks of rain and heat against past years, and vapor pressure among the graphs.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
-1. **First numbered release**: the signing secrets on GitHub, a run on a real phone and on Windows.
+1. **First numbered release**: a run on a real phone, with an update installed over an older one, and a run on Windows.
 2. **Nearby stations and map** (below).
 
 ## Nearby stations and map
