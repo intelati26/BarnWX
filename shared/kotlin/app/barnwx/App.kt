@@ -69,7 +69,7 @@ fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" el
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates, Watch) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates, Watch, Cards) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -86,7 +86,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
             home = withContext(Dispatchers.IO) {
                 val d = db ?: Db.shared(place).also { db = it }
                 Store.cut(d.sql)
-                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Units.load(d.sql); Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql); Watch.load(d.sql)
+                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Units.load(d.sql); Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql); Watch.load(d.sql); Cards.load(d.sql)
                 d.lastTime()?.let { last ->
                     val days = d.days()
                     val now = d.readings(last - 86400 + 1, last + 1, "24 h, every sensor").let { r -> Live.latest?.takeIf { (t, _) -> t > last && t - last < 7200 }?.let { (t, row) -> r.plus(t, row) } ?: r }.also { it.change = d.change24(it) }

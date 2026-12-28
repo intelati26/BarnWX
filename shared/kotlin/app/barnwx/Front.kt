@@ -3,12 +3,14 @@ package app.barnwx
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -43,9 +45,15 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
     val age by produceState((System.currentTimeMillis() / 1000 - h.now.t.last()).coerceAtLeast(0) / 60, h.now) { while (true) { value = (System.currentTimeMillis() / 1000 - h.now.t.last()).coerceAtLeast(0) / 60; delay(30_000) } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth > 700.dp
+    val warm = spot.temp in h.seen                         // a station can do without any thermometer
+    val (inside, outside) = tiles(r, h.seen).partition { Places.tile(it.key) }; val tiles = outside + remember(h) { degreeTiles(h) } + inside; val ready = remember(Live.asked) { Live.ready(h.db.sql) }
+    // every card there is, in the order they come by themselves
+    val names = LinkedHashMap<String, String>().apply { if (warm) put(Cards.GRAPH, "Temperature, last 24 hours"); if (ready) put(Cards.TODAY, "Today: forecast, alerts, radar"); if (SixWeeks.told) put(Cards.WEEKS, "Last six weeks")
+        (tiles - inside.toSet()).forEach { put(it.key, it.name) }; put(Cards.SUN, "Sun and moon"); if (inside.isNotEmpty()) put(Cards.INDOORS, "Heading: Indoors"); inside.forEach { put(it.key, it.name) } }
+    var arranging by rememberSaveable { mutableStateOf(false) }
+    if (arranging) { Page { Arrange(h.db.sql, names) { arranging = false } }; return@BoxWithConstraints }
     Page {
         val usual = Climate.dew?.let { it to Daily.dayOf(r.t.last(), zone) }
-        val warm = spot.temp in h.seen                         // a station can do without any thermometer
         if (warm) {
             if (!out) Text(spot.name(), color = c.soft, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             val now = if (out && age <= 30) outdoor(temp, if (feels.isNaN()) temp else feels) else null
@@ -62,22 +70,8 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
         val today = h.spans.firstOrNull { it.first == "today" }?.second
         Text((today?.let { "Today ${Show.TEMP(it.lo)} to ${Show.TEMP(it.hi)}${normal ?: ""} \u00B7 " } ?: "") + "read $ago" + if (Live.busy) " \u00B7 updating" else if (Live.failed) " \u00B7 update failed, see Settings" else if (Live.left > 0) " \u00B7 ${Live.left} older days to fill in" else "", color = c.soft, fontSize = 12.sp,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
-        if (warm) Card(Modifier.clickable { open(spot.key) }) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                listOf("Temperature" to c.s1, "Dew point" to c.s3).forEach { (name, color) ->
-                    Canvas(Modifier.size(8.dp)) { drawCircle(color) }
-                    Text(" $name   ", color = c.soft, fontSize = 11.sp)
-                }
-                Spacer(Modifier.weight(1f))
-                Text("${Show.TEMP.short}, last 24 hours", color = c.soft, fontSize = 11.sp)
-            }
-            LastDay(r, listOf(r[spot.dew] to c.s3, r[spot.temp] to c.s1), 5f, Modifier.fillMaxWidth().height(if (wide) 170.dp else 112.dp))
-        }
-
-        if (remember(Live.asked) { Live.ready(h.db.sql) }) TodayCard(h.db.sql, r)
-
         UpdateCard()
-        SixWeeksCard(h) { open("drought") }
+        SixWeeksKeep(h)
         GaugeWarning { open("drought") }
 
         WatchCard(h, settings)
@@ -90,32 +84,40 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
             lost.take(4).forEach { Text(if (it.why == Unused.UNKNOWN) it.name + " = " + it.value.ifEmpty { "(not a number)" } else it.text, color = c.ink, fontSize = 12.sp) }
             if (lost.size > 4) Text("All of them are listed in Settings", color = c.soft, fontSize = 12.sp)
         }
-        val (inside, tiles) = tiles(r, h.seen).partition { Places.tile(it.key) }
-        val degree = remember(h) { degreeTiles(h) }
-        val sky = skyPlace(h.db.sql); val date = remember(age) { LocalDate.now(zone) }
-        val rows = tiles.chunked(3) + degree.chunked(3)
-        (rows + inside.chunked(3)).forEachIndexed { n, row ->
-            if (n == rows.size) SunMoonCard(date, sky, true)
-            if (row[0] === inside.firstOrNull()) Text("Indoors", color = c.soft, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { s ->
-                    val now = remember(h.now, age) { condition(s.key, r, System.currentTimeMillis() / 1000) }
-                    Card(Modifier.weight(1f).clickable { open(s.key) }, now?.tone?.wash() ?: Color.Transparent) {
-                        Row { Text(s.name, color = c.soft, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)); now?.let { Text(it.word, color = it.tone.ink(), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) } }
-                        Text(s.value, color = c.ink, fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                        Text(if (s.key == "rh") usual?.let { (n, day) -> n.word(r.last(Field.DEW), day) } ?: s.note else s.note, color = c.soft, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(s.graph, color = c.soft, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-                        val small = Modifier.fillMaxWidth().height(if (wide) 56.dp else 42.dp)
-                        if (s.bars) DayBars(s.data, s.least, small, s.say) else Spark(r, listOf(s.data to c.s1), s.least, s.say, small)
+        val sky = skyPlace(h.db.sql); val date = remember(age) { LocalDate.now(zone) }; val by = tiles.associateBy { it.key }
+        val cards = remember(names, Cards.saved) { Cards.order(Cards.saved, names.keys.toList()).filter { it.key in names && !it.hidden } }.let { l -> l.filterIndexed { i, o -> o.key != Cards.INDOORS || l.getOrNull(i + 1)?.key?.let(Places::tile) == true } }          // a heading needs something under it
+        Board(cards.map(Cards::span)) { cards.forEach { o -> key(o.key) { Column { when (o.key) {
+            Cards.GRAPH -> Card(Modifier.clickable { open(spot.key) }) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    listOf("Temperature" to c.s1, "Dew point" to c.s3).forEach { (name, color) ->
+                        Canvas(Modifier.size(8.dp)) { drawCircle(color) }
+                        Text(" $name   ", color = c.soft, fontSize = 11.sp)
                     }
+                    Spacer(Modifier.weight(1f))
+                    Text("${Show.TEMP.short}, last 24 hours", color = c.soft, fontSize = 11.sp)
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                LastDay(r, listOf(r[spot.dew] to c.s3, r[spot.temp] to c.s1), 5f, Modifier.fillMaxWidth().height((if (wide) 170.dp else 112.dp) * (if (o.size == 4) 1.7f else 1f)))
             }
-        }
-        if (inside.isEmpty()) SunMoonCard(date, sky, true)
+            Cards.TODAY -> TodayCard(h.db.sql, r)
+            Cards.WEEKS -> SixWeeksCard { open("drought") }
+            Cards.SUN -> SunMoonCard(date, sky, true)
+            Cards.INDOORS -> Text("Indoors", color = c.soft, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+            else -> by[o.key]?.let { s ->
+                val now = remember(h.now, age) { condition(s.key, r, System.currentTimeMillis() / 1000) }; val big = o.size == 3
+                Card(Modifier.combinedClickable(onLongClickLabel = "Arrange cards", onLongClick = { arranging = true }) { open(s.key) }, now?.tone?.wash() ?: Color.Transparent) {
+                    Row { Text(s.name, color = c.soft, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)); now?.let { Text(it.word, color = it.tone.ink(), fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) } }
+                    Text(s.value, color = c.ink, fontSize = if (big) 28.sp else 20.sp, lineHeight = if (big) 32.sp else 24.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Text(if (s.key == "rh") usual?.let { (n, day) -> n.word(r.last(Field.DEW), day) } ?: s.note else s.note, color = c.soft, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(s.graph, color = c.soft, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+                    val small = Modifier.fillMaxWidth().height((if (wide) 56.dp else 42.dp) * (if (big) 2f else 1f))
+                    if (s.bars) DayBars(s.data, s.least, small, s.say) else Spark(r, listOf(s.data to c.s1), s.least, s.say, small)
+                }
+            }
+        } } } } }
         remember(h) { if (Airport.home(h.db.sql) != null) null else Backup.due(h.db.sql, h.days.size) }?.let { Text(it, color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable(onClick = settings).padding(8.dp)) }
         val low = batteries(r, h.seen).filter { it.second == true }
         if (low.isNotEmpty()) Text("Low battery: ${low.joinToString { it.first }}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
+        Text("Arrange cards", color = c.s1, fontSize = 13.sp, modifier = Modifier.clickable { arranging = true }.padding(8.dp))
     }
     }
 }

@@ -233,6 +233,8 @@ private fun Ranks(run: Rarity.Run) {
 object SixWeeks {
     var run by mutableStateOf<Rarity.Run?>(null)
         private set
+    /** Whether there is something to say. */
+    val told get() = run?.let { r -> r.size > 0 && !(r.rain.share[r.size - 1].isNaN() && r.temp.share[r.size - 1].isNaN()) } == true
     private var made: List<Any?> = emptyList()
     suspend fun update(h: Home) {
         Nearby.load(h.db); Drought.load(h.db)
@@ -248,11 +250,16 @@ internal fun rainText(v: Float) = if (v.isNaN()) "" else if (kotlin.math.abs(v) 
 /** "Driest for the date since 2012". */
 internal fun sinceText(s: Rarity.Since, less: String, more: String) = (if (s.less) less else more) + " for the date " + (if (s.date != null) "since ${s.from}" else "in the record used, from ${s.from}") + if (s.gaps > 0) " (${s.gaps} ${if (s.gaps == 1) "year" else "years"} unknown)" else ""
 
-/** On the front page once a long-term record is stored. */
+/** Keeps the six weeks, and the check of the rain gauge that goes with them, up to date, whether their card is shown or not. */
 @Composable
-fun SixWeeksCard(h: Home, open: () -> Unit) {
+fun SixWeeksKeep(h: Home) {
     // the long-term station's last days, once a day: the gauge is compared with them
     LaunchedEffect(h) { SixWeeks.update(h); Nearby.sites.firstOrNull { it.first in Nearby.records }?.let { val had = Nearby.records[it.first]; Nearby.freshen(it.first); if (Nearby.records[it.first] !== had) SixWeeks.update(h) } }
+}
+
+/** On the front page once a long-term record is stored. */
+@Composable
+fun SixWeeksCard(open: () -> Unit) {
     val run = SixWeeks.run ?: return; val i = run.size - 1; val c = look(); if (run.rain.share[i].isNaN() && run.temp.share[i].isNaN()) return
     val since = remember(run) { listOfNotNull(Rarity.since(run, run.rain)?.let { sinceText(it, "Driest", "Wettest") }, Rarity.since(run, run.temp)?.let { sinceText(it, "Coolest", "Warmest") }) }; val level = Rarity.level(run.rain.share[i])
     Card(Modifier.clickable(onClick = open)) {
