@@ -39,6 +39,8 @@ internal fun slot(d: LocalDate) = LocalDate.of(2020, d.monthValue, d.dayOfMonth)
 private val short = DateTimeFormatter.ofPattern("d MMM")
 private val Left = 30.dp
 
+/** The scale of the year graphs: tens around the station's own days and the [normal] range behind them, which a new station's days do not fill. */
+internal fun yearRange(days: List<Day>, normal: List<Float>): Pair<Float, Float> { val lo = floor(minOf(days.minOf { it.tmin }, normal.minOrNull() ?: 200f) / 10) * 10; return lo to maxOf(ceil(maxOf(days.maxOf { it.tmax }, normal.maxOrNull() ?: -200f) / 10) * 10, lo + 10) }
 /** Every stored year on one page: a line per day, rain added up, then years and seasons in numbers. */
 @Composable
 fun Years(h: Home, open: (Int) -> Unit) {
@@ -46,7 +48,7 @@ fun Years(h: Home, open: (Int) -> Unit) {
     val years = remember(h) { h.days.groupBy { it.date.year }.toSortedMap(reverseOrder()).toList() }
     val index = remember(h) { h.days.withIndex().associate { it.value.date to it.index } }
     // one scale for all, so that years can be compared by eye
-    val range = remember(h) { floor(h.days.minOf { it.tmin } / 10) * 10 to ceil(h.days.maxOf { it.tmax } / 10) * 10 }
+    val range = remember(h, n) { yearRange(h.days, if (n == null) emptyList() else (0 until SLOTS).map { LocalDate.of(2020, 1, 1).plusDays(it.toLong()) }.flatMap { listOf(n.low(it), n.high(it)) }) }
     val seasons = remember(h) { h.days.groupBy { season(it.date) }.toList().sortedByDescending { it.first } }
     PageList {
         if (n != null) item { CloseChoice(h.db) }
@@ -89,7 +91,7 @@ private fun Totals(name: String, days: List<Day>, of: Int, last: LocalDate) {
         val b = n?.balance(days)?.takeIf { !it.mean.isNaN() }
         add("Average ${num(mean, 1)}\u00B0" + (b?.let { ", ${off(it.mean, 1)}\u00B0 against the 1991\u20132020 average" } ?: ""))
         if (b != null) add("Days: ${b.text}")
-        val rain = if (days.any { !it.rain.isNaN() }) "Rain ${rainSum(days)} in on ${days.count { it.rain > 0.01f }} days" else null
+        val rain = if (days.any { !it.rain.isNaN() }) "Rain ${rainSum(days)} in on ${rainDays(days)}" else null
         val strikes = days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }.takeIf { it > 0 }?.let { "\u26A1${"%,d".format(Locale.US, it)}" }
         listOfNotNull(rain, strikes).takeIf { it.isNotEmpty() }?.let { add(it.joinToString(" \u00B7 ")) }
         add("Hottest ${days.maxBy { it.tmax }.date.format(short)} \u00B7 coldest ${days.minBy { it.tmin }.date.format(short)}")

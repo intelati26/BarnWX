@@ -168,14 +168,19 @@ private fun densePath(t: LongArray, v: FloatArray, gap: Long, x: (Long) -> Float
     put()
 }
 
-/** A line that breaks where readings are missing for more than [gap] seconds. */
+/** The usual time between readings, in seconds: 300, or 1800 where Ambient keeps one every half hour. */
+fun usualStep(t: LongArray): Long = if (t.size < 3) 300 else LongArray(t.size - 1) { t[it + 1] - t[it] }.also { it.sort() }[(t.size - 1) / 2]
+
+/** A line that breaks where readings are missing for more than [gap] seconds, or twice the usual time between them if that is longer. A reading with a hole on both sides is a short dash. */
 fun linePath(t: LongArray, v: FloatArray, x: (Long) -> Float, y: (Float) -> Float, gap: Long = 1200) = Path().also { p ->
-    var prev = 0L
+    val most = maxOf(gap, usualStep(t) * 9 / 4); var prev = -1; var alone = false
+    fun dash() { if (alone) p.lineTo(x(t[prev]) + 2f, y(v[prev])) }
     for (i in v.indices) {
         if (v[i].isNaN()) continue
-        if (prev == 0L || t[i] - prev > gap) p.moveTo(x(t[i]), y(v[i])) else p.lineTo(x(t[i]), y(v[i]))
-        prev = t[i]
+        if (prev < 0 || t[i] - t[prev] > most) { dash(); p.moveTo(x(t[i]), y(v[i])); alone = true } else { p.lineTo(x(t[i]), y(v[i])); alone = false }
+        prev = i
     }
+    dash()
 }
 
 /** The latest of every value that has no graph, from outdoors or from indoors. */

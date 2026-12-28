@@ -273,7 +273,7 @@ private fun Range(p: Past, mine: Past, a: Ask, own: Boolean) {
             band(u.low, u.high, c.mute.copy(alpha = 0.3f), x, y); band(u.p10, u.p90, c.mute.copy(alpha = 0.7f), x, y); curve(u.mid, c.ink, 1.5f, x, y)
             me?.let { curve(it, c.s3, 1.2f, x, y) }; curve(now, c.s2, 1.2f, x, y)
         }
-        Small("Records for ${days(i, false)}: ${t(u.low[i])} in ${u.lowYear[i]} and ${t(u.high[i])} in ${u.highYear[i]}. Pale gray reaches the records; the darker band holds 8 of 10 days within a week of the date.")
+        Small((if (u.low[i].isNaN()) "No ${days(i, false)} is stored yet. " else "Records for ${days(i, false)}: ${t(u.low[i])} in ${u.lowYear[i]} and ${t(u.high[i])} in ${u.highYear[i]}. ") + "Pale gray reaches the records; the darker band holds 8 of 10 days within a week of the date.")
     }
 }
 

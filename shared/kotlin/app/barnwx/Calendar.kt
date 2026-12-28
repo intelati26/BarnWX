@@ -60,9 +60,7 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
         val total = q.rainTotal
         days.associate { d ->
             val a = index(d.start); val b = index(d.end)
-            val hours = FloatArray(24); var prev = if (a > 0) total[a - 1].takeIf { !it.isNaN() } ?: 0f else 0f
-            for (i in a until b) if (!total[i].isNaN()) { hours[((q.t[i] - d.start) / 3600).toInt().coerceIn(0, 23)] += total[i] - prev; prev = total[i] }
-            d.date to Cell(d, a, b, hours)
+            d.date to Cell(d, a, b, rainHours(q.t, total, a, b, d.start))
         }
     }
 
@@ -133,7 +131,7 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Floa
         Row(Modifier.fillMaxWidth()) {
             Climate.normals?.off(d)?.let { Text(off(it), color = if (it > Climate.close) c.s2 else if (it < -Climate.close) c.s1 else c.soft, fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
             Spacer(Modifier.weight(1f))
-            Text(if (d.rain > 0.01f) "${num(d.rain, 2)}\"" else "", color = c.s3, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
+            Text(if (d.rain >= 0.005f) "${num(d.rain, 2)}\"" else "", color = c.s3, fontSize = 9.sp, lineHeight = 11.sp, maxLines = 1)
         }
         Canvas(Modifier.fillMaxWidth().weight(1f)) {
             if (cell == null || r == null) return@Canvas
@@ -151,6 +149,13 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, r: Readings?, lo: Floa
 }
 
 private fun mean(v: FloatArray): Float? { var s = 0.0; var n = 0; for (x in v) if (!x.isNaN()) { s += x; n++ }; return if (n == 0) null else (s / n).toFloat() }
+/** The rain of each hour of the day that starts at [start], from the running [total] of the readings [a] until [b]. */
+internal fun rainHours(t: LongArray, total: FloatArray, a: Int, b: Int, start: Long): FloatArray {
+    val hours = FloatArray(24); var k = a - 1; while (k >= 0 && total[k].isNaN()) k--          // the last reading before may lack the counter
+    var prev = if (k >= 0) total[k] else 0f
+    for (i in a until b) if (!total[i].isNaN()) { hours[((t[i] - start) / 3600).toInt().coerceIn(0, 23)] += total[i] - prev; prev = total[i] }
+    return hours
+}
 /** The most rain in any stretch of [seconds], and when that stretch ended; null when it stayed dry. */
 internal fun wettest(r: Readings, seconds: Long): Pair<Float, Long>? {
     val v = r.rainTotal; var a = 0; var before = 0f; var best = 0f; var at = 0L; var last = 0f
@@ -179,7 +184,7 @@ private fun Summary(days: List<Day>, r: Readings?) {
         days.filter { !it.dmax.isNaN() }.maxByOrNull { it.dmax }?.let { add("Highest dew point" to on(it.dmax, it)) }
         days.filter { !it.dmin.isNaN() }.minByOrNull { it.dmin }?.let { add("Lowest dew point" to on(it.dmin, it)) }
         r?.let { q -> val dew = q[Field.DEW].filter { !it.isNaN() }; if (dew.isNotEmpty()) add("Average dew point" to "${num(dew.average().toFloat(), 1)}\u00B0") }
-        if (days.any { !it.rain.isNaN() }) add("Rain" to "${rainSum(days)} in on ${days.count { it.rain > 0.01f }} days")
+        if (days.any { !it.rain.isNaN() }) add("Rain" to "${rainSum(days)} in on ${rainDays(days)}")
         r?.let { q -> for ((name, seconds) in listOf("Wettest hour" to 3600L, "Wettest 24 hours" to 86400L)) wettest(q, seconds)?.let { (v, t) -> add(name to "${num(v, 2)} in (${Daily.dayOf(t, zone).format(short)})") } }
         r?.let { q -> mean(q[Field.RH])?.let { add("Average humidity" to "${num(it, 0)}%") }; mean(q[Field.WIND])?.let { add("Average wind" to "${num(it, 1)} mph") } }
         days.filter { !it.gust.isNaN() }.maxByOrNull { it.gust }?.let { add("Peak gust" to on(it.gust, it, " mph")) }
@@ -222,7 +227,7 @@ fun MonthList(h: Home, open: (YearMonth) -> Unit) {
                 Climate.normals?.balance(days)?.takeIf { !it.mean.isNaN() }?.let { Text("${off(it.mean, 1)}\u00B0 against the average \u00B7 ${it.text}", color = c.ink, fontSize = 12.sp) }
                 val strikes = days.sumOf { if (it.strikes.isNaN()) 0 else it.strikes.toInt() }
                 val gust = days.filter { !it.gust.isNaN() }.maxOfOrNull { it.gust } ?: Float.NaN
-                Text("Average ${num(mean, 1)}\u00B0" + (if (days.any { !it.rain.isNaN() }) " \u00B7 rain ${rainSum(days)} in on ${days.count { it.rain > 0.01f }} days" else "") + (if (gust.isNaN()) "" else " \u00B7 gust ${num(gust, 0)} mph") +
+                Text("Average ${num(mean, 1)}\u00B0" + (if (days.any { !it.rain.isNaN() }) " \u00B7 rain ${rainSum(days)} in on ${rainDays(days)}" else "") + (if (gust.isNaN()) "" else " \u00B7 gust ${num(gust, 0)} mph") +
                     (if (strikes > 0) " \u00B7 \u26A1$strikes" else "") + (if (days.size < month.lengthOfMonth()) " \u00B7 ${days.size} days" else ""), color = c.soft, fontSize = 12.sp)
             }
         }

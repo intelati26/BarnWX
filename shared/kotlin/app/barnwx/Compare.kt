@@ -55,9 +55,10 @@ class Against(val r: Readings, val mine: FloatArray, val area: FloatArray, /** W
         }
     }
 
+    private val step = usualStep(r.t).coerceAtLeast(60)
     /** Means over [hours] of the local clock, from midnight. Those with less than a third of their readings are left out. */
     fun blocks(hours: Int): List<Block> = r.t.indices.groupBy { val z = java.time.Instant.ofEpochSecond(r.t[it]).atZone(zone); z.toLocalDate().atTime(z.hour / hours * hours, 0) }.toSortedMap().mapNotNull { (at, q) ->
-        val g = q.filter { !gap[it].isNaN() }; if (g.size < hours * 4) return@mapNotNull null
+        val g = q.filter { !gap[it].isNaN() }; if (g.size < hours * 1200 / step) return@mapNotNull null
         val w = r.get(Field.WIND).let { v -> q.map { v[it] }.filter { !it.isNaN() } }
         Block(at.atZone(zone).toEpochSecond(), at.plusHours(hours.toLong()).atZone(zone).toEpochSecond(), g.map { gap[it] }.average().toFloat(), if (w.isEmpty()) Float.NaN else w.average().toFloat())
     }
@@ -172,7 +173,7 @@ private fun Graphs(a: Against, span: Int, dew: Boolean, t0: Long, t1: Long, curs
         // each day's high and low
         if (span <= 7) r.t.indices.filter { !a.mine[it].isNaN() }.groupBy { Daily.dayOf(r.t[it], zone) }.values.forEach { q -> for (hi in listOf(true, false)) {
             val k = if (hi) q.maxBy { a.mine[it] } else q.minBy { a.mine[it] }; if (k - q.first() < 3 || q.last() - k < 3) continue; val p = Offset(x(r.t[k]), y(a.mine[k])); drawCircle(c.s1, 3.dp.toPx(), p)
-            val t = m.measure(num(a.mine[k], 0) + "\u00B0", style.copy(color = c.ink)); drawText(t, topLeft = Offset((p.x - t.size.width / 2).coerceIn(40.dp.toPx(), size.width - t.size.width), if (hi) maxOf(0f, p.y - t.size.height - 3.dp.toPx()) else minOf(p.y + 3.dp.toPx(), size.height - 18.dp.toPx() - t.size.height))) } }
+            val t = m.measure(num(a.mine[k], 0) + "\u00B0", style.copy(color = c.ink)); drawText(t, topLeft = Offset((p.x - t.size.width / 2).coerceAtMost(size.width - t.size.width).coerceAtLeast(40.dp.toPx()), if (hi) maxOf(0f, p.y - t.size.height - 3.dp.toPx()) else minOf(p.y + 3.dp.toPx(), size.height - 18.dp.toPx() - t.size.height))) } }
         if (i >= 0) for ((v, col) in listOf(a.full to c.s2, a.mine to c.s1)) if (!v[i].isNaN()) drawCircle(col, 4.dp.toPx(), Offset(x(r.t[i]), y(v[i])))
     }
     if (none) return
@@ -190,7 +191,7 @@ private fun Graphs(a: Against, span: Int, dew: Boolean, t0: Long, t1: Long, curs
         var free = 40.dp.toPx()
         labels.forEach { b -> val mid = (x(maxOf(b.from, t0)) + x(minOf(b.to, t1))) / 2; val wide = maxOf(m.measure(signed(-10f), style.copy(fontWeight = FontWeight.Bold)).size.width, if (span <= 2) m.measure("10 mph", style).size.width else 0) + 4.dp.toPx(); if (mid - wide / 2 < free) return@forEach; free = mid + wide / 2
             listOf(m.measure(signed(b.mean), style.copy(color = if (abs(b.mean) < 0.05f) c.ink else if (b.mean < 0) c.s1 else c.s2, fontWeight = FontWeight.Bold)), m.measure(if (b.wind.isNaN()) "" else if (span <= 2) "${num(b.wind, 0)} mph" else "${num(b.wind, 1)}", style)).forEachIndexed { k, t ->
-                drawText(t, topLeft = Offset((mid - t.size.width / 2).coerceIn(40.dp.toPx(), size.width - t.size.width), foot + k * 14.dp.toPx())) } }
+                drawText(t, topLeft = Offset((mid - t.size.width / 2).coerceAtMost(size.width - t.size.width).coerceAtLeast(40.dp.toPx()), foot + k * 14.dp.toPx())) } }
         if (i >= 0 && !a.smooth[i].isNaN()) drawCircle(c.s3, 4.dp.toPx(), Offset(x(r.t[i]), y(a.smooth[i])))
     }
     Text("Below 0 your station is ${if (dew) "drier" else "colder"} than the area." + (if (labels.isEmpty()) "" else if (span <= 2) " Under the graph: each 6 hours' average and your wind." else " Under the graph: each day's average and your wind in mph.") + if (nights.isEmpty()) "" else " Gray is night.", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))

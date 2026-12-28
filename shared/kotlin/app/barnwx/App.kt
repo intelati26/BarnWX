@@ -55,6 +55,8 @@ class Home(val db: Db, val count: Long, val last: Long, val now: Readings, val d
     val rain = periods.filter { it.first != "yesterday" }.joinToString(" \u00B7 ") { (k, v) -> "$k ${rainSum(v)}" }
 }
 
+/** How many of the days had rain: 0.01 inch, one tip of the gauge, or more, as NOAA counts them. */
+fun rainDays(days: List<Day>): String = days.count { it.rain >= 0.005f }.let { if (it == 1) "1 day" else "$it days" }
 /** The days' rain together; NaN where there is no gauge. */
 fun rained(days: List<Day>): Float = days.filter { !it.rain.isNaN() }.let { d -> if (d.isEmpty()) Float.NaN else d.sumOf { it.rain.toDouble() }.toFloat() }
 
