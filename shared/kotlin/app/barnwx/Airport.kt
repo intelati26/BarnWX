@@ -62,7 +62,7 @@ object Airport {
 
     private val STAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
-    /** IEM's lines as readings in Field order. Rain comes as each hour's own; it is added up from midnight, as a station's day counter does, so [lines] has to begin with a day. */
+    /** IEM's lines as readings in Field order. Rain comes as each hour's own; it is added up from midnight, as a station's day counter does, so [lines] has to begin with a day. A report at midnight has the last hour of the day before. */
     fun parse(lines: List<String>, rain: Boolean, zone: ZoneId): List<Pair<Long, Array<Long?>>> {
         val head = lines.firstOrNull().orEmpty().split(','); if (head.first() != "station" || "tmpf" !in head) throw IOException("IEM sent something unexpected")
         var day: LocalDate? = null; var sum = 0.0
@@ -71,7 +71,7 @@ object Airport {
             val t = runCatching { LocalDateTime.parse(p[head.indexOf("valid")], STAMP).toEpochSecond(ZoneOffset.UTC) }.getOrNull() ?: return@mapNotNull null
             t to { name: String -> p.getOrNull(head.indexOf(name))?.toDoubleOrNull() }
         }.distinctBy { it.first }.sortedBy { it.first }.map { (t, v) ->
-            val d = Daily.dayOf(t, zone); if (d != day) { day = d; sum = 0.0 }
+            val d = Daily.dayOf(t - 1, zone); if (d != day) { day = d; sum = 0.0 }
             v("p01i")?.takeIf { it >= 0.005 }?.let { sum += it }          // less is a trace
             val row = arrayOfNulls<Long>(Field.entries.size); fun put(f: Field, x: Double?) { if (x != null) row[f.ordinal] = Math.rint(x * f.scale).toLong() }
             put(Field.TEMP, v("tmpf")); put(Field.DEW, v("dwpf")); put(Field.RH, v("relh")); put(Field.DIR, v("drct")); put(Field.WIND, v("sknt")?.let { it * 1.150779 }); put(Field.GUST, v("gust")?.let { it * 1.150779 })
@@ -86,7 +86,7 @@ object Airport {
         val q = "/cgi-bin/request/asos.py?station=${URLEncoder.encode(s.id, "UTF-8")}&data=tmpf,dwpf,relh,drct,sknt,gust,mslp,alti,p01i&tz=UTC&format=onlycomma&latlon=no&missing=empty&trace=0.0001&direct=no&report_type=3" +
             "&sts=${Instant.ofEpochSecond(start)}&ets=${Instant.ofEpochSecond(to / 60 * 60 + 60)}"
         val text = ask(db, q) ?: throw IOException("IEM does not know this airport")
-        return withContext(Dispatchers.IO) { Store.add(db, parse(text.lines(), s.rain, zone), over = true) }
+        return withContext(Dispatchers.IO) { Store.add(db, parse(text.lines(), s.rain, zone).filter { it.first != start }, over = true) }          // one at the very start would need the rain of the day before
     }
 
     /** The newest reports, up to 30 days of them; a longer time before them is left to [fill]. */

@@ -50,7 +50,7 @@ object Hours {
             while (t.size > 1 && abs(t[1] - (now - back)) <= abs(t[0] - (now - back))) { t.removeFirst(); v.removeFirst() }
             if (abs(t[0] - (now - back)) > 600) return@each
             if (now >= until) { day = Daily.dayOf(now, zone); until = day.plusDays(1).atStartOfDay(zone).toEpochSecond() }
-            val c = Change(now, v[0], x); if (now / 3600 != hour) { hour = now / 3600; every += c.by }; if (c.by > 0 && c.by > (up[day]?.by ?: 0f)) up[day] = c; if (c.by < 0 && c.by < (down[day]?.by ?: 0f)) down[day] = c }
+            val c = Change(now, v[0], x); if (hourAt(now) != hour) { hour = hourAt(now); every += c.by }; if (c.by > 0 && c.by > (up[day]?.by ?: 0f)) up[day] = c; if (c.by < 0 && c.by < (down[day]?.by ?: 0f)) down[day] = c }
         fun apart(all: Collection<Change>): List<Change> { val out = ArrayList<Change>(); val taken = java.util.TreeSet<Long>()
             for (c in all.sortedByDescending { abs(it.by) }) { val a = taken.floor(c.t); val b = taken.ceiling(c.t); if ((a == null || c.t - a >= back) && (b == null || b - c.t >= back)) { out += c; taken += c.t } }; return out }
         return Changes(apart(up.values), apart(down.values), every.toFloatArray().also { it.sort() })
@@ -74,16 +74,16 @@ object Hours {
     class Wet(val month: FloatArray, val day: FloatArray, val wet: Int, val all: Int, /** The same share for each step of temperature, from [from] in the unit shown. */ val temp: FloatArray, val from: Float, val step: Float)
     fun wet(db: Sql, off: List<ClosedRange<LocalDate>>): Wet {
         val m = IntArray(12); val mWet = IntArray(12); val d = IntArray(24); val dWet = IntArray(24)
-        var hour = Long.MIN_VALUE; var rain = 0f; var prev = Float.NaN; var at = 0L; var use = true; var day: LocalDate? = null; var warm = 0.0; var warms = 0
+        var hour = Long.MIN_VALUE; var rain = 0f; val counter = Daily.Counter(zone); var at = Long.MIN_VALUE / 2; var use = true; var day: LocalDate? = null; var warm = 0.0; var warms = 0
         val low = if (Units.celsius) -75f else -100f; val step = if (Units.celsius) 2.5f else 5f; val w = IntArray(60); val wWet = IntArray(60)
-        fun close() { if (hour == Long.MIN_VALUE || !use) return; val z = local(hour * 3600); m[z.monthValue - 1]++; d[z.hour]++; val k = if (warms == 0) -1 else floor((Show.TEMP.to((warm / warms).toFloat()) - low) / step).toInt(); if (k in 0 until 60) w[k]++; if (rain >= 0.0095f) { mWet[z.monthValue - 1]++; dWet[z.hour]++; if (k in 0 until 60) wWet[k]++ } }
+        fun close() { if (hour == Long.MIN_VALUE || !use) return; val z = local(hourStart(hour)); m[z.monthValue - 1]++; d[z.hour]++; val k = if (warms == 0) -1 else floor((Show.TEMP.to((warm / warms).toFloat()) - low) / step).toInt(); if (k in 0 until 60) w[k]++; if (rain >= 0.0095f) { mWet[z.monthValue - 1]++; dWet[z.hour]++; if (k in 0 until 60) wWet[k]++ } }
         db.query("SELECT t, rday, temp FROM obs WHERE rday IS NOT NULL ORDER BY t") { r -> while (r.next()) {
             val t = r.getLong(0); val x = r.getInt(1) / Field.RDAY.scale
-            val by = if (prev.isNaN() || t - at > 7200) 0f else if (x < prev || Daily.restarted(at, t, zone)) x else x - prev          // after an outage nobody knows which hours it fell in
-            val ends = t % 3600 == 0L && hour == t / 3600 - 1; if (ends) rain += by          // what fell up to 5:00 is the 4 o'clock hour's
-            if (t / 3600 != hour) { close(); hour = t / 3600; rain = 0f; warm = 0.0; warms = 0; val z = local(t).toLocalDate(); if (z != day) { day = z; use = off.none { z in it } } }
+            val up = counter.next(x.toDouble(), t).toFloat(); val by = if (t - at > 7200) 0f else up; val now = hourAt(t)          // after an outage nobody knows which hours it fell in
+            val ends = t == hourStart(now) && hour == now - 1; if (ends) rain += by          // what fell up to 5:00 is the 4 o'clock hour's
+            if (now != hour) { close(); hour = now; rain = 0f; warm = 0.0; warms = 0; val z = local(t).toLocalDate(); if (z != day) { day = z; use = off.none { z in it } } }
             if (!ends) rain += by
-            if (!r.isNull(2)) { warm += r.getInt(2) / Field.TEMP.scale.toDouble(); warms++ }; prev = x; at = t } }
+            if (!r.isNull(2)) { warm += r.getInt(2) / Field.TEMP.scale.toDouble(); warms++ }; at = t } }
         close(); val on = w.indices.filter { w[it] >= 20 }; val i0 = on.firstOrNull() ?: 0
         return Wet(FloatArray(12) { if (m[it] < 240) Float.NaN else mWet[it] * LocalDate.of(2027, it + 1, 1).lengthOfMonth() * 24f / m[it] }, FloatArray(24) { if (d[it] < 10) Float.NaN else 100f * dWet[it] / d[it] }, mWet.sum(), m.sum(), FloatArray(if (on.isEmpty()) 0 else on.last() - i0 + 1) { if (w[i0 + it] < 20) Float.NaN else 100f * wWet[i0 + it] / w[i0 + it] }, low + i0 * step, step)
     }
@@ -97,8 +97,8 @@ object Hours {
         val hot = (if (Units.celsius) listOf(27, 32, 35, 38, 41, 46) else listOf(80, 90, 95, 100, 105, 115)).map { Units.ofDegree(it) }; val cold = (if (Units.celsius) listOf(0, -5, -10, -20, -30, -40) else listOf(32, 20, 10, 0, -10, -25)).map { Units.ofDegree(it) }
         class Count { var got = 0; val days = HashSet<LocalDate>(); var run = 0; var best = 0; var last = 0L; fun add(h: Long, d: LocalDate) { got++; days += d; run = if (h == last + 1) run + 1 else 1; last = h; best = max(best, run) } }
         val a = hot.map { Count() }; val b = cold.map { Count() }
-        db.query("SELECT t / 3600, AVG(temp), AVG(rh), AVG(wind) FROM obs WHERE temp IS NOT NULL GROUP BY t / 3600 ORDER BY t / 3600") { r -> while (r.next()) {
-            val h = r.getLong(0); val z = local(h * 3600); if (months.isNotEmpty() && z.monthValue !in months || hours != null && z.hour !in hours) continue
+        db.query("SELECT $HOURS, AVG(temp), AVG(rh), AVG(wind) FROM obs WHERE temp IS NOT NULL GROUP BY $HOURS ORDER BY $HOURS") { r -> while (r.next()) {
+            val h = r.getLong(0); val z = local(hourStart(h)); if (months.isNotEmpty() && z.monthValue !in months || hours != null && z.hour !in hours) continue
             val f = feelsLike(r.getFloat(1) / Field.TEMP.scale, if (r.isNull(2)) Float.NaN else r.getFloat(2) / Field.RH.scale, if (r.isNull(3)) 0f else r.getFloat(3) / Field.WIND.scale)
             n++; val k = floor((Show.TEMP.to(f) - low) / step).toInt(); if (k in 0 until 60) c[k]++
             hot.forEachIndexed { i, l -> if (f >= l) a[i].add(h, z.toLocalDate()) }; cold.forEachIndexed { i, l -> if (f <= l) b[i].add(h, z.toLocalDate()) } } }

@@ -51,17 +51,17 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
     val byDate = remember(h) { h.days.withIndex().associate { it.value.date to it.index } }
     val first = h.days.last().date; val last = h.days.first().date
     val days = remember(h, month) { (1..month.lengthOfMonth()).mapNotNull { byDate[month.atDay(it)]?.let { i -> h.days[i] } } }
-    val r by produceState<Readings?>(null, h, month) {
-        if (value?.from != days.minOfOrNull { it.start }) value = null          // another month; an update of this one keeps it on screen
-        if (days.isNotEmpty()) value = withContext(Dispatchers.IO) { h.db.readings(days.minOf { it.start }, days.maxOf { it.end }, "month", listOf(Field.TEMP, Field.DEW, Field.SOLAR, Field.RDAY, Field.RH, Field.WIND, Field.CO2, Field.CO2X, Field.PM25, Field.PM25IN, Field.TIN)) }
+    val read by produceState<Pair<Readings, Readings>?>(null, h, month) {
+        if (value?.first?.from != days.minOfOrNull { it.start }) value = null          // another month; an update of this one keeps it on screen
+        if (days.isNotEmpty()) value = withContext(Dispatchers.IO) { val a = days.minOf { it.start }; val b = days.maxOf { it.end }; h.db.readings(a, b, "month", listOf(Field.TEMP, Field.DEW, Field.SOLAR, Field.RDAY, Field.RH, Field.WIND, Field.CO2, Field.CO2X, Field.PM25, Field.PM25IN, Field.TIN)) to h.db.readings(a - 7200, b + 601, "month, rain past its ends", listOf(Field.RDAY)) }
     }
-    val cells = remember(r, days) {
-        val q = r ?: return@remember emptyMap<LocalDate, Cell>()
+    val r = read?.first
+    val cells = remember(read, days) {
+        val (q, rain) = read ?: return@remember emptyMap<LocalDate, Cell>()
         fun index(t: Long) = q.t.binarySearch(t).let { if (it >= 0) it else -it - 1 }
-        val total = q.rainTotal
         days.associate { d ->
             val a = index(d.start); val b = index(d.end)
-            d.date to Cell(d, a, b, rainHours(q.t, total, a, b, d.start))
+            d.date to Cell(d, a, b, dayRain(rain, d.start, d.end))
         }
     }
 
@@ -158,11 +158,18 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, sun: SunMoon?, south: 
 
 private fun mean(v: FloatArray): Float? { var s = 0.0; var n = 0; for (x in v) if (!x.isNaN()) { s += x; n++ }; return if (n == 0) null else (s / n).toFloat() }
 /** The rain of each hour of the day that starts at [start], from the running [total] of the readings [a] until [b]. A reading at 5:00 tells what fell before it, in the 4 o'clock hour. */
-internal fun rainHours(t: LongArray, total: FloatArray, a: Int, b: Int, start: Long): FloatArray {
+internal fun rainHours(t: LongArray, total: FloatArray, a: Int, b: Int, start: Long, early: BooleanArray? = null): FloatArray {
     val hours = FloatArray(24); var k = a - 1; while (k >= 0 && total[k].isNaN()) k--          // the last reading before may lack the counter
     var prev = if (k >= 0) total[k] else 0f
-    for (i in a until b) if (!total[i].isNaN()) { hours[((t[i] - start - 1) / 3600).toInt().coerceIn(0, 23)] += total[i] - prev; prev = total[i] }
+    for (i in a until b) if (!total[i].isNaN()) { if (early?.get(i) != true) hours[((t[i] - start - 1) / 3600).toInt().coerceIn(0, 23)] += total[i] - prev; prev = total[i] }
+    // the last rain before midnight comes with the next day's first reading
+    if (early != null) (b until t.size).firstOrNull { !total[it].isNaN() }?.let { if (early[it]) hours[23] += total[it] - prev }
     return hours
+}
+/** The rain of each hour of the day from [start] to [end], out of readings that may begin before it and go on after it. */
+internal fun dayRain(r: Readings, start: Long, end: Long): FloatArray {
+    fun index(t: Long) = r.t.binarySearch(t).let { if (it >= 0) it else -it - 1 }
+    return rainHours(r.t, r.rainTotal, index(start), index(end), start, r.rainEarly)
 }
 /** The most rain in any stretch of [seconds], and when that stretch ended; null when it stayed dry. */
 internal fun wettest(r: Readings, seconds: Long): Pair<Float, Long>? {

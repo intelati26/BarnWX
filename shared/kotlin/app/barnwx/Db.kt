@@ -7,9 +7,9 @@ class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Ar
                val raw: Readings? = null) {
     /** Readings further apart than this, in seconds, have a gap between them. */
     val gap get() = if (raw == null) 1200L else 7200L
-    /** One value for each hour from every reading's; NaN for an hour with none. */
+    /** One value for each hour from every reading's; NaN for an hour with none. What is read at 5:00 fell before it, so it is the 4 o'clock hour's if that has readings. */
     private fun hours(a: FloatArray, join: (Float, Float) -> Float): FloatArray { val out = FloatArray(size) { Float.NaN }; val at = raw!!.t; var i = 0
-        for (k in a.indices) { if (a[k].isNaN()) continue; while (i < size && t[i] / 3600 < at[k] / 3600) i++; if (i < size && t[i] / 3600 == at[k] / 3600) out[i] = if (out[i].isNaN()) a[k] else join(out[i], a[k]) }
+        for (k in a.indices) { if (a[k].isNaN()) continue; while (i < size && hourAt(t[i]) < hourAt(at[k] - 1)) i++; if (i < size && hourAt(t[i]) <= hourAt(at[k])) out[i] = if (out[i].isNaN()) a[k] else join(out[i], a[k]) }
         return out }
     val size get() = t.size
     /** Temperature against 24 hours before, filled in where it is shown (Db.change24). */
@@ -42,15 +42,14 @@ class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Ar
     /** Heat stress now: the station's own, or the estimate. */
     val stress: Float get() = last(Field.WBGT).let { if (it.isNaN()) heat.lastOrNull { x -> !x.isNaN() } ?: Float.NaN else it }
 
-    /** Counter increases between readings (the counters fall back to 0 at midnight; see Daily.gain). */
-    private fun increments(f: Field): FloatArray {
+    /** Counter increases between readings (the counters fall back to 0 at midnight; see Daily.Counter). */
+    private fun increments(f: Field, early: BooleanArray? = null): FloatArray {
         if (raw != null) return hours(raw.increments(f)) { a, b -> a + b }
-        val c = get(f); var prev = Float.NaN; var at = 0L
-        return FloatArray(size) { i ->
-            val x = c[i]
-            if (x.isNaN()) Float.NaN else { val d = if (prev.isNaN()) 0f else if (x < prev || Daily.restarted(at, t[i], zone)) x else x - prev; prev = x; at = t[i]; d }
-        }
+        val c = get(f); val n = Daily.Counter(zone)
+        return FloatArray(size) { i -> if (c[i].isNaN()) Float.NaN else n.next(c[i].toDouble(), t[i]).toFloat().also { early?.set(i, n.early) } }
     }
+    /** The readings just after midnight whose rain is the day's before. */
+    val rainEarly: BooleanArray by lazy { BooleanArray(size).also { increments(Field.RDAY, it) } }
     /** Water in the air, hPa, from the dew point: the same formula as the day's mean in Daily.kt. Unlike humidity it does not swing with the temperature. */
     val vapor: FloatArray by lazy { val d = get(Field.DEW); FloatArray(size) { val c = (d[it] - 32) / 1.8f; if (d[it].isNaN()) Float.NaN else 6.112f * kotlin.math.exp(17.67f * c / (c + 243.5f)) } }
     val strikes: FloatArray by lazy { increments(Field.LDAY) }
@@ -82,7 +81,7 @@ class Day(
 }
 
 /** The stored readings (see Store), with every query timed into the log (tag BENCH). */
-class Db private constructor(place: Place) {
+class Db internal constructor(place: Place) {
     val sql: Sql
     /** Where it lives; what can be fetched again is kept beside it. */
     val folder: java.io.File = place.db.absoluteFile.parentFile
@@ -147,14 +146,14 @@ class Db private constructor(place: Place) {
     fun hourly(from: Long, to: Long): Readings = timed("hourly, every sensor") {
         val have = Store.columns(sql); val fields = Field.entries.filter { it.col in have }; val raw = readings(from, to, "rain and wind, every reading", listOf(Field.RDAY, Field.LDAY, Field.LDIST, Field.WIND, Field.GUST, Field.GDIR) + Field.TURNS)
         val t = ArrayList<Long>(); val rows = ArrayList<FloatArray>(); var whole = mapOf<Field, Long>(); val last = listOf(Field.RLAST, Field.LTIME).map { it to fields.indexOf(it) }.filter { it.second >= 0 }
-        sql.query("SELECT (MIN(t) + MAX(t)) / 2, ${fields.joinToString(",") { if (it in Field.PEAKS) "MAX(${it.col})" else "CAST(ROUND(AVG(${it.col})) AS INTEGER)" }} FROM obs WHERE t >= ? AND t < ? GROUP BY t / 3600 ORDER BY t / 3600", from, to) { c ->
+        sql.query("SELECT (MIN(t) + MAX(t)) / 2, ${fields.joinToString(",") { if (it in Field.PEAKS) "MAX(${it.col})" else "CAST(ROUND(AVG(${it.col})) AS INTEGER)" }} FROM obs WHERE t >= ? AND t < ? GROUP BY $HOURS ORDER BY $HOURS", from, to) { c ->
             while (c.next()) { t += c.getLong(0); rows += FloatArray(fields.size) { k -> if (c.isNull(k + 1)) Float.NaN else c.getInt(k + 1) / fields[k].scale }; last.forEach { (f, k) -> if (!c.isNull(k + 1)) whole = whole + (f to c.getLong(k + 1)) } } }
         val v = Array(Field.entries.size) { FloatArray(0) }; val none = FloatArray(rows.size) { Float.NaN }; v.fill(none); fields.forEachIndexed { k, f -> v[f.ordinal] = FloatArray(rows.size) { rows[it][k] } }
         Field.TURNS.filter { it in fields }.forEach { f -> val x = DoubleArray(rows.size); val y = DoubleArray(rows.size); val a = raw[f]; var i = 0          // the mean of directions, not of their numbers: 350 and 10 make 0
-            for (k in a.indices) { if (a[k].isNaN()) continue; while (t[i] / 3600 < raw.t[k] / 3600) i++; val r = Math.toRadians(a[k].toDouble()); x[i] += kotlin.math.sin(r); y[i] += kotlin.math.cos(r) }
+            for (k in a.indices) { if (a[k].isNaN()) continue; while (hourAt(t[i]) < hourAt(raw.t[k])) i++; val r = Math.toRadians(a[k].toDouble()); x[i] += kotlin.math.sin(r); y[i] += kotlin.math.cos(r) }
             v[f.ordinal] = FloatArray(rows.size) { if (kotlin.math.hypot(x[it], y[it]) < 1e-6) Float.NaN else ((Math.toDegrees(kotlin.math.atan2(x[it], y[it])) + 360) % 360).toFloat() } }
-        val was = HashMap<Long, Float>(); if (Field.TEMP.col in have) sql.query("SELECT t / 3600, AVG(temp) FROM obs WHERE t >= ? AND t < ? AND temp IS NOT NULL GROUP BY 1", from / 3600 * 3600 - 86400, to - 86400) { c -> while (c.next()) was[c.getLong(0)] = c.getFloat(1) / Field.TEMP.scale }
-        Readings(from, to, t.toLongArray(), v, whole, raw).also { r -> r.change = FloatArray(r.size) { r[Field.TEMP][it] - (was[r.t[it] / 3600 - 24] ?: Float.NaN) } }
+        val was = HashMap<Long, Float>(); if (Field.TEMP.col in have) sql.query("SELECT $HOURS, AVG(temp) FROM obs WHERE t >= ? AND t < ? AND temp IS NOT NULL GROUP BY 1", hourStart(hourAt(from)) - 86400, to - 86400) { c -> while (c.next()) was[c.getLong(0)] = c.getFloat(1) / Field.TEMP.scale }
+        Readings(from, to, t.toLongArray(), v, whole, raw).also { r -> r.change = FloatArray(r.size) { r[Field.TEMP][it] - (was[hourAt(r.t[it]) - 24] ?: Float.NaN) } }
     }
 
     /** The sensors that reported anything in the month up to [last]: what this station has now. */

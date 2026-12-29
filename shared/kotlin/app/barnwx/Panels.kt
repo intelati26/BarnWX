@@ -33,6 +33,12 @@ import kotlin.math.*
 
 /** The device's time zone, read on each use so a change applies without restarting. */
 val zone: ZoneId get() = ZoneId.systemDefault()
+/** Hours are the clock's: where that is 30 or 45 minutes off, so are they. This many seconds are added before a time is cut into hours. */
+private val past: Int get() = Math.floorMod(zone.rules.getOffset(java.time.Instant.now()).totalSeconds, 3600)
+/** The number of the clock hour that [t] is in, and when an hour begins; [HOURS] is the same number in SQL. */
+internal fun hourAt(t: Long): Long = Math.floorDiv(t + past, 3600L)
+internal fun hourStart(hour: Long): Long = hour * 3600 - past
+internal val HOURS: String get() = "(t + $past) / 3600"
 private val hour = DateTimeFormatter.ofPattern("h a"); private val clock = DateTimeFormatter.ofPattern("h:mm a"); private val clock24 = DateTimeFormatter.ofPattern("HH:mm")
 /** A full hour: "3 PM" or "15:00". */
 fun hourName(t: Long): String = Instant.ofEpochSecond(t).atZone(zone).format(if (Units.day24) clock24 else hour)

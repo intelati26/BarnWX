@@ -82,7 +82,7 @@ def vapor(dew_f):
 DAILY = '''day INTEGER PRIMARY KEY, start_t INTEGER, end_t INTEGER, n INTEGER, tmin REAL, tmin_t INTEGER, tmax REAL, tmax_t INTEGER, tmean REAL,
  dmin REAL, dmax REAL, rhmin REAL, rhmax REAL, vp REAL, gust REAL, gust_t INTEGER, wmean REAL, wdir REAL, pmin REAL, pmax REAL, dp3 REAL, dp3_t INTEGER,
  rain REAL, wet INTEGER, solar REAL, uv REAL, strikes INTEGER, near REAL, d24 REAL, d24_t INTEGER, low_open INTEGER, high_open INTEGER'''
-DAILY_VERSION = '3'      # raise with DAILY in Store.kt when the daily table changes
+DAILY_VERSION = '4'      # raise with DAILY in Store.kt when the daily table changes
 # minutes missing -> how far (F) the temperature can stray beyond the readings beside a gap; the same table as Daily.kt
 STRAY = [(60, 2.0), (120, 3.0), (240, 5.9), (480, 11.5)]
 
@@ -108,6 +108,21 @@ def missed(before, day, after, start, end):
 def restarted(before, now):
     """After an outage past midnight the new day's count can be higher than the old one's (see restarted() in Daily.kt)."""
     return now - before > 900 and D.datetime.fromtimestamp(now - 600).date() > D.datetime.fromtimestamp(before).date()
+
+
+class Counter:
+    """Follows a day counter from reading to reading; `early`: what the last one added fell before midnight (see Counter in Daily.kt)."""
+    was, at, old, early = None, 0, False, False
+
+    def next(self, v, t):
+        d = D.datetime.fromtimestamp(t); start = int(D.datetime(d.year, d.month, d.day).timestamp())
+        known, soon = self.was is not None, t - start <= 600
+        again = known and (v < self.was or restarted(self.at, t) or (self.old and not soon and t - self.at > 900))
+        self.early = known and not again and self.at < start and start - self.at > t - start
+        self.old = soon and not again and (((self.at < start or self.old) and (self.was > 0 or self.early)) if known else (t == start and v > 0))
+        by = 0 if not known else v if again else v - self.was
+        self.was, self.at = v, t
+        return by
 
 
 def main():
@@ -139,22 +154,23 @@ def main():
     scale = {c: s for c, _, s in FIELDS}
     val = lambda r, c: None if r[IX[c]] is None else r[IX[c]] / scale[c]
     temp_at = {t // 300: val(r, 'temp') for t, r in rows}; pres_at = {t // 300: val(r, 'pres') for t, r in rows}
-    days, prev = {}, {'rday': None, 'lday': None}
+    days, count = {}, {'rday': Counter(), 'lday': Counter()}
     for t, r in rows:
         dt = D.datetime.fromtimestamp(t)
-        a = days.setdefault(dt.date(), {'r': [], 'rain': 0.0, 'strikes': 0, 'wet': 0, 'run': 0, 'last_wet': None, 'near': None, 'lt': False, 'gauge': False})
+        a = today = days.setdefault(dt.date(), {'r': [], 'rain': 0.0, 'strikes': 0, 'wet': 0, 'run': 0, 'last_wet': None, 'near': None, 'lt': False, 'gauge': False})
         a['r'].append((t, r))
         for col, out in (('rday', 'rain'), ('lday', 'strikes')):
             v = val(r, col)
             if v is None: continue
-            p = prev[col]; inc = 0 if p is None else (v if v < p[0] or restarted(p[1], t) else v - p[0]); prev[col] = (v, t)
+            inc = count[col].next(v, t)
+            a = days.get(dt.date() - D.timedelta(days=1), today) if count[col].early else today
             a[out] += inc
             if col == 'lday' and inc > 0 and val(r, 'ldist') is not None: a['near'] = min(a['near'] or 99, val(r, 'ldist'))
             if col == 'rday' and inc > 0:      # a wet spell: rain tips no more than 30 minutes apart
                 a['spell'] = a['spell'] if a['last_wet'] and t - a['last_wet'] <= 1800 else t
                 a['last_wet'] = t; a['wet'] = max(a['wet'], (t - a['spell']) // 60 + 5)
-        if r[IX['lday']] is not None: a['lt'] = True
-        if r[IX['rday']] is not None: a['gauge'] = True
+        if r[IX['lday']] is not None: today['lt'] = True
+        if r[IX['rday']] is not None: today['gauge'] = True
 
     temps = [(t, val(r, 'temp')) for t, r in rows if r[IX['temp']] is not None]; at = [t for t, _ in temps]
     out = []

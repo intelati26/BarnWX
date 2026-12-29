@@ -25,7 +25,7 @@ object Store {
     }
 
     /** Raised when the daily table changes; also in prep_db.py. */
-    private const val DAILY = "3"
+    private const val DAILY = "4"
 
     private const val META = "meta (k TEXT PRIMARY KEY, v TEXT)"
     // The same tables tools/prep_db.py makes, for a start without a packaged database (a backup can then fill them).

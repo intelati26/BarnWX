@@ -126,7 +126,8 @@ class Check(
         text((left + right) / 2, y0 + 16, "Temperature Comparison & Ambient Sensor Bias (Solar Marked)", 12f, more = "font-weight=\"bold\""); val top1 = y0 + 24; val h1 = 560f
         val a1 = axis(seen.map { temp[it] } + on.flatMap { i -> listOf(model[i] - (sd[i].takeIf { !it.isNaN() } ?: 0f), model[i] + (sd[i].takeIf { !it.isNaN() } ?: 0f)) } + ahead.toList(), 5f); val y1 = { v: Float -> top1 + h1 * (1 - (v - a1.lo) / (a1.hi - a1.lo)) }
         frame(top1, h1, a1, y1, listOf("Temperature (F)"), 11f)
-        val fell = t.indices.filter { !rain[it].isNaN() && rain[it] > 0 }.groupBy { Math.floorDiv(t[it], 3600L) * 3600 }.mapValues { (_, q) -> q.sumOf { rain[it].toDouble() }.toFloat() }; val most = max(0.01f, fell.values.maxOrNull() ?: 0f) * 3.3f
+        // what is read at 5:00 fell before it
+        val fell = t.indices.filter { !rain[it].isNaN() && rain[it] > 0 }.groupBy { Math.floorDiv(t[it] - 1, 3600L) * 3600 }.mapValues { (_, q) -> q.sumOf { rain[it].toDouble() }.toFloat() }; val most = max(0.01f, fell.values.maxOrNull() ?: 0f) * 3.3f
         clip("a", top1, h1) {
             fell.forEach { (s, v) -> val w = (right - left) * 0.03f * DAY / (end - from) / 2; box(x(s) - w, x(s) + w, top1 + h1 * (1 - v / most), top1 + h1, "fill=\"crimson\" fill-opacity=\"0.5\"") }
             marks(top1, h1)

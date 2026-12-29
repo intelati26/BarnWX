@@ -47,7 +47,7 @@ object Highs {
         fun close() { if (n > 0) out += High(on, lo, loT, hi, hiT, (sum / n).toFloat(), 0f, 1, hours >= 22) }
         s.each(db, Long.MIN_VALUE) { t, v -> if (v.isNaN()) return@each
             if (t >= until) { close(); on = Daily.dayOf(t, zone); until = on.plusDays(1).atStartOfDay(zone).toEpochSecond(); lo = v; loT = t; hi = v; hiT = t; sum = 0.0; n = 0; hours = 0; hour = Long.MIN_VALUE }
-            if (v < lo) { lo = v; loT = t }; if (v > hi) { hi = v; hiT = t }; sum += v; n++; if (t / 3600 != hour) { hour = t / 3600; hours++ } }
+            if (v < lo) { lo = v; loT = t }; if (v > hi) { hi = v; hiT = t }; sum += v; n++; hourAt(t).let { if (it != hour) { hour = it; hours++ } } }
         close(); return out
     }
     /** [days] put together, oldest first. */

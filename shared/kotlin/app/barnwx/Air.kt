@@ -45,7 +45,7 @@ enum class Air(val label: String, val show: Show, private val unit: String, val 
 
 /** One value for each clock hour that has any: the mean of its readings, so stations that report every 5 minutes or every hour count alike. */
 class Hourly(val hour: LongArray, val v: FloatArray) {
-    private val when_ = Array(hour.size) { Instant.ofEpochSecond(hour[it] * 3600).atZone(zone) }
+    private val when_ = Array(hour.size) { Instant.ofEpochSecond(hourStart(hour[it])).atZone(zone) }
     val month = IntArray(hour.size) { when_[it].monthValue - 1 }; val clock = IntArray(hour.size) { when_[it].hour }
     fun date(i: Int): LocalDate = when_[i].toLocalDate()
 
@@ -80,7 +80,7 @@ class Hourly(val hour: LongArray, val v: FloatArray) {
     companion object {
         fun of(db: Sql, what: Air): Hourly {
             val f = listOf(what.need) + what.more; val h = ArrayList<Long>(); val v = ArrayList<Float>()
-            db.query("SELECT t / 3600, ${f.joinToString { "AVG(${it.col})" }} FROM obs WHERE ${what.need.col} IS NOT NULL GROUP BY t / 3600 ORDER BY t / 3600") { r -> while (r.next()) {
+            db.query("SELECT $HOURS, ${f.joinToString { "AVG(${it.col})" }} FROM obs WHERE ${what.need.col} IS NOT NULL GROUP BY $HOURS ORDER BY $HOURS") { r -> while (r.next()) {
                 fun g(i: Int) = if (i >= f.size || r.isNull(i + 1)) Float.NaN else r.getFloat(i + 1) / f[i].scale
                 val x = what.from(g(0), g(1), g(2)); if (!x.isNaN()) { h += r.getLong(0); v += x } } }
             return Hourly(h.toLongArray(), v.toFloatArray())
@@ -96,8 +96,8 @@ class Windy(val month: FloatArray, /** The commonest of 8 directions, -1 without
         fun of(db: Sql): Windy {
             val s = Array(13) { DoubleArray(24) }; val n = Array(13) { IntArray(24) }; val gust = FloatArray(12) { Float.NaN }; val d = Array(12) { IntArray(8) }
             val low = if (Units.celsius) -75f else -100f; val step = if (Units.celsius) 2.5f else 5f; val all = IntArray(60); val a = IntArray(60); val b = IntArray(60); val (one, two) = speeds
-            db.query("SELECT t / 3600, AVG(wind), MAX(gust), AVG(temp) FROM obs WHERE wind IS NOT NULL GROUP BY t / 3600") { r -> while (r.next()) {
-                val z = Instant.ofEpochSecond(r.getLong(0) * 3600).atZone(zone); val w = r.getFloat(1) / Field.WIND.scale; val m = z.monthValue - 1
+            db.query("SELECT $HOURS, AVG(wind), MAX(gust), AVG(temp) FROM obs WHERE wind IS NOT NULL GROUP BY $HOURS") { r -> while (r.next()) {
+                val z = Instant.ofEpochSecond(hourStart(r.getLong(0))).atZone(zone); val w = r.getFloat(1) / Field.WIND.scale; val m = z.monthValue - 1
                 for (k in intArrayOf(m, 12)) { s[k][z.hour] += w.toDouble(); n[k][z.hour]++ }
                 if (!r.isNull(2)) { val g = r.getFloat(2) / Field.GUST.scale; if (gust[m].isNaN() || g > gust[m]) gust[m] = g }
                 if (!r.isNull(3)) { val k = floor((Show.TEMP.to(r.getFloat(3) / Field.TEMP.scale) - low) / step).toInt(); if (k in 0 until 60) { all[k]++; if (w >= one) a[k]++; if (w >= two) b[k]++ } } } }

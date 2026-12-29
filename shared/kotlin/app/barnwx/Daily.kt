@@ -89,8 +89,23 @@ object Daily {
      */
     fun restarted(before: Long, now: Long, zone: ZoneId): Boolean = now - before > 900 && dayOf(now - 600, zone) > dayOf(before, zone)
 
-    /** How much a counter that is at [v] at [now] has gone up since [p], its value before and the time of it. */
-    private fun grown(p: Pair<Double, Long>?, v: Double, now: Long, zone: ZoneId): Double = if (p == null) 0.0 else if (v < p.first || restarted(p.second, now, zone)) v else v - p.first
+    /** Follows a day counter from reading to reading, in the order of time; [p] is its value before the first and the time of it. */
+    class Counter(private val zone: ZoneId, p: Pair<Double, Long>? = null) {
+        private var was = p?.first ?: Double.NaN; private var at = p?.second ?: 0L; private var start = 0L; private var end = 0L
+        private var old = false          // the last reading was past midnight and still had the old day's count
+        /** What the last reading added fell before midnight, all or most of it: it is the day's before the reading's. */
+        var early = false; private set
+        /** How much the counter, now at [v], has gone up since the reading before. */
+        fun next(v: Double, t: Long): Double {
+            if (t !in start until end) { val d = dayOf(t, zone); start = midnight(d, zone); end = midnight(d.plusDays(1), zone) }
+            val known = !was.isNaN(); val soon = t - start <= 600
+            val again = known && (v < was || restarted(at, t, zone) || old && !soon && t - at > 900)
+            early = known && !again && at < start && start - at > t - start
+            old = soon && !again && if (known) (at < start || old) && (was > 0 || early) else t == start && v > 0
+            val by = if (!known) 0.0 else if (again) v else v - was
+            was = v; at = t; return by
+        }
+    }
 
     /** The counter's last value before [t] and its time, for the first increase of the window. */
     private fun before(db: Sql, f: Field, t: Long): Pair<Double, Long>? =
@@ -98,7 +113,7 @@ object Daily {
 
     private fun run(db: Sql, days: List<LocalDate>, zone: ZoneId) {
         val from = midnight(days.first(), zone); val to = midnight(days.last().plusDays(1), zone)
-        val r = load(db, from - 90000, to)             // a day and an hour earlier, for the 3 h and 24 h changes
+        val r = load(db, from - 90000, to + 601)       // a day and an hour earlier, for the 3 h and 24 h changes; and what is read just after midnight of the day before
         fun index(t: Long) = r.t.binarySearch(t).let { if (it >= 0) it else -it - 1 }
         // value per 5-minute slot; a later reading in the same slot wins
         fun slots(f: Field) = HashMap<Long, Double?>(r.t.size * 2).also { m -> for (i in r.t.indices) m[r.t[i] / 300] = if (r.has(f, i)) r[f, i] else null }
@@ -114,24 +129,25 @@ object Daily {
             if (temps.isEmpty()) { db.exec("DELETE FROM daily WHERE day = ?", key(day)); continue }
 
             var rain = 0.0; var strikes = 0.0; var near: Double? = null; var wet = 0L; var spell = 0L; var lastWet: Long? = null; var lightning = false; var gauge = false
-            var prevRain = before(db, Field.RDAY, start); var prevStrike = before(db, Field.LDAY, start)
-            for (i in a until b) {
-                if (r.has(Field.RDAY, i)) {
-                    gauge = true
-                    val v = r[Field.RDAY, i]; val p = prevRain
-                    val inc = grown(p, v, r.t[i], zone)
-                    prevRain = v to r.t[i]; rain += inc
+            val rained = Counter(zone, before(db, Field.RDAY, start)); val struck = Counter(zone, before(db, Field.LDAY, start))
+            // the first reading of the next day can have the last rain of this one, as this day's first can have that of the day before
+            val tail = index(end + 601); var moreRain = true; var moreStrikes = true
+            for (i in a until tail) {
+                val after = i >= b
+                if (r.has(Field.RDAY, i) && moreRain) {
+                    if (after) moreRain = false else gauge = true
+                    val up = rained.next(r[Field.RDAY, i], r.t[i]); val inc = if (rained.early == after) up else 0.0
+                    rain += inc
                     if (inc > 0) {                      // a wet spell: rain tips no more than 30 minutes apart, or hours that follow each other
                         val last = lastWet
                         if (last == null || r.t[i] - last > apart) spell = r.t[i]
                         lastWet = r.t[i]; wet = max(wet, (r.t[i] - spell) / 60 + each)
                     }
                 }
-                if (r.has(Field.LDAY, i)) {
-                    lightning = true
-                    val v = r[Field.LDAY, i]; val p = prevStrike
-                    val inc = grown(p, v, r.t[i], zone)
-                    prevStrike = v to r.t[i]; strikes += inc
+                if (r.has(Field.LDAY, i) && moreStrikes) {
+                    if (after) moreStrikes = false else lightning = true
+                    val up = struck.next(r[Field.LDAY, i], r.t[i]); val inc = if (struck.early == after) up else 0.0
+                    strikes += inc
                     if (inc > 0 && r.has(Field.LDIST, i)) near = min(near ?: 99.0, r[Field.LDIST, i])
                 }
             }
