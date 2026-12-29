@@ -99,6 +99,8 @@ val gustLimits = listOf(Limit(58f, "Severe from", Tone.BAD))
 val strikeLimits = listOf(Limit(10f, "Can strike here within", Tone.BAD))
 /** EPA's advice against mold indoors, percent. */
 val dampLimits = listOf(Limit(60f, "Mold risk over", Tone.NOTE))
+/** Carbon dioxide indoors, ppm. 1000: Health Canada's limit for the mean of a day, and where the German Environment Agency says to air the room; 2000: what that agency calls unacceptable; 5000: the US limit for a working day. */
+val carbonLimits = listOf(Limit(1000f, "Caution over", Tone.NOTE), Limit(2000f, "Unacceptable over", Tone.WARN), Limit(5000f, "Workplace limit", Tone.BAD))
 /** The steps of the US air quality index as micrograms per cubic meter, in the words of the front card (Conditions.kt). For PM2.5 they are EPA's since May 2024; before, "moderate" began over 12 and the last step was 150.4.
  *  EPA means them for the mean of 24 hours, so a short peak over one is not yet a day like that. */
 val dustLimits = steps(9f, 35.4f, 55.4f, 125.4f)

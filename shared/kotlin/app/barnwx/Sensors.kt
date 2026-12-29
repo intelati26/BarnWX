@@ -93,8 +93,8 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
         r.last(Field.AQI).takeIf { !it.isNaN() }?.let { "AQI ${it.toInt()}, 24 h mean ${num(r.last(Field.PM25D), 1)}" } }
     add("pm25in", "Indoor PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), from = 0f, least = 10f, limits = dustLimits)
     add("pm10", "Indoor PM10", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), from = 0f, least = 10f, limits = coarseLimits)
-    add("co2", "Indoor CO\u2082", Show.PLAIN, "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), least = 200f)
-    add("co2x", "CO\u2082 meter", Show.PLAIN, "ppm", 0, if (Places.indoors(Places.METER)) "airin" else "air", s("CO\u2082", 1, Field.CO2X), least = 200f)
+    add("co2", "Indoor CO\u2082", Show.PLAIN, "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), least = 200f, limits = carbonLimits)
+    add("co2x", "CO\u2082 meter", Show.PLAIN, "ppm", 0, if (Places.indoors(Places.METER)) "airin" else "air", s("CO\u2082", 1, Field.CO2X), least = 200f, limits = if (Places.indoors(Places.METER)) carbonLimits else emptyList())
     add("tair", "Air sensor temperature", warm, F, 1, "airin", s("Temperature", 1, Field.TAIR), least = 5f, limits = freezing)
     add("rhair", "Air sensor humidity", Show.PLAIN, "%", 0, "airin", s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f, limits = dampLimits)
     for (n in 1..10) {
