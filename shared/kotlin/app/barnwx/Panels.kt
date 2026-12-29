@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -126,7 +127,7 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
         }
         if (p.empty(r)) { Text("No readings from this sensor", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)); return@Column }
         val vals = remember(p, r) { p.series.map { it.get(r) } }
-        val band = remember(p, r) { p.band?.let { usual(r, it) } }; val scale = remember(p, r) { scaleFor(p, vals, band) }; val limits = p.reached(scale).map { it to it.tone.ink() }
+        val band = remember(p, r) { p.band?.let { usual(r, it) } }; val times = tallness(p.id); val tall = times.floatValue; val close = tall > 1f; val marks = marksFor(tall); val scale = remember(p, r, close, marks) { if (close) p.close(vals, marks) else scaleFor(p, vals, band) }; val limits = p.reached(scale).map { it to it.tone.ink() }
         val at = cursor.value
         val i = if (at == null || at < r.from || at > r.to) -1 else nearest(r.t, at)
         FlowRow(Modifier.padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -143,7 +144,8 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
                 Canvas(Modifier.size(14.dp, 8.dp)) { limitLine(col, 0f, size.width, size.height / 2) }
                 Text(" " + p.name(l), color = c.soft, fontSize = 12.sp) } }
         }
-        Plot(p, r, vals, band, scale, limits, i, c) { cursor.value = it }
+        Plot(p, r, vals, band, scale, limits, i, c, USUAL * tall) { cursor.value = it }
+        Grip(times, USUAL)
     }
 }
 
@@ -166,14 +168,21 @@ internal fun scaleFor(p: Panel, vals: List<FloatArray>, band: List<Triple<Long, 
     return scaleOf(vals + listOfNotNull(band?.flatMap { listOf(it.second, it.third) }?.toFloatArray()), p.least, p.from, p.show) ?: Scale(listOf(0f, 1f))
 }
 
+/** The scale of a graph that is stretched: around the values alone, so that small changes show. Bars still begin at zero, and directions and states keep theirs. */
+internal fun Panel.close(vals: List<FloatArray>, marks: Int): Scale = if (direction || words != null) scaleFor(this, vals)
+    else if (series.any { it.mark == Mark.BAR }) scaleOf(vals, least, from, show, marks) ?: scaleFor(this, vals)
+    else closeScale(vals, if (from != null && to != null) (to - from) / 20 else least / 4, from, to, show, marks) ?: scaleFor(this, vals)
+/** How tall a graph is until it is stretched. */
+private val USUAL = 128.dp
+
 @Composable
-private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, band: List<Triple<Long, Float, Float>>?, scale: Scale, limits: List<Pair<Limit, Color>>, at: Int, c: Look, pick: (Long?) -> Unit) {
+private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, band: List<Triple<Long, Float, Float>>?, scale: Scale, limits: List<Pair<Limit, Color>>, at: Int, c: Look, height: androidx.compose.ui.unit.Dp, pick: (Long?) -> Unit) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 11.sp, color = c.soft)
     val hours = remember(r.from, r.to) { axis(r.from, r.to) }
     val left = Beside; val room = with(LocalDensity.current) { left.toPx() }; var width by remember { mutableIntStateOf(1) }
     Canvas(
-        Modifier.fillMaxWidth().height(128.dp).pointed(r) { x -> pick(x?.let { timeAt(r, it, room, width.toFloat()) }) }.onSizeChanged { width = it.width }
+        Modifier.fillMaxWidth().height(height).pointed(r) { x -> pick(x?.let { timeAt(r, it, room, width.toFloat()) }) }.onSizeChanged { width = it.width }
             .pointerInput(r) { val l = left.toPx(); detectTapGestures { pick(timeAt(r, it.x, l, size.width.toFloat())) } }
             .pointerInput(r) { val l = left.toPx(); detectHorizontalDragGestures { e, _ -> e.consume(); pick(timeAt(r, e.position.x, l, size.width.toFloat())) } }
     ) {
@@ -181,7 +190,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, band: List<Tripl
         val lo = scale.lo; val span = (r.to - r.from).toFloat()
         fun x(t: Long) = l + w * (t - r.from) / span
         fun y(v: Float) = top + h * (1 - scale.up(v))
-        band?.let { all -> val path = Path(); all.forEachIndexed { i, (t, _, b) -> if (i == 0) path.moveTo(x(t), y(b)) else path.lineTo(x(t), y(b)) }; all.asReversed().forEach { (t, a, _) -> path.lineTo(x(t), y(a)) }; path.close(); drawPath(path, c.usual) }
+        band?.let { all -> val path = Path(); all.forEachIndexed { i, (t, _, b) -> if (i == 0) path.moveTo(x(t), y(b)) else path.lineTo(x(t), y(b)) }; all.asReversed().forEach { (t, a, _) -> path.lineTo(x(t), y(a)) }; path.close(); clipRect(l, top, size.width, top + h) { drawPath(path, c.usual) } }
         levels(measurer, style, c.grid, scale.marks, l, ::y) { v -> if (p.direction) compass(v % 360f) else if (p.words != null) p.text(v) else scale.say(v) }
         times(measurer, style, c.grid, hours, l, top, top + h, ::x)
         limits.forEach { (q, col) -> limitLine(col, l, size.width, y(q.at)) }

@@ -39,14 +39,22 @@ fun fitted(lo: Float, hi: Float, floor: Boolean = false, least: Int = 3): Scale 
 fun fitted(lo: Float, hi: Float, show: Show, floor: Boolean = false, least: Int = 3): Scale =
     fitted(show.to(lo), show.to(hi), floor, least).let { s -> Scale(show.back(s.lo), show.back(s.hi), s.marks.map(show::back), show) }
 
-/** The scale for all of [values], at least [least] tall; from [from] up if that is given. Null without a value. */
-fun scaleOf(values: List<FloatArray>, least: Float, from: Float? = null, show: Show = Show.PLAIN): Scale? {
+/** The scale for all of [values], at least [least] tall and with [marks] marks or more; from [from] up if that is given. Null without a value. */
+fun scaleOf(values: List<FloatArray>, least: Float, from: Float? = null, show: Show = Show.PLAIN, marks: Int = 3): Scale? {
     var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
     for (a in values) for (v in a) if (!v.isNaN()) { if (v < lo) lo = v; if (v > hi) hi = v }
     if (lo > hi) return null
-    if (from != null) return fitted(from, max(hi, from + least), show, true)
+    if (from != null) return fitted(from, max(hi, from + least), show, true, marks)
     if (hi - lo < least) { val m = (hi + lo) / 2; lo = m - least / 2; hi = m + least / 2 }
-    return fitted(lo, hi, show)
+    return fitted(lo, hi, show, least = marks)
+}
+/** The scale for [values] alone, for a graph that is stretched to show small changes: it need not start at [from] or end at [to], but never goes past them. */
+fun closeScale(values: List<FloatArray>, least: Float, from: Float?, to: Float?, show: Show, marks: Int): Scale? {
+    val all = values.flatMap { v -> v.filter { !it.isNaN() } }; if (all.isEmpty()) return null; var lo = all.min(); var hi = all.max()
+    if (hi - lo < least) { val m = (hi + lo) / 2; lo = m - least / 2; hi = m + least / 2 }
+    if (to != null && hi > to && all.max() <= to) { lo -= hi - to; hi = to }; if (from != null && lo < from && all.min() >= from) { hi = max(hi, from + least); lo = from }
+    val s = fitted(lo, hi, show, from != null && lo == from, marks)
+    return if (from != null && s.lo < from && lo >= from) fitted(from, hi, show, true, marks) else s
 }
 
 /** The room for the numbers beside a graph, above it and for the times under it. */

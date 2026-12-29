@@ -226,12 +226,12 @@ private fun Source(p: Past, name: String?) = Text(if (name == null) "From your s
 
 /** The frame every graph here shares: [n] places across, a scale over [values] in the unit that [show] gives them, [names] under their places, and the place picked by finger or mouse. */
 @Composable
-internal fun Frame(n: Int, values: List<Float>, names: List<Pair<Int, String>>, at: MutableState<Int?>, unit: String, zero: Boolean = false, tall: Int = 220, show: Show = Show.PLAIN, draw: DrawScope.(x: (Int) -> Float, y: (Float) -> Float, w: Float) -> Unit) {
-    val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
-    val yt = remember(values) { val v = values.filter { !it.isNaN() }; var lo = v.minOrNull() ?: 0f; var hi = v.maxOrNull() ?: 1f; if (zero) lo = min(0f, lo); if (hi - lo < 1e-3f) hi = lo + 1; fitted(lo, hi, show, zero && lo == 0f, 4) }
+internal fun Frame(n: Int, values: List<Float>, names: List<Pair<Int, String>>, at: MutableState<Int?>, unit: String, zero: Boolean = false, tall: Int = 220, show: Show = Show.PLAIN, draw: DrawScope.(x: (Int) -> Float, y: (Float) -> Float, w: Float) -> Unit) = Column {
+    val times = tallness(); val marks = max(4, marksFor(times.floatValue)); val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
+    val yt = remember(values, marks) { val v = values.filter { !it.isNaN() }; var lo = v.minOrNull() ?: 0f; var hi = v.maxOrNull() ?: 1f; if (zero) lo = min(0f, lo); if (hi - lo < 1e-3f) hi = lo + 1; fitted(lo, hi, show, zero && lo == 0f, marks) }
     val left = with(LocalDensity.current) { 40.dp.toPx() }; var width by remember { mutableIntStateOf(1) }
     fun place(x: Float) = floor((x - left) / ((width - left) / n)).toInt().coerceIn(0, n - 1)
-    Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(tall.dp).pointed(n) { at.value = it?.let(::place) }.onSizeChanged { width = it.width }
+    Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(tall.dp * times.floatValue).pointed(n) { at.value = it?.let(::place) }.onSizeChanged { width = it.width }
         .pointerInput(n) { detectTapGestures { at.value = place(it.x) } }.pointerInput(n) { detectHorizontalDragGestures { e, _ -> e.consume(); at.value = place(e.position.x) } }) {
         val top = 6.dp.toPx(); val h = size.height - top - 18.dp.toPx(); val w = (size.width - left) / n
         val x = { i: Int -> left + (i + 0.5f) * w }; val y = { v: Float -> top + h * (1 - yt.up(v)) }
@@ -241,6 +241,7 @@ internal fun Frame(n: Int, values: List<Float>, names: List<Pair<Int, String>>, 
         draw(x, y, w)
         at.value?.let { drawLine(c.ink, Offset(x(it), top), Offset(x(it), top + h), 1.dp.toPx()) }
     }
+    Grip(times, tall.dp)
 }
 internal fun DrawScope.curve(v: FloatArray, col: Color, w: Float, x: (Int) -> Float, y: (Float) -> Float) { val p = Path(); var on = false; v.forEachIndexed { i, f -> if (f.isNaN()) on = false else { if (on) p.lineTo(x(i), y(f)) else p.moveTo(x(i), y(f)); on = true } }; drawPath(p, col, style = Stroke(w.dp.toPx(), join = StrokeJoin.Round)) }
 internal fun DrawScope.band(lo: FloatArray, hi: FloatArray, col: Color, x: (Int) -> Float, y: (Float) -> Float) { val on = lo.indices.filter { !lo[it].isNaN() && !hi[it].isNaN() }; if (on.size < 2) return; val p = Path(); on.forEachIndexed { j, i -> if (j == 0) p.moveTo(x(i), y(hi[i])) else p.lineTo(x(i), y(hi[i])) }; on.reversed().forEach { p.lineTo(x(it), y(lo[it])) }; p.close(); drawPath(p, col) }

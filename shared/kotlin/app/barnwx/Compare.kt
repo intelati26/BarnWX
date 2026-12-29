@@ -210,12 +210,12 @@ private fun DrawScope.line(r: Readings, v: FloatArray, col: Color, w: Dp, x: (Lo
 /** The frame both graphs share: scale, days, nights and the cursor. [draw] gets the ways to place a time and a value, and where the room of [under] begins. */
 @Composable
 private fun Chart(r: Readings, height: Dp, t0: Long, t1: Long, nights: List<Pair<Long, Long>>, cursor: MutableState<Long?>, values: List<FloatArray>, least: Float, show: Show, under: Dp = 0.dp,
-                  draw: DrawScope.(TextMeasurer, TextStyle, (Long) -> Float, (Float) -> Float, Float) -> Unit) {
-    val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
-    val scale = remember(values.toList()) { scaleOf(values, least, show = show) ?: Scale(listOf(0f, least)) }; val names = remember(t0, t1) { axis(t0, t1) }
+                  draw: DrawScope.(TextMeasurer, TextStyle, (Long) -> Float, (Float) -> Float, Float) -> Unit) = Column {
+    val times = tallness("area " + show.name); val close = times.floatValue > 1f; val marks = marksFor(times.floatValue); val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
+    val scale = remember(values.toList(), close, marks) { scaleOf(values, if (close) least / 4 else least, show = show, marks = marks) ?: Scale(listOf(0f, least)) }; val names = remember(t0, t1) { axis(t0, t1) }
     val left = with(androidx.compose.ui.platform.LocalDensity.current) { Beside.toPx() }; var width by remember { mutableIntStateOf(1) }
     fun time(x: Float) = t0 + ((t1 - t0) * ((x - left) / (width - left)).coerceIn(0f, 1f)).toLong()
-    Canvas(Modifier.fillMaxWidth().height(height + under).pointed(r) { cursor.value = it?.let(::time) }.onSizeChanged { width = it.width }
+    Canvas(Modifier.fillMaxWidth().height(height * times.floatValue + under).pointed(r) { cursor.value = it?.let(::time) }.onSizeChanged { width = it.width }
         .pointerInput(r) { detectTapGestures { cursor.value = time(it.x) } }.pointerInput(r) { detectHorizontalDragGestures { e, _ -> e.consume(); cursor.value = time(e.position.x) } }) {
         val top = Above.toPx(); val h = size.height - top - Under.toPx() - under.toPx()
         val x = { t: Long -> left + (size.width - left) * (t - t0) / (t1 - t0) }; val y = { v: Float -> top + h * (1 - scale.up(v)) }
@@ -224,4 +224,5 @@ private fun Chart(r: Readings, height: Dp, t0: Long, t1: Long, nights: List<Pair
         draw(m, style, x, y, top + h + 19.dp.toPx())
         cursor.value?.let { val i = nearest(r.t, it); if (i >= 0) drawLine(c.ink, Offset(x(r.t[i]), top), Offset(x(r.t[i]), top + h), 1.dp.toPx()) }
     }
+    Grip(times, height)
 }

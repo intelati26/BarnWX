@@ -409,14 +409,15 @@ fun areaMonths(gaps: List<AreaHour>): List<AreaMonth> {
 }
 
 @Composable
-private fun MonthGraph(m: List<AreaMonth>) {
+private fun MonthGraph(m: List<AreaMonth>) = Column {
+    val times = tallness()
     val c = look(); val measurer = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
     val lines = listOf(Triple("Nights", c.s1, m.map { Show.GAP.to(it.night) }), Triple("Afternoons", c.s2, m.map { Show.GAP.to(it.afternoon) }), Triple("Dew point", c.s3, m.map { Show.GAP.to(it.dew) })).filter { l -> l.third.any { !it.isNaN() } }
-    val all = lines.flatMap { it.third }.filter { !it.isNaN() }; if (all.isEmpty()) return
-    val lo = floor(minOf(all.min(), -1f)).toInt(); val hi = ceil(maxOf(all.max(), 1f)).toInt(); val step = if (hi - lo > 12) 4 else if (hi - lo > 6) 2 else 1
+    val all = lines.flatMap { it.third }.filter { !it.isNaN() }; if (all.isEmpty()) return@Column
+    val lo = floor(minOf(all.min(), -1f)).toInt(); val hi = ceil(maxOf(all.max(), 1f)).toInt(); val step = if (times.floatValue >= 2f) 1 else if (hi - lo > 12) 4 else if (hi - lo > 6) 2 else 1
     Text("Monthly average against the area, ${Show.TEMP.short}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
     Row(verticalAlignment = Alignment.CenterVertically) { lines.forEach { (n, col, _) -> Canvas(Modifier.size(14.dp, 3.dp)) { drawRect(col) }; Text(" $n   ", color = c.soft, fontSize = 11.sp) } }
-    Canvas(Modifier.fillMaxWidth().height(150.dp).padding(top = 4.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(150.dp * times.floatValue).padding(top = 4.dp)) {
         val left = 28.dp.toPx(); val bottom = size.height - 16.dp.toPx(); val top = 6.dp.toPx(); val w = (size.width - left - 8.dp.toPx()) / maxOf(1, m.size - 1)
         fun y(v: Float) = bottom - (v - lo) / (hi - lo) * (bottom - top)
         for (v in lo..hi) if (v % step == 0) { drawLine(if (v == 0) c.soft else c.grid, Offset(left, y(v.toFloat())), Offset(size.width, y(v.toFloat())), 1.dp.toPx())
@@ -426,6 +427,7 @@ private fun MonthGraph(m: List<AreaMonth>) {
         lines.forEach { (_, col, v) -> v.forEachIndexed { i, a -> if (!a.isNaN()) {
             drawCircle(col, 2.5.dp.toPx(), Offset(left + i * w, y(a))); if (i > 0 && !v[i - 1].isNaN()) drawLine(col, Offset(left + (i - 1) * w, y(v[i - 1])), Offset(left + i * w, y(a)), 2.dp.toPx()) } } }
     }
+    Grip(times, 150.dp)
 }
 
 /** The gap in one hour of the day: the average, and the middle 8 of 10. */
@@ -452,13 +454,14 @@ private fun ByHour(gaps: List<AreaHour>) {
 
 /** Every hour's difference against how warm it was: a tilt means the station swings more or less than the area. */
 @Composable
-private fun Scatter(gaps: List<AreaHour>) {
+private fun Scatter(gaps: List<AreaHour>) = Column {
+    val times = tallness(); val marks = marksFor(times.floatValue)
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft); val f = remember(gaps) { fit(gaps) }
-    val across = remember(gaps) { fitted(gaps.minOf { it.area }, gaps.maxOf { it.area }, Show.TEMP).marks }; val up = remember(gaps) { fitted(minOf(0f, gaps.minOf { it.gap }), maxOf(0f, gaps.maxOf { it.gap }), Show.GAP) }
+    val across = remember(gaps) { fitted(gaps.minOf { it.area }, gaps.maxOf { it.area }, Show.TEMP).marks }; val up = remember(gaps, marks) { fitted(minOf(0f, gaps.minOf { it.gap }), maxOf(0f, gaps.maxOf { it.gap }), Show.GAP, least = marks) }
     val a = gaps.minOf { it.area } - 1; val b = gaps.maxOf { it.area } + 1; val lo = up.lo; val hi = up.hi
     Text("Every hour's difference, by how warm the area was, ${Show.TEMP.short}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
     Marks { Tag(c.s2, "Best line"); Tag(c.mute, "19 in 20 hours", "${off(Show.GAP.to(f.lo), 1)} to ${Show.GAP.off(f.hi, 1)}") }
-    Canvas(Modifier.fillMaxWidth().padding(top = 4.dp).height(210.dp)) {
+    Canvas(Modifier.fillMaxWidth().padding(top = 4.dp).height(210.dp * times.floatValue)) {
         val left = 34.dp.toPx(); val foot = 16.dp.toPx(); val top = 6.dp.toPx(); val w = size.width - left - 8.dp.toPx(); val h = size.height - top - foot
         fun x(v: Float) = left + w * (v - a) / (b - a)
         fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
@@ -470,6 +473,7 @@ private fun Scatter(gaps: List<AreaHour>) {
         fun line(v: Float) = (f.base + (f.slope - 1) * v).coerceIn(lo, hi)
         drawLine(c.s2, Offset(x(a), y(line(a))), Offset(x(b), y(line(b))), 2.5.dp.toPx())
     }
+    Grip(times, 210.dp)
     Text("On average ${words(f.bias)}; a typical hour differs by ${Show.GAP(f.typical, 1)}. " + (if (f.slope > 1.005f) "Your station swings more: " else if (f.slope < 0.995f) "Your station swings less: " else "Both swing alike: ") + "${num(f.slope * 10, 1)}\u00B0 for every 10\u00B0 there.", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
 }
 

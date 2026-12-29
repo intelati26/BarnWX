@@ -121,13 +121,14 @@ private fun DrawScope.frame(m: TextMeasurer, style: TextStyle, grid: Color, mark
 }
 
 @Composable
-private fun YearGraph(days: List<Day>, n: Normals?, range: Pair<Float, Float>, point: (Day?) -> Unit, open: (LocalDate) -> Unit) {
+private fun ColumnScope.YearGraph(days: List<Day>, n: Normals?, range: Pair<Float, Float>, point: (Day?) -> Unit, open: (LocalDate) -> Unit) {
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
     var width by remember { mutableIntStateOf(1) }; val left0 = with(LocalDensity.current) { Left.toPx() }
     fun near(x: Float, within: Int): Day? { val s = ((x - left0) / (width - left0) * SLOTS).toInt(); return days.minByOrNull { abs(slot(it.date) - s) }?.takeIf { abs(slot(it.date) - s) <= within } }
-    Canvas(Modifier.fillMaxWidth().height(170.dp).onSizeChanged { width = it.width }.pointed(days) { x -> point(x?.let { near(it, 1) }) }
+    val times = tallness("year"); val tall = times.floatValue          // one for all years: they are compared by eye
+    Canvas(Modifier.fillMaxWidth().height(170.dp * tall).onSizeChanged { width = it.width }.pointed(days) { x -> point(x?.let { near(it, 1) }) }
         .pointerInput(days) { detectTapGestures { at -> near(at.x, 5)?.let { open(it.date) } } }) {          // a day is narrower than a finger
-        val (bottom, top) = range; val marks = (-10..10).map { if (Units.celsius) Show.TEMP.back(it * 10f) else it * 20f }.filter { it in bottom..top }; val y = { v: Float, h: Float -> (h * (top - v) / (top - bottom)) }
+        val (bottom, top) = range; val fine = if (tall >= 2f) 2 else 1; val marks = (-10 * fine..10 * fine).map { if (Units.celsius) Show.TEMP.back(it * 10f / fine) else it * 20f / fine }.filter { it in bottom..top }; val y = { v: Float, h: Float -> (h * (top - v) / (top - bottom)) }
         val h = frame(m, style, c.grid, marks, y) { Show.TEMP.n(it) }
         val left = Left.toPx(); val step = (size.width - left) / SLOTS; val x = { s: Int -> left + (s + 0.5f) * step }
         if (n != null) {
@@ -142,11 +143,12 @@ private fun YearGraph(days: List<Day>, n: Normals?, range: Pair<Float, Float>, p
             drawLine(color, Offset(x(slot(d.date)), a), Offset(x(slot(d.date)), maxOf(b, a + 1f)), (step * 0.75f).coerceAtLeast(1f))
         }
     }
+    Grip(times, 170.dp)
 }
 
 /** Rain added up from the start of each year; the newest two years in color, earlier ones gray. */
 @Composable
-private fun RainGraph(years: List<Pair<Int, List<Day>>>) {
+private fun ColumnScope.RainGraph(years: List<Pair<Int, List<Day>>>) {
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
     val lines = remember(years) { years.map { (y, days) -> var sum = 0f; y to days.filter { !it.rain.isNaN() }.sortedBy { it.day }.map { sum += it.rain; slot(it.date) to sum } }.filter { it.second.isNotEmpty() } }
     val color = { i: Int -> when (i) { 0 -> c.s1; 1 -> c.s2; else -> c.mute } }
@@ -160,8 +162,8 @@ private fun RainGraph(years: List<Pair<Int, List<Day>>>) {
                 (if (first.dayOfYear > 1) ", from ${first.format(short)}" else ""), color = c.soft, fontSize = 12.sp)
         }
     }
-    val scale = remember(lines) { fitted(0f, maxOf(1f, lines.maxOf { it.second.last().second }), Show.RAIN, true) }
-    Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(150.dp)) {
+    val times = tallness("year rain"); val marks = marksFor(times.floatValue); val scale = remember(lines, marks) { fitted(0f, maxOf(1f, lines.maxOf { it.second.last().second }), Show.RAIN, true, marks) }
+    Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(150.dp * times.floatValue)) {
         val y = { v: Float, h: Float -> h * (1 - v / scale.hi) }
         val h = frame(m, style, c.grid, scale.marks, y, scale::say)
         val left = Left.toPx(); val step = (size.width - left) / SLOTS
@@ -170,4 +172,5 @@ private fun RainGraph(years: List<Pair<Int, List<Day>>>) {
             drawPath(p, color(i), style = Stroke(2.dp.toPx()))
         }
     }
+    Grip(times, 150.dp)
 }
