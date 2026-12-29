@@ -47,6 +47,8 @@ private val speeds = listOf(Field.WIND, Field.WIND2, Field.WIND10)
 
 private fun s(label: String, slot: Int, f: Field, mark: Mark = Mark.LINE) = Series(label, slotColor(slot), mark, f) { it[f] }
 private fun Readings.has(f: Field) = !last(f).isNaN()
+/** Beside an air graph: the air quality [index], where there is one, and the [mean] of 24 hours, which is what most of its limits are for. */
+private fun airNote(r: Readings, index: Field?, mean: Field, dec: Int = 1): String? = listOfNotNull(index?.takeIf { r.has(it) }?.let { "AQI ${r.last(it).toInt()}" }, mean.takeIf { r.has(it) }?.let { "24 h mean ${num(r.last(it), dec)}" }).joinToString().ifEmpty { null }
 private val leakWords = listOf("OK", "leak", "offline"); private val switchWords = listOf("off", "on")
 
 /**
@@ -90,11 +92,10 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     }
     add("tin", "Indoor temperature", warm, F, 1, "in", s("Temperature", 1, Field.TIN), s("Feels like", 2, Field.FEELSIN), s("Dew point", 3, Field.DEWIN), least = 5f, limits = freezing)
     add("rhin", "Indoor humidity", Show.PLAIN, "%", 0, "in", s("Humidity", 1, Field.RHIN), from = 0f, to = 100f, limits = dampLimits)
-    add("pm25", "Fine particles, PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "air", s("Outdoor", 1, Field.PM25), from = 0f, least = 10f, limits = dustLimits) { r ->
-        r.last(Field.AQI).takeIf { !it.isNaN() }?.let { "AQI ${it.toInt()}, 24 h mean ${num(r.last(Field.PM25D), 1)}" } }
-    add("pm25in", "Indoor PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), from = 0f, least = 10f, limits = dustLimits)
-    add("pm10", "Indoor PM10", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), from = 0f, least = 10f, limits = coarseLimits)
-    add("co2", "Indoor CO\u2082", Show.PLAIN, "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), least = 200f, limits = carbonLimits)
+    add("pm25", "Fine particles, PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "air", s("Outdoor", 1, Field.PM25), from = 0f, least = 10f, limits = dustLimits) { airNote(it, Field.AQI, Field.PM25D) }
+    add("pm25in", "Indoor PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), from = 0f, least = 10f, limits = dustLimits) { airNote(it, Field.AQIN, Field.PM25IND) ?: airNote(it, Field.AQII, Field.PM25ID) }
+    add("pm10", "Indoor PM10", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), from = 0f, least = 10f, limits = coarseLimits) { airNote(it, Field.AQI10, Field.PM10IND) }
+    add("co2", "Indoor CO\u2082", Show.PLAIN, "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), least = 200f, limits = carbonLimits) { airNote(it, null, Field.CO2IND, 0) }
     add("co2x", "CO\u2082 meter", Show.PLAIN, "ppm", 0, if (Places.indoors(Places.METER)) "airin" else "air", s("CO\u2082", 1, Field.CO2X), least = 200f, limits = if (Places.indoors(Places.METER)) carbonLimits else emptyList())
     add("tair", "Air sensor temperature", warm, F, 1, "airin", s("Temperature", 1, Field.TAIR), least = 5f, limits = freezing)
     add("rhair", "Air sensor humidity", Show.PLAIN, "%", 0, "airin", s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f, limits = dampLimits)
