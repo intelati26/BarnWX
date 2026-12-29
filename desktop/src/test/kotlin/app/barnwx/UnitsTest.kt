@@ -38,4 +38,6 @@ class UnitsTest {
     @Test fun clocks() { val t = java.time.LocalDate.of(2026, 7, 1).atTime(15, 5).atZone(zone).toEpochSecond(); use(); assertEquals("3:05 PM", clockTime(t)); assertEquals("3 PM", hourName(t - 300)); assertEquals("12 AM", hourOf(0))
         use("24"); assertEquals("15:05", clockTime(t)); assertEquals("15:00", hourName(t - 300)); assertEquals("00:00", hourOf(0)) }
     @Test fun restInTheHeat() { assertNull(rest(79.9f)); assertNull(rest(Float.NaN)); assertEquals(listOf(15, 30, 40, 45), listOf(80f, 85f, 88f, 90f).map(::rest)) }
+    /** An inch is 25.4 mm by definition, so odd quarters of an inch end in exactly half a tenth of a mm, which rounds up. */
+    @Test fun halvesRoundUp() { use("mm"); assertEquals(listOf("6.4 mm", "19.1 mm", "31.8 mm", "44.5 mm"), listOf(0.25f, 0.75f, 1.25f, 1.75f).map { Show.RAIN(it, 2) }) }
 }

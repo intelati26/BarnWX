@@ -96,7 +96,7 @@ object Record {
         val ends = FloatArray(5); val n = IntArray(5); var s = 0.0; var k = 0
         for (x in w) { s += x.toDouble(); while (k < 4 && s > all * (k + 1) / 5 + 1e-6) k++; ends[k] = x; n[k]++ }
         for (j in 1 until 5) if (n[j] == 0) ends[j] = ends[j - 1]
-        var big = 0; s = 0.0; for (x in w.asReversed()) { if (s >= all / 2) break; s += x.toDouble(); big++ }
+        var big = 0; s = 0.0; for (x in w.asReversed()) { if (s >= all / 2 - 1e-6) break; s += x.toDouble(); big++ }
         val whole = r.indices.filter { !r[it].isNaN() }.groupingBy { p.on[it] / 10000 }.eachCount().filter { it.value >= 330 }.keys.maxOrNull() ?: 0; val now = IntArray(5); var sum = 0f
         for (i in r.indices) if (p.on[i] / 10000 == whole && r[i] >= 0.0095f) { sum += r[i]; now[(0 until 5).firstOrNull { r[i] <= ends[it] } ?: 4]++ }
         return Fifths(ends, FloatArray(5) { n[it] / years }, whole, now, sum, w.size / years, big / years, (all / years).toFloat())

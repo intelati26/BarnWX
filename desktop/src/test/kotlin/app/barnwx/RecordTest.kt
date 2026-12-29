@@ -39,7 +39,7 @@ class RecordTest {
         val h = Record.sets(p, Value.HIGH); assertEquals(31, h.high[2]); assertEquals(366, h.high.sum()); assertEquals(31, Record.sets(p, Value.LOW).low[5]); assertEquals(0, Record.sets(p, Value.RAIN).high.sum()) }
     @Test fun halfTheRainOnFewDays() {
         val p = past(day(2023, 1, 1), day(2025, 12, 31)) { d -> listOf(50f, 40f, if (d.dayOfMonth == 1) 3f else if (d.dayOfMonth <= 11) 0.1f else 0f, 0f) }; val f = Record.fifths(p)!!
-        assertEquals(48f, f.total, 0.2f); assertEquals(132f, f.wet, 0.5f); assertEquals(8f, f.half, 0.4f); assertEquals(3f, f.ends[4]); assertEquals(0.1f, f.ends[0]); assertEquals(2025, f.year); assertEquals(132, f.now.sum()); assertEquals(132f, f.days.sum(), 0.5f) }
+        assertEquals(48f, f.total, 0.2f); assertEquals(132f, f.wet, 0.5f); assertEquals(8f, f.half, 0.2f); assertEquals(3f, f.ends[4]); assertEquals(0.1f, f.ends[0]); assertEquals(2025, f.year); assertEquals(132, f.now.sum()); assertEquals(132f, f.days.sum(), 0.5f) }
     @Test fun trends() { assertEquals(0.5f, Record.trend((1..40).map { Study.Year(1980 + it, 50 + it * 0.05f, 365, false) }), 0.001f); assertTrue(Record.trend((1..20).map { Study.Year(it, 1f, 365, false) }).isNaN()) }
     @Test fun aDrySpell() {
         val p = past(day(2026, 1, 1), day(2026, 3, 1)) { d -> listOf(50f, 40f, if (d.dayOfYear == 10 || d.dayOfYear == 31) 0.01f else 0f, 0f) }; val s = Study.spells(p, Ask(Value.RAIN, Way.DAYS, false, 0.01f)); assertEquals(listOf(9, 20, 29), s.map { it.days }) }

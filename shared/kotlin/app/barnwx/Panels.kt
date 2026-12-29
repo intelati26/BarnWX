@@ -39,7 +39,8 @@ fun hourName(t: Long): String = Instant.ofEpochSecond(t).atZone(zone).format(if 
 fun hourOf(h: Int): String = java.time.LocalTime.of(h, 0).format(if (Units.day24) clock24 else hour)
 /** "3:05 PM" or "15:05". */
 fun clockTime(t: Long): String = Instant.ofEpochSecond(t).atZone(zone).format(if (Units.day24) clock24 else clock)
-fun num(v: Float, dec: Int): String = if (v.isNaN()) "-" else "%.${dec}f".format(java.util.Locale.US, v).let { if (it.toFloat() == 0f) it.removePrefix("-") else it }
+/** Rounded from the number as it is written, halves up: 6.35 is kept as 6.3499999, and still is 6.4. */
+fun num(v: Float, dec: Int): String = if (v.isNaN()) "-" else (if (v.isInfinite()) "$v" else java.math.BigDecimal(v.toString()).setScale(dec, java.math.RoundingMode.HALF_UP).toPlainString()).let { if (it.toFloat() == 0f) it.removePrefix("-") else it }
 fun compass(d: Float): String = if (d.isNaN()) "-" else listOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")[(d / 22.5f).roundToInt() % 16]
 
 class Look(val page: Color, val card: Color, val ink: Color, val soft: Color, val grid: Color, val s1: Color, val s2: Color, val s3: Color, val mute: Color)
