@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
@@ -33,6 +34,15 @@ const val watchNote = "A notification when a sensor passes a limit, or rises or 
     val context = LocalContext.current; val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current; var off by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(owner) { owner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { off = !Notes.allowed(context) } }
     if (off) androidx.compose.material3.TextButton({ context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)) }) { androidx.compose.material3.Text("Android does not let BarnWX show notifications. Open its settings") }
+}
+
+/** The notification with the current weather, on or off. */
+@Composable fun NowNoteChoice(db: Sql) {
+    val c = look(); val context = LocalContext.current.applicationContext
+    androidx.compose.material3.Text("Weather in a notification", color = c.ink, fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+    androidx.compose.material3.Text("The temperature in the status bar, and what it feels like, humidity, wind and today's rain in a silent notification. About once a minute while the app is open; with it closed about every 15 minutes, as often as Android allows, and later when it saves power.", color = c.soft, fontSize = 13.sp)
+    androidx.compose.material3.Button({ NowNote.set(db, !NowNote.on); Thread { Widget.draw(context) }.start() }) { androidx.compose.material3.Text(if (NowNote.on) "Turn off" else "Turn on") }
+    if (NowNote.on) NotesBlocked()
 }
 
 /** Phones show how far a page is scrolled by themselves. */

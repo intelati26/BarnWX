@@ -48,6 +48,8 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Your own front page**: cards in any order and size, or hidden. Warnings always show.
 - **Picked graphs**: any graphs together under one time marker, and the station beside an airport and nearby stations.
 - **Taller graphs**: a handle under each, with a scale closer around the readings.
+- **Live feed**: readings about once a minute while the app is open, over Ambient's Realtime API. Shown, not stored.
+- **Weather in a notification**, with the temperature in the status bar.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next

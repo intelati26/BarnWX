@@ -75,6 +75,36 @@ object Live {
         }
     }
 
+    /** Whether readings come in as the station sends them. */
+    var streaming by mutableStateOf(false)
+        private set
+
+    /** Takes in every reading as the station sends it, about one a minute, while the app can be seen. Without this line everything still works, every 5 minutes. */
+    @Composable
+    fun Listen(db: Sql, changed: () -> Unit) {
+        val tell by rememberUpdatedState(changed); val owner = LocalLifecycleOwner.current
+        LaunchedEffect(db, asked, owner) { owner.repeatOnLifecycle(Lifecycle.State.STARTED) { listen(db) { tell() } } }
+    }
+    /** Runs until it is cancelled or the keys are refused; [first] is how long it waits after a break, in milliseconds, twice as long each time up to 5 minutes. */
+    internal suspend fun listen(db: Sql, first: Long = 10_000, tell: () -> Unit) {
+        if (!withContext(Dispatchers.IO) { Airport.home(db) == null && keyed(db) }) return
+        val server = withContext(Dispatchers.IO) { db.query("SELECT v FROM meta WHERE k = 'stream_server'") { if (it.next()) it.getString(0) else null } } ?: Stream.SERVER          // set only by tests
+        var wait = first
+        while (true) {
+            // the first update finds out which station it is; until then there is nothing to compare a reading with
+            val id = withContext(Dispatchers.IO) { Settings.get(db, STATION) }; if (id == null) { delay(first); continue }
+            try { coroutineScope {
+                val news = kotlinx.coroutines.channels.Channel<JsonObject>(kotlinx.coroutines.channels.Channel.CONFLATED); val on = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+                launch { for (x in on) { streaming = true; wait = first } }
+                launch { for (o in news) heard(o, id)?.let { latest = it; tell() } }
+                Stream.listen(server, key(db, APP_KEY).orEmpty(), key(db, API_KEY).orEmpty(), { on.trySend(Unit) }) { news.trySend(it) }
+            } } catch (e: Stream.Refused) { return } catch (e: IOException) { logBench("live feed: ${e.why}") } finally { streaming = false }
+            delay(wait + Random.nextLong(wait / 4 + 1)); wait = minOf(wait * 2, 300_000)
+        }
+    }
+    /** A reading from the live feed, if it is this station's and newer than the one shown. */
+    internal fun heard(o: JsonObject, station: String): Pair<Long, Array<Long?>>? = if ((o["macAddress"] as? JsonPrimitive)?.contentOrNull != station) null else parse(JsonArray(listOf(o))).firstOrNull()?.takeIf { it.first > (latest?.first ?: 0) }
+
     /** A download of older readings: back to a day, or to the start of the record. */
     class Want(val back: LocalDate?, val area: Boolean = false)          // area: URMA's hours instead of the station's readings
     /** The download running or last run. */

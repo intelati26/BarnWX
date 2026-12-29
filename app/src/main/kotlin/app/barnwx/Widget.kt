@@ -30,7 +30,7 @@ class Widget : AppWidgetProvider() {
 
     companion object {
         /** Redraws every widget and keeps the background update going; does nothing when there is no widget. */
-        fun draw(context: Context) = try { Refresh.keep(context.applicationContext); all(context) } catch (e: Exception) { logBench("widget: $e") }          // nobody asked for it just now: it must not bring the app down
+        fun draw(context: Context) = try { Refresh.keep(context.applicationContext); Notes.current(context.applicationContext); all(context) } catch (e: Exception) { logBench("widget: $e") }          // nobody asked for it just now: it must not bring the app down
 
         private fun all(context: Context) {
             val app = context.applicationContext
@@ -100,7 +100,7 @@ class Widget : AppWidgetProvider() {
     }
 }
 
-/** Fetches new readings about every 15 minutes (the shortest Android allows) while there is a widget to show them or an alert to look after, then redraws the one and checks the other. */
+/** Fetches new readings about every 15 minutes (the shortest Android allows) while there is a widget or notification to show them or an alert to look after, then redraws the ones and checks the other. */
 class Refresh : JobService() {
     private var work: Job? = null
 
@@ -126,7 +126,7 @@ class Refresh : JobService() {
         /** Starts it where it is needed, or ends it. Android forgets it after a forced stop, and after a restart unless it is told to keep it. */
         fun keep(context: Context) {
             val jobs = context.getSystemService(JobScheduler::class.java); val widgets = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, Widget::class.java)).isNotEmpty()
-            if (!widgets && !Watch.any(Db.shared(PhonePlace(context)).sql)) { jobs.cancel(ID); return }
+            val sql = Db.shared(PhonePlace(context)).sql; if (!widgets && !Watch.any(sql) && !NowNote.wanted(sql)) { jobs.cancel(ID); return }
             if (jobs.getPendingJob(ID)?.isPersisted != true) jobs.schedule(JobInfo.Builder(ID, ComponentName(context, Refresh::class.java))
                 .setPeriodic(15 * 60_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
         }
