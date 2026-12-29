@@ -91,6 +91,8 @@ class Panel(val id: String, val title: String, val show: Show, val unit: String,
 class Limit(val at: Float, val name: String, val tone: Tone, val dec: Int = 0)
 /** Water freezes at this, °F. */
 val freezing = listOf(Limit(32f, "Freezing at", Tone.COLD))
+/** What it feels like, °F: where the National Weather Service's wind chill chart begins to warn of frostbite, and the steps of its heat index, which is for the shade. Its advisories are not here: each office sets its own. */
+val feelsLimits = listOf(Limit(-19f, "Frostbite in 30 min at", Tone.COLD), Limit(80f, "Caution from", Tone.NOTE), Limit(90f, "Extreme caution from", Tone.WARN), Limit(103f, "Danger from", Tone.BAD), Limit(125f, "Extreme danger from", Tone.WORST))
 /** The steps of the UV index, by the World Health Organization and EPA. */
 val uvLimits = listOf(Limit(3f, "Moderate from", Tone.NOTE), Limit(6f, "High from", Tone.WARN), Limit(8f, "Very high from", Tone.BAD), Limit(11f, "Extreme from", Tone.WORST))
 /** A gust of 50 knots makes a thunderstorm a severe one (National Weather Service), mph. */

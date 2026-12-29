@@ -75,6 +75,7 @@ The packaged database only seeds the app: a newer build adds readings it lacks a
 - If the stored readings cannot be opened, the app says why. A damaged file can be set aside to start again; it is renamed, never deleted.
 
 - Feels-like is the NWS wind chill (50 F or below, 3 mph or more) or heat index (80 F or above), using the mean wind of the last 10 minutes. It still steps by a few degrees when that wind crosses 3 mph, because the NWS formula starts there.
+- Dashed lines on a graph are published limits (EPA, National Weather Service, Health Canada and others; listed in `Panels.kt`), drawn only where the graph already reaches them. EPA's particle steps and Health Canada's CO₂ limit are meant for the mean of a day. The frostbite times are read off the NWS wind chill chart by temperature and wind.
 - The cloudless sky is Haurwitz's formula (1945) times a correction by sun height and time of year, taken from the clear days. The sun's height is worked out for the long-record station in use, not for your own position. A 100% day is as sunny as your usual clear day.
 - If your station's pressure offset was wrong for a while, set `PRESSURE_FROM` (environment or `tools/local.cfg`) to leave the earlier readings out. This applies to the packaged database only, not to readings the app downloads itself.
 - Timings go to logcat, tag `BENCH`; `--ez bench true` also scrolls the day cards and logs frame times.

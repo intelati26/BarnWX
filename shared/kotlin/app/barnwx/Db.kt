@@ -27,15 +27,19 @@ class Readings(val from: Long, val to: Long, val t: LongArray, private val v: Ar
     fun lastWhole(f: Field): Long = whole[f] ?: 0
     fun last(f: Field): Float = v[f.ordinal].lastOrNull { !it.isNaN() } ?: Float.NaN
 
-    /** Feels-like from the mean wind of the last 10 minutes: Ambient's own value follows each raw wind reading, so it saws up and down. */
-    val feels10: FloatArray by lazy {
+    /** The mean wind of the last 10 minutes; NaN without any. */
+    private val wind10: FloatArray by lazy {
         val w = get(Field.WIND)
         FloatArray(size) { i ->
             var s = 0f; var n = 0; var j = i
             while (j >= 0 && t[i] - t[j] <= 600) { if (!w[j].isNaN()) { s += w[j]; n++ }; j-- }
-            feelsLike(get(Field.TEMP)[i], get(Field.RH)[i], if (n == 0) 0f else s / n)
+            if (n == 0) Float.NaN else s / n
         }
     }
+    /** Feels-like from the mean wind of the last 10 minutes: Ambient's own value follows each raw wind reading, so it saws up and down. */
+    val feels10: FloatArray by lazy { FloatArray(size) { i -> feelsLike(get(Field.TEMP)[i], get(Field.RH)[i], wind10[i].let { if (it.isNaN()) 0f else it }) } }
+    /** The fewest minutes in which skin could freeze at any of these readings; null when it never would within 30. */
+    val frostbite: Int? by lazy { t.indices.mapNotNull { frostbite(get(Field.TEMP)[it], wind10[it]) }.minOrNull() }
 
     /** Heat stress (WBGT) worked out from the other sensors (Heat). */
     val heat: FloatArray by lazy { Heat.line(this) }
@@ -184,6 +188,11 @@ class Db internal constructor(place: Place) {
         out
     }
 }
+
+/** The warmest air, °F, in which skin freezes in 30, 10 and 5 minutes at a wind of 5, 10, 15 and so on to 60 mph: read off the National Weather Service's wind chill chart, whose columns are 5 degrees apart. */
+private val skin = listOf(30 to intArrayOf(-10, -5, 0, 0, 0, 5, 5, 5, 5, 5, 10, 10), 10 to intArrayOf(-35, -25, -20, -15, -10, -10, -5, -5, -5, -5, 0, 0), 5 to intArrayOf(-99, -99, -40, -35, -30, -25, -20, -20, -15, -15, -15, -10))
+/** Minutes in which bare skin can freeze, 30, 10 or 5, at an air temperature of [t] °F and a [wind] in mph; null when it takes longer or there is no wind to speak of. It goes by both: the same wind chill freezes faster in a strong wind. */
+fun frostbite(t: Float, wind: Float): Int? { if (t.isNaN() || !(wind >= 3f)) return null; val k = (Math.round(wind / 5) - 1).coerceIn(0, 11); return skin.lastOrNull { t <= it.second[k] && it.second[k] > -99 }?.first }
 
 /** NWS wind chill at 50 F or below with wind of 3 mph or more, NWS (Rothfusz) heat index at 80 F or above, else the air temperature. F, %, mph. */
 fun feelsLike(t: Float, rh: Float, wind: Float): Float {

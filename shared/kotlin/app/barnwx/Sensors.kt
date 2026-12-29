@@ -64,6 +64,7 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     val usual = Climate.normals; val newest = Area.last          // read here, so that the graph is drawn again when there are more hours
     add("temp", "Temperature", warm, F, 1, "temp", s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2), need = Field.TEMP) { it.feels10 }, s("Dew point", 3, Field.DEW), *(if (Area.on && Area.hours.first.isNotEmpty()) arrayOf(Series("Area", slotColor(0), need = Field.TEMP, extra = true, loose = newest.let { Area.guessed }) { Area.line(it.t, on = true) }) else emptyArray()), least = 5f, limits = freezing, band = usual?.let { n -> { d -> n.low(d) to n.high(d) } }) { r ->
         if (usual == null || today == null) null else "gray: normal low to high" + if (r.to - r.from > 2 * 86400) "" else ", ${warm.n(usual.low(today))} to ${warm(usual.high(today))}" }
+    add("feels", "Feels like", warm, F, 1, "temp", Series("Wind chill or heat index", slotColor(2), need = Field.TEMP) { it.feels10 }, least = 5f, limits = feelsLimits) { r -> r.frostbite?.let { "skin can freeze in $it min" } }
     val near = Neighbors.picks
     if (near.isNotEmpty()) add("neighbors", "Yours and nearby", warm, F, 1, "temp", Series("Yours", slotColor(1), need = Field.TEMP) { if (Neighbors.covers(it)) it[Field.TEMP] else FloatArray(it.size) { Float.NaN } },
         *near.mapIndexed { k, p -> Series(p.name, pickColor(k), need = Field.TEMP) { Neighbors.line(p.id, it.t) } }.toTypedArray(), least = 5f, hideWhenEmpty = true, limits = freezing)
