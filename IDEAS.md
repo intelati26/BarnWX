@@ -47,6 +47,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Highs**: the low, high and average of every sensor by day, week, month and year, with when.
 - **Your own front page**: cards in any order and size, or hidden. Warnings always show.
 - **Picked graphs**: any graphs together under one time marker, and the station beside an airport and nearby stations.
+- **What a graph shows, and a picture of it**: a tap on the legend hides a line, and any graph, or all the picked ones, can be shared as a PNG.
 - **Taller graphs**: a handle under each, with a scale closer around the readings.
 - **Live feed**: readings about once a minute while the app is open, over Ambient's Realtime API. Shown, not stored.
 - **Weather in a notification**, with the temperature in the status bar.
@@ -58,7 +59,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
    - holding a card to arrange the front page, and dragging it with a finger;
    - speed and scrolling, then a baseline profile;
    - an update from inside the app.
-2. **Plain CSV and graph pictures**, to share or use elsewhere. Backups are compressed CSV; only the station check can be shared as a picture.
+2. **Plain CSV**, to use elsewhere. Backups are compressed CSV.
 
 With 2 done, a single station misses nothing known from Ambient's own app (4.6.5, compared by its field names and Ambient's feature pages, not by using it). Left out on purpose: hourly and 10-day forecasts (see Scope); what needs a server or a community (text and email alerts, the feed, cameras, team accounts); more map layers (fires, tropical cyclones, river gauges).
 

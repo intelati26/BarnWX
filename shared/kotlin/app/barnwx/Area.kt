@@ -413,10 +413,11 @@ private fun MonthGraph(m: List<AreaMonth>) = Column {
     val times = tallness()
     val c = look(); val measurer = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
     val lines = listOf(Triple("Nights", c.s1, m.map { Show.GAP.to(it.night) }), Triple("Afternoons", c.s2, m.map { Show.GAP.to(it.afternoon) }), Triple("Dew point", c.s3, m.map { Show.GAP.to(it.dew) })).filter { l -> l.third.any { !it.isNaN() } }
-    val all = lines.flatMap { it.third }.filter { !it.isNaN() }; if (all.isEmpty()) return@Column
+    val shot = LocalShot.current; val sift = remember(shot) { shot?.sift ?: Sift() }; SideEffect { shot?.name = "Against the area" }
+    val all = lines.filter { !sift.hidden(it.second) }.ifEmpty { lines }.flatMap { it.third }.filter { !it.isNaN() }; if (all.isEmpty()) return@Column
     val lo = floor(minOf(all.min(), -1f)).toInt(); val hi = ceil(maxOf(all.max(), 1f)).toInt(); val step = if (times.floatValue >= 2f) 1 else if (hi - lo > 12) 4 else if (hi - lo > 6) 2 else 1
     Text("Monthly average against the area, ${Show.TEMP.short}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-    Row(verticalAlignment = Alignment.CenterVertically) { lines.forEach { (n, col, _) -> Canvas(Modifier.size(14.dp, 3.dp)) { drawRect(col) }; Text(" $n   ", color = c.soft, fontSize = 11.sp) } }
+    Row(verticalAlignment = Alignment.CenterVertically) { lines.forEach { (n, col, _) -> Sifting(col) { Row(verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(14.dp, 3.dp)) { drawRect(col) }; Text(" $n   ", color = c.soft, fontSize = 11.sp) } } } }
     Canvas(Modifier.fillMaxWidth().height(150.dp * times.floatValue).padding(top = 4.dp)) {
         val left = 28.dp.toPx(); val bottom = size.height - 16.dp.toPx(); val top = 6.dp.toPx(); val w = (size.width - left - 8.dp.toPx()) / maxOf(1, m.size - 1)
         fun y(v: Float) = bottom - (v - lo) / (hi - lo) * (bottom - top)
@@ -424,8 +425,8 @@ private fun MonthGraph(m: List<AreaMonth>) = Column {
             val t = measurer.measure(if (v > 0) "+$v" else "$v".replace('-', '\u2212'), style); drawText(t, topLeft = Offset(left - t.size.width - 4.dp.toPx(), y(v.toFloat()) - t.size.height / 2)) }
         val every = ceil(m.size / 6f).toInt()
         m.forEachIndexed { i, x -> if (i % every == 0) { val t = measurer.measure(x.month.format(java.time.format.DateTimeFormatter.ofPattern(if (m.size > 12) "MMM yy" else "MMM")), style); val at = left + i * w - t.size.width / 2; if (at + t.size.width <= size.width) drawText(t, topLeft = Offset(maxOf(at, left - 6.dp.toPx()), bottom + 2.dp.toPx())) } }
-        lines.forEach { (_, col, v) -> v.forEachIndexed { i, a -> if (!a.isNaN()) {
-            drawCircle(col, 2.5.dp.toPx(), Offset(left + i * w, y(a))); if (i > 0 && !v[i - 1].isNaN()) drawLine(col, Offset(left + (i - 1) * w, y(v[i - 1])), Offset(left + i * w, y(a)), 2.dp.toPx()) } } }
+        with(Sifted(this, sift, c, null) { it }) { lines.forEach { (_, col, v) -> v.forEachIndexed { i, a -> if (!a.isNaN()) {
+            drawCircle(col, 2.5.dp.toPx(), Offset(left + i * w, y(a))); if (i > 0 && !v[i - 1].isNaN()) drawLine(col, Offset(left + (i - 1) * w, y(v[i - 1])), Offset(left + i * w, y(a)), 2.dp.toPx()) } } } }
     }
     Grip(times, 150.dp)
 }
@@ -455,7 +456,7 @@ private fun ByHour(gaps: List<AreaHour>) {
 /** Every hour's difference against how warm it was: a tilt means the station swings more or less than the area. */
 @Composable
 private fun Scatter(gaps: List<AreaHour>) = Column {
-    val times = tallness(); val marks = marksFor(times.floatValue)
+    val times = tallness(); val marks = marksFor(times.floatValue); val shot = LocalShot.current; val sift = remember(shot) { shot?.sift ?: Sift() }
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft); val f = remember(gaps) { fit(gaps) }
     val across = remember(gaps) { fitted(gaps.minOf { it.area }, gaps.maxOf { it.area }, Show.TEMP).marks }; val up = remember(gaps, marks) { fitted(minOf(0f, gaps.minOf { it.gap }), maxOf(0f, gaps.maxOf { it.gap }), Show.GAP, least = marks) }
     val a = gaps.minOf { it.area } - 1; val b = gaps.maxOf { it.area } + 1; val lo = up.lo; val hi = up.hi
@@ -465,13 +466,13 @@ private fun Scatter(gaps: List<AreaHour>) = Column {
         val left = 34.dp.toPx(); val foot = 16.dp.toPx(); val top = 6.dp.toPx(); val w = size.width - left - 8.dp.toPx(); val h = size.height - top - foot
         fun x(v: Float) = left + w * (v - a) / (b - a)
         fun y(v: Float) = top + h * (1 - (v - lo) / (hi - lo))
-        drawRect(c.usual, Offset(left, y(f.hi.coerceAtMost(hi))), androidx.compose.ui.geometry.Size(w, y(f.lo.coerceAtLeast(lo)) - y(f.hi.coerceAtMost(hi))))
+        with(Sifted(this, sift, c, null) { it }) { drawRect(c.usual, Offset(left, y(f.hi.coerceAtMost(hi))), androidx.compose.ui.geometry.Size(w, y(f.lo.coerceAtLeast(lo)) - y(f.hi.coerceAtMost(hi)))) }
         levels(m, style, c.grid, up.marks, left, ::y, left + w) { Show.GAP.off(it) }
         for (v in across) if (v in a..b) { val t = m.measure(Show.TEMP(v), style); drawText(t, topLeft = Offset((x(v) - t.size.width / 2).coerceAtMost(size.width - t.size.width), top + h + 2.dp.toPx())) }
         drawPoints(gaps.map { Offset(x(it.area), y(it.gap)) }, androidx.compose.ui.graphics.PointMode.Points, c.s1.copy(alpha = 0.18f), 2.5.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
         drawLine(c.soft, Offset(left, y(0f)), Offset(left + w, y(0f)), 1.5.dp.toPx())
         fun line(v: Float) = (f.base + (f.slope - 1) * v).coerceIn(lo, hi)
-        drawLine(c.s2, Offset(x(a), y(line(a))), Offset(x(b), y(line(b))), 2.5.dp.toPx())
+        with(Sifted(this, sift, c, null) { it }) { drawLine(c.s2, Offset(x(a), y(line(a))), Offset(x(b), y(line(b))), 2.5.dp.toPx()) }
     }
     Grip(times, 210.dp)
     Text("On average ${words(f.bias)}; a typical hour differs by ${Show.GAP(f.typical, 1)}. " + (if (f.slope > 1.005f) "Your station swings more: " else if (f.slope < 0.995f) "Your station swings less: " else "Both swing alike: ") + "${num(f.slope * 10, 1)}\u00B0 for every 10\u00B0 there.", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))

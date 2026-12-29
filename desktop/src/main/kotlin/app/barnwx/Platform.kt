@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import androidx.compose.ui.graphics.asSkiaBitmap
 import java.io.InputStream
 import java.io.OutputStream
 import java.sql.Connection
@@ -74,9 +75,12 @@ fun rememberFiles(onSave: (Saving) -> Unit, onOpen: (() -> InputStream) -> Unit)
 /** Saves a picture where the user says. */
 @Composable
 fun rememberGive(): suspend (String, ByteArray) -> Unit = { name, data ->
-    val d = FileDialog(null as Frame?, "Save station check", FileDialog.SAVE).apply { file = name; isVisible = true }
+    val d = FileDialog(null as Frame?, if (name.endsWith(".png")) "Save picture" else "Save station check", FileDialog.SAVE).apply { file = name; isVisible = true }
     d.file?.let { File(d.directory, it).writeBytes(data) }
 }
+
+/** A picture as the bytes of a PNG file. */
+fun androidx.compose.ui.graphics.ImageBitmap.png(): ByteArray = org.jetbrains.skia.Image.makeFromBitmap(asSkiaBitmap()).encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
 
 const val updateWord = "Open the download page"
 

@@ -123,6 +123,7 @@ internal fun Heat(cols: Int, rows: Int, across: List<Pair<Int, String>>, down: L
         var free = left - 20.dp.toPx(); across.forEach { (a, s) -> val t = ms.measure(s, style); val p = (left + a * w + (w - t.size.width) / 2).coerceAtMost(size.width - t.size.width); if (p >= free) { drawText(t, topLeft = Offset(p, size.height - t.size.height)); free = p + t.size.width + 4.dp.toPx() } }
         spot?.let { (a, b) -> drawRect(c.ink, Offset(left + a * w - 1.dp.toPx(), b * h - 1.dp.toPx()), Size(w + 1.dp.toPx(), h + 1.dp.toPx()), style = Stroke(1.5.dp.toPx())) }
     }
+    PictureLine()
 }
 /** From blue, the least, to red, the most. */
 @Composable internal fun warmth(lo: Float, hi: Float): (Float) -> Color { val dark = isDark(); return { v -> Color.hsl(225f * (1f - ((v - lo) / max(1e-3f, hi - lo)).coerceIn(0f, 1f)), 0.7f, if (dark) 0.42f else 0.62f) } }

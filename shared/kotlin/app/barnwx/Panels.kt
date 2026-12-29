@@ -51,7 +51,7 @@ fun num(v: Float, dec: Int): String = if (v.isNaN()) "-" else (if (v.isInfinite(
 fun compass(d: Float): String = if (d.isNaN()) "-" else listOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")[(d / 22.5f).roundToInt() % 16]
 
 class Look(val page: Color, val card: Color, val ink: Color, val soft: Color, val grid: Color, val s1: Color, val s2: Color, val s3: Color, val mute: Color)
-private val lightLook = Look(Color(0xFFF3F3F3), Color.White, Color(0xFF191919), Color(0xFF666666), Color(0xFFE3E3E3), Color(0xFF257DE0), Color(0xFFF47230), Color(0xFF00B894), Color(0xFFC9CDD1))
+internal val lightLook = Look(Color(0xFFF3F3F3), Color.White, Color(0xFF191919), Color(0xFF666666), Color(0xFFE3E3E3), Color(0xFF257DE0), Color(0xFFF47230), Color(0xFF00B894), Color(0xFFC9CDD1))
 private val darkLook = Look(Color.Black, Color(0xFF191919), Color(0xFFEFEFEF), Color(0xFF9C9C9C), Color(0xFF333333), Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFF55595D))
 // OLED: every surface truly black, so those pixels are off; cards are told apart by their outline
 private val oledLook = Look(Color.Black, Color.Black, Color(0xFFD6D6D6), Color(0xFF8E8E8E), Color(0xFF2A2A2A), Color(0xFF338CED), Color(0xFFE76624), Color(0xFF00A888), Color(0xFF44484B))
@@ -82,6 +82,8 @@ class Panel(val id: String, val title: String, val show: Show, val unit: String,
             val limits: List<Limit> = emptyList()) {
     /** The [limits] that are on a graph of this [scale]. It is never made taller for them: clean air would be a flat line at its foot. */
     fun reached(scale: Scale) = limits.filter { it.at > scale.lo && it.at <= scale.hi }
+    /** The same with only the series of these names. */
+    fun only(names: List<String>) = if (series.all { it.label in names }) this else Panel(id, title, show, unit, dec, series.filter { it.label in names }, tiles, from, to, least, direction, hideWhenEmpty, words, note, band, limits)
     fun name(l: Limit) = "${l.name} ${show.n(l.at, l.dec).removeSuffix(".0")}"
     val indoor get() = series.all { Places.indoors(it.need) }
     fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else show.n(v, dec)
@@ -116,8 +118,9 @@ fun Panel.empty(r: Readings) = series.all { q -> val v = q.get(r); var i = 0; wh
 
 /** One titled chart. [cursor] is the time picked on any panel, shared by all of them. */
 @Composable
-fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modifier = Modifier) {
-    val c = look()
+fun PanelView(whole: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modifier = Modifier) {
+    val c = look(); val hide = hidden(whole.id); val names = whole.series.map { it.label }; val shot = LocalShot.current; SideEffect { shot?.name = whole.title }
+    val left = names.filter { it !in hide }.ifEmpty { names }; val p = remember(whole, left) { whole.only(left) }
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Text(p.title, color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -125,26 +128,27 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
             Spacer(Modifier.weight(1f))
             remember(p, r) { p.note(r) }?.let { Text(it, color = c.soft, fontSize = 12.sp) }
         }
-        if (p.empty(r)) { Text("No readings from this sensor", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)); return@Column }
+        if (whole.empty(r)) { Text("No readings from this sensor", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)); return@Column }
         val vals = remember(p, r) { p.series.map { it.get(r) } }
-        val band = remember(p, r) { p.band?.let { usual(r, it) } }; val times = tallness(p.id); val tall = times.floatValue; val close = tall > 1f; val marks = marksFor(tall); val scale = remember(p, r, close, marks) { if (close) p.close(vals, marks) else scaleFor(p, vals, band) }; val limits = p.reached(scale).map { it to it.tone.ink() }
+        val band = remember(p, r) { p.band?.let { usual(r, it) } }; val times = tallness(p.id); val tall = times.floatValue; val close = tall > 1f; val marks = marksFor(tall); val scale = remember(p, r, close, marks) { if (close) p.close(vals, marks) else scaleFor(p, vals, band) }; val near = p.reached(scale); val limits = near.filter { it.name !in hide }.map { it to it.tone.ink() }; val all = remember(whole, r) { whole.series.map { it.get(r) } }
         val at = cursor.value
         val i = if (at == null || at < r.from || at > r.to) -1 else nearest(r.t, at)
         FlowRow(Modifier.padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            p.series.forEachIndexed { k, q ->
-                if (q.extra && vals[k].all { it.isNaN() }) return@forEachIndexed
-                val v = if (i >= 0) vals[k][i] else if (q.label == "Gust" && usualStep(r.t) >= Airport.STEP) vals[k].lastOrNull() ?: Float.NaN else vals[k].lastOrNull { !it.isNaN() } ?: Float.NaN          // an airport names a gust only when there is one
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            whole.series.forEachIndexed { k, q ->
+                if (q.extra && all[k].all { it.isNaN() }) return@forEachIndexed
+                val v = if (i >= 0) all[k][i] else if (q.label == "Gust" && usualStep(r.t) >= Airport.STEP) all[k].lastOrNull() ?: Float.NaN else all[k].lastOrNull { !it.isNaN() } ?: Float.NaN          // an airport names a gust only when there is one
+                Legend(hide, q.label, names) { Row(verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(8.dp)) { drawCircle(q.color(c)) }
                     Text(" ${q.label} ", color = c.soft, fontSize = 12.sp)
                     Text(p.text(v), color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                }
+                } }
             }
-            limits.forEach { (l, col) -> Row(verticalAlignment = Alignment.CenterVertically) {
+            near.forEach { l -> val col = l.tone.ink(); Legend(hide, l.name, names + near.map { it.name }) { Row(verticalAlignment = Alignment.CenterVertically) {
                 Canvas(Modifier.size(14.dp, 8.dp)) { limitLine(col, 0f, size.width, size.height / 2) }
-                Text(" " + p.name(l), color = c.soft, fontSize = 12.sp) } }
+                Text(" " + p.name(l), color = c.soft, fontSize = 12.sp) } } }
         }
         Plot(p, r, vals, band, scale, limits, i, c, USUAL * tall) { cursor.value = it }
+        if (shot?.taking == true) Text(stretchOf(r.from, r.to), color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
         Grip(times, USUAL)
     }
 }

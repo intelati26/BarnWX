@@ -179,10 +179,10 @@ private val LocalRow = staticCompositionLocalOf<ScrollState?> { null }
     LaunchedEffect(x) { x?.let { row?.scrollTo((it - before).roundToInt()) } }
     Text(text, color = if (on) look().ink else look().soft, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1,
         modifier = (if (row != null && first && x == null) Modifier.onGloballyPositioned { x = it.positionInParent().x } else Modifier).clickable(onClick = go).padding(horizontal = 8.dp, vertical = 10.dp)) }
-@Composable internal fun Head(text: String, note: String = "") = Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Text(text, color = look().ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); if (note.isNotEmpty()) Text(note, color = look().soft, fontSize = 12.sp) }
+@Composable internal fun Head(text: String, note: String = "") { val shot = LocalShot.current; SideEffect { shot?.name = text }; Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Text(text, color = look().ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); if (note.isNotEmpty()) Text(note, color = look().soft, fontSize = 12.sp) } }
 @Composable internal fun Small(text: String) = Text(text, color = look().soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-@Composable internal fun Tag(col: Color, text: String, value: String = "", dot: Boolean = false) = Row(verticalAlignment = Alignment.CenterVertically) {
-    Canvas(Modifier.size(12.dp, 8.dp)) { if (dot) drawCircle(col) else drawRect(col, Offset(0f, size.height / 2 - 1.5.dp.toPx()), Size(size.width, 3.dp.toPx())) }; Text(" $text ", color = look().soft, fontSize = 12.sp); if (value.isNotEmpty()) Text(value, color = look().ink, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+@Composable internal fun Tag(col: Color, text: String, value: String = "", dot: Boolean = false) = Sifting(col) { Row(verticalAlignment = Alignment.CenterVertically) {
+    Canvas(Modifier.size(12.dp, 8.dp)) { if (dot) drawCircle(col) else drawRect(col, Offset(0f, size.height / 2 - 1.5.dp.toPx()), Size(size.width, 3.dp.toPx())) }; Text(" $text ", color = look().soft, fontSize = 12.sp); if (value.isNotEmpty()) Text(value, color = look().ink, fontSize = 13.sp, fontWeight = FontWeight.Medium) } }
 @Composable internal fun Marks(content: @Composable FlowRowScope.() -> Unit) = FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), content = content)
 @Composable internal fun Cells(vararg cells: String, head: Boolean = false, go: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().then(if (go != null) Modifier.clickable(onClick = go) else Modifier).padding(vertical = 4.dp)) {
     cells.forEachIndexed { i, t -> Text(t, color = if (i == 0 || head) look().soft else look().ink, fontSize = if (head) 11.sp else 13.sp, textAlign = if (i == 0) TextAlign.Start else TextAlign.End, modifier = Modifier.weight(if (i == 0) 1.3f else 1f)) } }
@@ -228,7 +228,8 @@ private fun Source(p: Past, name: String?) = Text(if (name == null) "From your s
 @Composable
 internal fun Frame(n: Int, values: List<Float>, names: List<Pair<Int, String>>, at: MutableState<Int?>, unit: String, zero: Boolean = false, tall: Int = 220, show: Show = Show.PLAIN, draw: DrawScope.(x: (Int) -> Float, y: (Float) -> Float, w: Float) -> Unit) = Column {
     val times = tallness(); val marks = max(4, marksFor(times.floatValue)); val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
-    val yt = remember(values, marks) { val v = values.filter { !it.isNaN() }; var lo = v.minOrNull() ?: 0f; var hi = v.maxOrNull() ?: 1f; if (zero) lo = min(0f, lo); if (hi - lo < 1e-3f) hi = lo + 1; fitted(lo, hi, show, zero && lo == 0f, marks) }
+    val shot = LocalShot.current; val sift = remember(shot) { shot?.sift ?: Sift() }; val reach = remember(values) { Reach() }; val part = if (sift.any) reach.of { !sift.out(it, c) } else null          // what is left when some of it is hidden
+    val yt = remember(values, marks, part) { val v = part?.toList() ?: values.filter { !it.isNaN() }; var lo = v.minOrNull() ?: 0f; var hi = v.maxOrNull() ?: 1f; if (zero) lo = min(0f, lo); if (hi - lo < 1e-3f) hi = lo + 1; fitted(lo, hi, show, zero && lo == 0f, marks) }
     val left = with(LocalDensity.current) { 40.dp.toPx() }; var width by remember { mutableIntStateOf(1) }
     fun place(x: Float) = floor((x - left) / ((width - left) / n)).toInt().coerceIn(0, n - 1)
     Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(tall.dp * times.floatValue).pointed(n) { at.value = it?.let(::place) }.onSizeChanged { width = it.width }
@@ -238,7 +239,7 @@ internal fun Frame(n: Int, values: List<Float>, names: List<Pair<Int, String>>, 
         levels(m, style, c.grid, yt.marks, left, y) { yt.say(it) + unit }
         var free = left
         names.forEach { (i, s) -> val t = m.measure(s, style); val p = (x(i) - t.size.width / 2f).coerceAtMost(size.width - t.size.width); if (p >= free) { drawText(t, topLeft = Offset(p, top + h + 3.dp.toPx())); free = p + t.size.width + 5.dp.toPx() } }
-        draw(x, y, w)
+        draw(Sifted(this, sift, c, reach) { yt.lo + (yt.hi - yt.lo) * (1 - (it - top) / h) }, x, y, w); reach.done()
         at.value?.let { drawLine(c.ink, Offset(x(it), top), Offset(x(it), top + h), 1.dp.toPx()) }
     }
     Grip(times, tall.dp)
@@ -301,7 +302,10 @@ internal fun Pacing(p: Past, mine: Past, a: Ask, own: Boolean, note: String? = n
     fun t(v: Float) = amount(v, a.value, a.way)
     Card {
         Head(title(a) + ", so far", days(i, s.july))
-        Marks { Tag(c.s2, a.name(s.year), t(s.now[i])); if (me != null) Tag(c.s3, "Your station", t(me[i])); Tag(c.ink, if (s.years == 1) "The other year" else "Average", t(s.avg[i])); if (s.years >= 5) Tag(c.usualKey, "8 of 10 years", "${short(s.p10[i], a)} to ${short(s.p90[i], a)}") }
+        // whose year and average it is: beside the user's own line, "2026-27" could be either's
+        val town = if (own) null else plain(p.place).substringBefore(',')
+        Marks { Tag(c.s2, listOfNotNull(town, a.name(s.year)).joinToString(" "), t(s.now[i])); if (me != null) Tag(c.s3, "Your station", t(me[i])); Tag(c.ink, if (s.years == 1) "The other year" else if (town != null) "$town average" else "Average", t(s.avg[i]))
+            if (s.years >= 5) Tag(c.usualKey, "8 of 10 years", "${short(s.p10[i], a)} to ${short(s.p90[i], a)}"); if (s.years > 2) Tag(c.farKey, "All ${s.years} years", "${short(s.low[i], a)} to ${short(s.high[i], a)}") }
         Frame(366, listOf(*s.low.toTypedArray(), *s.high.toTypedArray(), *s.now.toTypedArray(), *(me ?: FloatArray(0)).toTypedArray()), monthNames(s.july), at, if (a.value.temp && a.way != Way.DAYS) "\u00B0" else "", !(a.value.temp && a.way != Way.DAYS), show = a.scale) { x, y, _ ->
             if (s.years > 2) { band(s.low, s.high, c.far, x, y); band(s.p10, s.p90, c.usual, x, y) }
             curve(s.avg, c.ink, 1.5f, x, y); me?.let { curve(it, c.s3, 2f, x, y) }; curve(s.now, c.s2, 2.5f, x, y)
@@ -322,7 +326,8 @@ private fun Range(p: Past, mine: Past, a: Ask, own: Boolean) {
     val n = if (own) Climate.normals else null; val normal = remember(n, a.value) { n?.let { FloatArray(366) { k -> val d = slotDate(k, false); when (a.value) { Value.HIGH -> it.high(d); Value.LOW -> it.low(d); else -> (it.high(d) + it.low(d)) / 2 } } } }
     Card {
         Head(a.value.label + " through the year", days(i, false))
-        Marks { Tag(c.s2, "$year", t(now[i])); if (me != null) Tag(c.s3, "Your station", t(me[i])); if (normal != null) Tag(c.s1, "Normal, 1991\u20132020", t(normal[i])); Tag(c.ink, if (own) "Your average" else "Average", t(u.mid[i])); Tag(c.usualKey, "8 of 10 days", "${t(u.p10[i])} to ${t(u.p90[i])}"); Tag(c.farKey, "Records", "${t(u.low[i])} to ${t(u.high[i])}") }
+        val town = if (own) null else plain(p.place).substringBefore(',')
+        Marks { Tag(c.s2, listOfNotNull(town, "$year").joinToString(" "), t(now[i])); if (me != null) Tag(c.s3, "Your station", t(me[i])); if (normal != null) Tag(c.s1, "Normal, 1991\u20132020", t(normal[i])); Tag(c.ink, if (own) "Your average" else "$town average", t(u.mid[i])); Tag(c.usualKey, "8 of 10 days", "${t(u.p10[i])} to ${t(u.p90[i])}"); Tag(c.farKey, "Records", "${t(u.low[i])} to ${t(u.high[i])}") }
         Frame(366, listOf(*u.low.toTypedArray(), *u.high.toTypedArray(), *(me ?: FloatArray(0)).toTypedArray(), *(normal ?: FloatArray(0)).toTypedArray()), monthNames(false), at, "\u00B0", show = Show.TEMP) { x, y, _ ->
             band(u.low, u.high, c.far, x, y); band(u.p10, u.p90, c.usual, x, y); curve(u.mid, c.ink, 1.5f, x, y); normal?.let { curve(it, c.s1, 2.5f, x, y) }
             me?.let { curve(it, c.s3, 1.2f, x, y) }; curve(now, c.s2, 1.2f, x, y)
@@ -483,6 +488,7 @@ private fun RoseView(r: Study.Rose, tall: Int = 300, more: String? = null) {
         for (t in rings.marks.drop(1)) { val s = m.measure(num(t, 0) + "%", style); val a = Math.toRadians(11.25); val q = hole + t * px; drawText(s, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - s.size.width / 2, mid.y - (cos(a) * q).toFloat() - s.size.height / 2)) }
         listOf("calm", num(r.calm, 0) + "%").forEachIndexed { k, s -> val t = m.measure(s, style.copy(color = c.ink)); drawText(t, topLeft = Offset(mid.x - t.size.width / 2, mid.y + (k - 1) * t.size.height)) }
     }
+    PictureLine()
     Small("${"%,d".format(java.util.Locale.US, r.n)} readings, average ${Show.WIND(r.mean, 1)}. Each wedge points to where the wind comes from; its length is how often. Tap one to read it. Calm is ${Show.WIND(Study.CALM, 1)} or less, as at airports, and has no direction.")
     more?.let { Small(it) }
 }

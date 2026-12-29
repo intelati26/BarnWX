@@ -175,6 +175,7 @@ internal fun MoistWind(h: Home, months: Set<Int>, hours: IntRange?) {
         for (t in rings.marks.drop(1)) { val s = ms.measure(num(t, 0) + "%", style); val a = Math.toRadians(11.25); val q = hole + t * px; drawText(s, topLeft = Offset(mid.x + (sin(a) * q).toFloat() - s.size.width / 2, mid.y - (cos(a) * q).toFloat() - s.size.height / 2)) }
         if (!r.calm.isNaN()) listOf("calm", Show.TEMP(r.calm)).forEachIndexed { k, s -> val t = ms.measure(s, style.copy(color = c.ink)); drawText(t, topLeft = Offset(mid.x - t.size.width / 2, mid.y + (k - 1) * t.size.height)) }
     }
+    PictureLine()
     Row(verticalAlignment = Alignment.CenterVertically) { Text("Driest ${Show.TEMP(lo)}  ", color = c.soft, fontSize = 12.sp); Canvas(Modifier.weight(1f).height(8.dp)) { drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(c.s2, c.mute, c.s1))) }; Text("  ${Show.TEMP(hi)} Most humid", color = c.soft, fontSize = 12.sp) }
     Small("Each wedge points to where the wind comes from. Its length is how often, its color the usual dew point then, also written around the edge${if (r.calm.isNaN()) "" else "; in the middle, that of calm air"}. Driest from the ${names[dry]}. ${count(r.n)} readings with wind. Tap a wedge to read it.")
 }

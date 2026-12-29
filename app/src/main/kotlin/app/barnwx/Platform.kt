@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import java.io.File
@@ -73,9 +74,12 @@ fun rememberGive(): suspend (String, ByteArray) -> Unit {
     val context = LocalContext.current.applicationContext
     return { name, data ->
         val f = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { File(outbox(context), name).apply { writeBytes(data) } }
-        give(context, f, "image/svg+xml", "Share station check")
+        if (name.endsWith(".png")) give(context, f, "image/png", "Share picture") else give(context, f, "image/svg+xml", "Share station check")
     }
 }
+/** A picture as the bytes of a PNG file. */
+fun androidx.compose.ui.graphics.ImageBitmap.png(): ByteArray { val b = asAndroidBitmap().let { if (it.config == android.graphics.Bitmap.Config.HARDWARE) it.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else it }
+    return java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
 
 /** The folder of files on their way to other apps. One may still be reading what was shared before: it is left for a day, and one of the same name is replaced whole. */
 private fun outbox(context: Context) = File(context.cacheDir, "backup").apply { mkdirs(); listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() } }

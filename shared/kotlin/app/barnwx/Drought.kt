@@ -287,6 +287,7 @@ private fun History(weeks: List<Week>, run: Rarity.Run?, open: (LocalDate) -> Un
         for (k in 0 until years) { val s = m.measure("${top - k}", style); drawText(s, topLeft = Offset(0f, k * t + (t - s.size.height) / 2)); drawLine(c.grid, Offset(left, (k + 1) * t), Offset(size.width, (k + 1) * t), 0.5.dp.toPx()) }
         by.forEach { (at, x) -> val l = if (own) model[x.date]?.let(Rarity::level) ?: 0 else x.level; val o = Offset(left + at.second * w, (top - at.first) * t + 1); if (l > 0) drawRect(dmShades[l - 1], o, Size(w + 0.3f, t - 2)); if (x.date == p.date) drawRect(c.ink, o, Size(w, t - 2), style = Stroke(1.5.dp.toPx())) }
     }
+    PictureLine()
     val names = listOf("Driest 30%", "20%", "10%", "5%", "2%")
     Marks { dmShades.forEachIndexed { k, col -> Tag(col, if (own) names[k] else "D$k", "", true) } }; Small("January on the left, December on the right. Tap a week to read it.")
     Text("Map and discussion of ${p.date.format(dayYear)}", color = c.s1, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { open(p.date) }.padding(vertical = 10.dp))

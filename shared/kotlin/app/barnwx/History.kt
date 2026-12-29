@@ -191,5 +191,6 @@ internal fun Damp(h: Home, months: Set<Int>, hours: IntRange?) {
         val step = r.step * if (n > 16) 4 else 2; for (a in 0..n) if ((r.from + a * r.step).mod(step) == 0f) { val t = ms.measure("${edge(a)}\u00B0", style); drawText(t, topLeft = Offset(left + a * w - t.size.width / 2, size.height - t.size.height)) }
         drawRect(c.ink, Offset(left + i * w - gap, top + (9 - k) * hh - gap), Size(w + gap, hh + gap), style = Stroke(1.5.dp.toPx()))
     }
+    PictureLine()
     Small("Temperature across, humidity up. Darker blue or brighter: more often. The bars add up each column and row. Average ${Show.TEMP(r.temp, 1)} and ${num(r.rh, 0)}%, ${"%,d".format(java.util.Locale.US, r.n)} readings. Tap a square to read it.")
 }

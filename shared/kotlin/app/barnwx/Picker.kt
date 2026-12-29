@@ -91,6 +91,15 @@ internal fun offered(all: List<Panel>, seen: Set<Field>): List<Panel> = besides(
 @Composable
 internal fun PickBar(db: Sql) = Row { Choice("All graphs", !GraphPicks.on) { GraphPicks.only(db, false) }; Choice("Picked" + if (GraphPicks.ids.isEmpty()) "" else " (${GraphPicks.ids.size})", GraphPicks.on) { GraphPicks.only(db, true) } }
 
+/** The picked graphs, one under the other, and a picture of them all. */
+@Composable
+internal fun Stack(r: Readings, n: Int, graphs: @Composable () -> Unit) {
+    Column { val shot = rememberShot(); SideEffect { shot.name = "graphs" }
+    if (n > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { if (shot.said.isNotEmpty()) Small(shot.said); MakePicture(text = "PNG of all $n", shot = shot) }
+    Column(Modifier.taken(shot)) { CompositionLocalProvider(LocalShot provides shot) { graphs(); if (shot.taking) Text(stretchOf(r.from, r.to), color = look().soft, fontSize = 12.sp, modifier = Modifier.padding(10.dp)) } }
+    }
+}
+
 /** What can be picked; folded away once something is. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

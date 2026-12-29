@@ -149,9 +149,9 @@ private fun Pick(text: String, on: Boolean, go: () -> Unit) = Text(text, color =
 private fun Step(text: String, on: Boolean, go: () -> Unit) = Text(text, color = if (on) look().ink else look().grid, fontSize = 26.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(56.dp).clickable(on, onClick = go).padding(vertical = 2.dp))
 
 @Composable
-private fun Key(col: Color, text: String, value: String = "") = Row(verticalAlignment = Alignment.CenterVertically) {
+private fun Key(col: Color, text: String, value: String = "") = Sifting(col) { Row(verticalAlignment = Alignment.CenterVertically) {
     Canvas(Modifier.size(12.dp, 3.dp)) { drawRect(col) }; Text(" $text ", color = look().soft, fontSize = 12.sp); if (value.isNotEmpty()) Text(value, color = look().ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-}
+} }
 
 @Composable
 private fun Graphs(a: Against, span: Int, dew: Boolean, t0: Long, t1: Long, cursor: MutableState<Long?>) {
@@ -212,7 +212,8 @@ private fun DrawScope.line(r: Readings, v: FloatArray, col: Color, w: Dp, x: (Lo
 private fun Chart(r: Readings, height: Dp, t0: Long, t1: Long, nights: List<Pair<Long, Long>>, cursor: MutableState<Long?>, values: List<FloatArray>, least: Float, show: Show, under: Dp = 0.dp,
                   draw: DrawScope.(TextMeasurer, TextStyle, (Long) -> Float, (Float) -> Float, Float) -> Unit) = Column {
     val times = tallness("area " + show.name); val close = times.floatValue > 1f; val marks = marksFor(times.floatValue); val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
-    val scale = remember(values.toList(), close, marks) { scaleOf(values, if (close) least / 4 else least, show = show, marks = marks) ?: Scale(listOf(0f, least)) }; val names = remember(t0, t1) { axis(t0, t1) }
+    val shot = LocalShot.current; val sift = remember(shot) { shot?.sift ?: Sift() }; val reach = remember(values.toList()) { Reach() }; val part = if (sift.any) reach.of { !sift.out(it, c) } else null
+    val scale = remember(values.toList(), close, marks, part) { scaleOf(part?.let { listOf(floatArrayOf(it.first, it.second)) } ?: values, if (close) least / 4 else least, show = show, marks = marks) ?: Scale(listOf(0f, least)) }; val names = remember(t0, t1) { axis(t0, t1) }
     val left = with(androidx.compose.ui.platform.LocalDensity.current) { Beside.toPx() }; var width by remember { mutableIntStateOf(1) }
     fun time(x: Float) = t0 + ((t1 - t0) * ((x - left) / (width - left)).coerceIn(0f, 1f)).toLong()
     Canvas(Modifier.fillMaxWidth().height(height * times.floatValue + under).pointed(r) { cursor.value = it?.let(::time) }.onSizeChanged { width = it.width }
@@ -221,7 +222,7 @@ private fun Chart(r: Readings, height: Dp, t0: Long, t1: Long, nights: List<Pair
         val x = { t: Long -> left + (size.width - left) * (t - t0) / (t1 - t0) }; val y = { v: Float -> top + h * (1 - scale.up(v)) }
         nights.forEach { (a, b) -> drawRect(c.mute.copy(alpha = 0.18f), Offset(x(a), top), Size(x(b) - x(a), h)) }
         levels(m, style, c.grid, scale.marks, left, y) { scale.say(it) + "\u00B0" }; times(m, style, c.grid, names, left, top, top + h, x)
-        draw(m, style, x, y, top + h + 19.dp.toPx())
+        draw(Sifted(this, sift, c, reach) { scale.lo + (scale.hi - scale.lo) * (1 - (it - top) / h) }, m, style, x, y, top + h + 19.dp.toPx()); reach.done()
         cursor.value?.let { val i = nearest(r.t, it); if (i >= 0) drawLine(c.ink, Offset(x(r.t[i]), top), Offset(x(r.t[i]), top + h), 1.dp.toPx()) }
     }
     Grip(times, height)

@@ -88,14 +88,14 @@ fun LazyGridScope.degreePage(h: Home, v: Value) {
     item(key = "totals") { Card { Totals(h, v) } }
     item(key = "daily") { Card { Daily(h, v) } }
     item(key = "pace") { val mine = remember(h) { Past.mine(h.days) }; val near = nearRecord(h)
-        Pacing(near ?: mine, mine, Ask(v, Way.TOTAL, true, 0f), near == null, near?.let { "Orange, the average and the gray: ${it.place}." }) }
+        Pacing(near ?: mine, mine, Ask(v, Way.TOTAL, true, 0f), near == null, near?.let { "Compared with ${it.place}." }) }
 }
 
 /** The nearest long-term station whose record is stored, if any. */
 @Composable
 private fun nearRecord(h: Home): Past? { LaunchedEffect(h) { Nearby.load(h.db); Nearby.sites.firstOrNull { it.first in Nearby.records }?.let { Nearby.freshen(it.first) } }; return Nearby.sites.firstNotNullOfOrNull { Nearby.records[it.first] } }
 
-private val Past.place get() = Nearby.sites.firstOrNull { it.first == id }?.second ?: name
+internal val Past.place get() = Nearby.sites.firstOrNull { it.first == id }?.second ?: name
 
 private class Row3(val name: String, val now: Total, val before: Total, val usual: Float)
 

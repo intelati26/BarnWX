@@ -191,7 +191,8 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             }
             picking -> PageGrid(GridCells.Fixed(1)) {          // one under the other, so that the same time is in the same place
                 item(key = "which") { PickBar(h.db.sql) }; item(key = "picker") { Picker(h.db.sql, offered, r!!) }
-                items(GraphPicks.shown(offered), key = { it.id }, contentType = { "panel" }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
+                val some = GraphPicks.shown(offered)          // in one piece, so that a picture has them all, on the screen or not
+                if (some.isNotEmpty()) item(key = "stack") { Stack(r!!, some.size) { some.forEach { p -> key(p.id) { PanelCard(p, h, r, zoom.start == null, cursor) } } } }
             }
             page == "Graphs" -> PageGrid(Columns, state = graphs) {
                 item(key = "which", span = { GridItemSpan(maxLineSpan) }) { PickBar(h.db.sql) }
@@ -264,9 +265,9 @@ private fun LazyGridScope.allPanels(r: Readings, seen: Set<Field>, all: List<Pan
 
 @Composable
 fun Card(modifier: Modifier = Modifier, wash: Color = Color.Transparent, content: @Composable ColumnScope.() -> Unit) {
-    val c = look(); val shape = RoundedCornerShape(12.dp)
-    Column(Modifier.padding(vertical = 4.dp).then(modifier).fillMaxWidth().clip(shape).background(c.card).background(wash)
-        .then(if (c.card == c.page) Modifier.border(1.dp, c.grid, shape) else Modifier).padding(10.dp), content = content)
+    val c = look(); val shape = RoundedCornerShape(12.dp); val shot = rememberShot()
+    Column(Modifier.padding(vertical = 4.dp).taken(shot).then(modifier).fillMaxWidth().clip(shape).background(c.card).background(wash)
+        .then(if (c.card == c.page) Modifier.border(1.dp, c.grid, shape) else Modifier).padding(10.dp)) { CompositionLocalProvider(LocalShot provides shot) { content() } }
 }
 
 @Composable
