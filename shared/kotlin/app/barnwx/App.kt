@@ -69,7 +69,7 @@ fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" el
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates, Watch, Cards) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates, Watch, Cards, GraphPicks, Elsewhere) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
@@ -86,7 +86,7 @@ fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, dra
             home = withContext(Dispatchers.IO) {
                 val d = db ?: Db.shared(place).also { db = it }
                 Store.cut(d.sql)
-                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Units.load(d.sql); Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql); Watch.load(d.sql); Cards.load(d.sql)
+                themeChoice = Settings.get(d.sql, "theme") ?: "auto"; Units.load(d.sql); Names.load(d.sql); Places.load(d.sql); Unused.load(d.sql); Climate.load(d.sql); Area.load(d.sql); Today.load(d.sql); Gauge.load(d.sql); Neighbors.load(d.sql); Watch.load(d.sql); Cards.load(d.sql); GraphPicks.load(d.sql); Elsewhere.load(d.sql)
                 d.lastTime()?.let { last ->
                     val days = d.days()
                     val now = d.readings(last - 86400 + 1, last + 1, "24 h, every sensor").let { r -> Live.latest?.takeIf { (t, _) -> t > last && t - last < 7200 }?.let { (t, row) -> r.plus(t, row) } ?: r }.also { it.change = d.change24(it) }
@@ -163,6 +163,9 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     val graphed = g != "drought" && degreeOf(g ?: "") == null && (g != null || page == "Graphs"); val (r, ready) = if (graphed) zoomed(h, zoom) else null to true
     // which graphs there are is worked out again only when the readings or a setting change, not on each move of the finger
     val all by remember(h, r) { derivedStateOf { if (r == null || r.size == 0) emptyList() else panels(h.seen + r.seen, Daily.dayOf(r.t.last(), zone)).filter { !(it.hideWhenEmpty && it.empty(r)) } } }
+    val picking = g == null && page == "Graphs" && GraphPicks.on
+    val offered by remember(h, r) { derivedStateOf { if (r == null || r.size == 0) emptyList() else offered(all, h.seen + r.seen) } }
+    if (picking && r != null && r.size > 0 && GraphPicks.ids.any(::isBeside)) LaunchedEffect(r.from, r.to, Elsewhere.site) { Elsewhere.fetch(h.db.sql, r.from, r.to) }
     if (Area.on && graphed && (g == "temp" || g == null) && zoom.start == null) LaunchedEffect(h, Area.hours.first.size) { Area.newest(h.db.sql) }
     if (graphed && (g == "temp" || g == null) && zoom.start == null) LaunchedEffect(h, Neighbors.picks) { Neighbors.graphs(h.db.sql) }
     val wind = (if (zoom.start == null) "Wind, past " else "Wind, these ") + Zoom.words(zoom.long)
@@ -186,7 +189,12 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                 if (g == "temp" && h.spans.isNotEmpty()) item { Card { Ranges(h) } }
                 item(key = "highs") { HighsCard(h, all.filter { g in it.tiles }.flatMap { p -> p.series.map { it.need } }.toSet(), g, if (h.days.isEmpty()) null else { k -> sensor = k; group = null; page = "Days"; view = "Highs" }, show) }
             }
+            picking -> PageGrid(GridCells.Fixed(1)) {          // one under the other, so that the same time is in the same place
+                item(key = "which") { PickBar(h.db.sql) }; item(key = "picker") { Picker(h.db.sql, offered, r!!) }
+                items(GraphPicks.shown(offered), key = { it.id }, contentType = { "panel" }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
+            }
             page == "Graphs" -> PageGrid(Columns, state = graphs) {
+                item(key = "which", span = { GridItemSpan(maxLineSpan) }) { PickBar(h.db.sql) }
                 allPanels(r!!, h.seen + r.seen, all, wind) { p -> PanelCard(p, h, r, zoom.start == null, cursor) }
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))

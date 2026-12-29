@@ -46,6 +46,8 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Rise and fall** for every sensor, with an alert from the change shown.
 - **Highs**: the low, high and average of every sensor by day, week, month and year, with when.
 - **Your own front page**: cards in any order and size, or hidden. Warnings always show.
+- **Picked graphs**: any graphs together under one time marker, and the station beside an airport and nearby stations.
+- **Taller graphs**: a handle under each, with a scale closer around the readings.
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
@@ -54,10 +56,9 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
    - holding a card to arrange the front page, and dragging it with a finger;
    - speed and scrolling, then a baseline profile;
    - an update from inside the app.
-2. **Several sensors on one graph.** Sketched: the second one in its own graph right under the first, sharing the time cursor, not two scales on one graph.
-3. **Plain CSV and graph pictures**, to share or use elsewhere. Backups are compressed CSV; only the station check can be shared as a picture.
+2. **Plain CSV and graph pictures**, to share or use elsewhere. Backups are compressed CSV; only the station check can be shared as a picture.
 
-With 2 and 3 done, a single station misses nothing known from Ambient's own app (4.6.5, compared by its field names and Ambient's feature pages, not by using it). Left out on purpose: hourly and 10-day forecasts (see Scope); what needs a server or a community (text and email alerts, the feed, cameras, team accounts); more map layers (fires, tropical cyclones, river gauges).
+With 2 done, a single station misses nothing known from Ambient's own app (4.6.5, compared by its field names and Ambient's feature pages, not by using it). Left out on purpose: hourly and 10-day forecasts (see Scope); what needs a server or a community (text and email alerts, the feed, cameras, team accounts); more map layers (fires, tropical cyclones, river gauges).
 
 ## Heat (sketches, not built)
 All three can use the estimated heat stress (WBGT), which reaches back over every stored reading with sun, wind and humidity.
@@ -87,7 +88,6 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 - **Another make of station as home**: one that uploads to Weather Underground, yours or a nearby one, with your Weather Underground key. Such a key only goes to station owners.
 - **The phone's own temperature** as a line of its own beside the outdoor one. It is the battery's, warmed by charging, use, pocket and sun, so never part of heat stress.
 - Nearby stations: dew point and wind beside yours too, and the day before from the history service. The key's daily limit is not in the public documents.
-- A nearby airport as a second line (`tools/iem_fetch.py` already stores its METARs).
 
 ## Open questions
 - Heat stress, estimated: how far is it from the WBGT a station sends? The graph draws both. The wind counts as measured at 2 m, so a high sensor makes it a little low.

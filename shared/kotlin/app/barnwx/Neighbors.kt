@@ -84,6 +84,9 @@ object Neighbors {
     /** The temperatures of the picked ones, by id: times and values. */
     var lines by mutableStateOf(emptyMap<String, Pair<LongArray, FloatArray>>())
         private set
+    /** What else they send, by id: each a sensor of the user's own with times and values. */
+    internal var more by mutableStateOf(emptyMap<String, Map<Field, Pair<LongArray, FloatArray>>>())
+        private set
     var busy by mutableStateOf(false)
         private set
     var said by mutableStateOf("")
@@ -103,7 +106,7 @@ object Neighbors {
     fun setKey(db: Sql, key: String) { Settings.set(db, KEY, key.trim()); forget(); load(db) }
     fun removeKey(db: Sql) { Settings.remove(db, KEY); Settings.remove(db, PICKS); forget(); load(db) }
     fun moved() = forget()
-    private fun forget() { stations = emptyList(); reports = emptyMap(); lines = emptyMap(); said = ""; spot = null; asked = 0; searched = 0; drawnAt.clear() }
+    private fun forget() { stations = emptyList(); reports = emptyMap(); lines = emptyMap(); more = emptyMap(); said = ""; spot = null; asked = 0; searched = 0; drawnAt.clear() }
 
     fun picked(id: String) = picks.any { it.id == id }
     fun pick(db: Sql, n: Neighbor) {
@@ -144,8 +147,8 @@ object Neighbors {
         if (!ready || picks.isEmpty() || !drawing.tryLock()) return
         try { val now = System.currentTimeMillis() / 1000
             for (p in picks) { if (now - (drawnAt[p.id] ?: 0) < EVERY - 5) continue; drawnAt[p.id] = now
-                try { val got = withContext(Dispatchers.IO) { ask(db, "v2/pws/observations/all/1day", "stationId" to p.id, "units" to "e", "numericPrecision" to "decimal") }?.let(::day) ?: continue
-                    lines = lines + (p.id to join(lines[p.id], got, now - KEEP))
+                try { val got = withContext(Dispatchers.IO) { ask(db, "v2/pws/observations/all/1day", "stationId" to p.id, "units" to "e", "numericPrecision" to "decimal") } ?: continue; val rest = others(got)
+                    lines = lines + (p.id to join(lines[p.id], day(got), now - KEEP)); more = more + (p.id to rest.mapValues { (f, l) -> join(more[p.id]?.get(f), l, now - KEEP) })
                 } catch (e: CancellationException) { drawnAt.remove(p.id); throw e } catch (e: IOException) { said = "Graph not updated: ${e.why}"; if (e is Refused) return } catch (e: RuntimeException) { said = "Graph not updated: the answer could not be read" } }
         } finally { drawing.unlock() }
     }
@@ -182,6 +185,13 @@ object Neighbors {
             val v = (a["imperial"] as? JsonObject)?.number("tempAvg") ?: return@mapNotNull null; (a.number("epoch")?.toLong() ?: return@mapNotNull null) to v.toFloat() }.sortedBy { it.first }
         return all.map { it.first }.toLongArray() to all.map { it.second }.toFloatArray()
     }
+    /** The rest of a day in the units they are stored in, without what is marked as wrong. */
+    internal fun others(o: JsonObject): Map<Field, Pair<LongArray, FloatArray>> {
+        val all = (o["observations"] as? JsonArray).orEmpty().mapNotNull { x -> (x as? JsonObject)?.takeIf { it.number("qcStatus") != 0.0 && it.number("epoch") != null } }.sortedBy { it.number("epoch") }
+        fun of(get: (JsonObject, JsonObject) -> Double?) = all.mapNotNull { a -> (a["imperial"] as? JsonObject)?.let { get(a, it) }?.let { a.number("epoch")!!.toLong() to it.toFloat() } }.let { l -> l.map { it.first }.toLongArray() to l.map { it.second }.toFloatArray() }
+        return mapOf(Field.DEW to of { _, v -> v.number("dewptAvg") }, Field.RH to of { a, _ -> a.number("humidityAvg") }, Field.WIND to of { _, v -> v.number("windspeedAvg") }, Field.GUST to of { _, v -> v.number("windgustHigh") },
+            Field.PRES to of { _, v -> val hi = v.number("pressureMax"); val lo = v.number("pressureMin"); if (hi == null || lo == null || lo <= 0) null else (hi + lo) / 2 * 33.8639 })
+    }
     /** [new] after what was there, from [since] on. */
     internal fun join(old: Pair<LongArray, FloatArray>?, new: Pair<LongArray, FloatArray>, since: Long): Pair<LongArray, FloatArray> {
         val all = java.util.TreeMap<Long, Float>(); for (p in listOfNotNull(old, new)) p.first.forEachIndexed { i, t -> if (t >= since) all[t] = p.second[i] }
@@ -189,9 +199,7 @@ object Neighbors {
     }
 
     /** A picked station's temperature at each of [t], straight between its own readings; NaN where those are over half an hour apart. */
-    fun line(id: String, t: LongArray): FloatArray { val (h, v) = lines[id] ?: return FloatArray(t.size) { Float.NaN }
-        return FloatArray(t.size) { i -> val j = h.binarySearch(t[i]); if (j >= 0) return@FloatArray v[j]; val b = -j - 1
-            if (b == h.size) { if (b > 0 && t[i] - h[b - 1] <= 600) v[b - 1] else Float.NaN } else if (b == 0 || h[b] - h[b - 1] > 1800) Float.NaN else v[b - 1] + (v[b] - v[b - 1]) * (t[i] - h[b - 1]) / (h[b] - h[b - 1]) } }
+    fun line(id: String, t: LongArray): FloatArray = between(lines[id], t, 1800, 600)
     fun covers(r: Readings) = r.size > 0 && picks.any { p -> lines[p.id]?.first?.any { it in r.from..r.to } == true }
 
     /** Which of [temps] stand far from the rest: 5 degrees or more from the middle one, and well outside the usual spread. Too few to say with under four. */
@@ -199,6 +207,11 @@ object Neighbors {
         fun middle(l: List<Float>) = l.sorted().let { (it[(it.size - 1) / 2] + it[it.size / 2]) / 2 }
         val mid = middle(all.values.toList()); val far = max(5f, 4.4f * middle(all.values.map { abs(it - mid) })); return all.filterValues { abs(it - mid) >= far }.keys }
 }
+
+/** Readings of another place at each of [t], straight between its own; NaN where those are over [gap] seconds apart, or its last is over [hold] ago. */
+internal fun between(line: Pair<LongArray, FloatArray>?, t: LongArray, gap: Long, hold: Long): FloatArray { val (h, v) = line ?: return FloatArray(t.size) { Float.NaN }
+    return FloatArray(t.size) { i -> val j = h.binarySearch(t[i]); if (j >= 0) return@FloatArray v[j]; val b = -j - 1
+        if (b == h.size) { if (b > 0 && t[i] - h[b - 1] <= hold) v[b - 1] else Float.NaN } else if (b == 0 || h[b] - h[b - 1] > gap) Float.NaN else v[b - 1] + (v[b] - v[b - 1]) * (t[i] - h[b - 1]) / (h[b] - h[b - 1]) } }
 
 /** The colors of the picked ones on the map and the graph, in the order they were picked; blue is the user's own. */
 internal fun pickColor(k: Int): (Look) -> Color = { when (k) { 0 -> it.s2; 1 -> it.s3; else -> it.soft } }

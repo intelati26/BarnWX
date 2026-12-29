@@ -39,7 +39,7 @@ object Airport {
     class Site(val id: String, val name: String, val lat: Double, val lon: Double, val rain: Boolean, val begin: LocalDate) {
         fun text() = listOf(id, name, "$lat", "$lon", if (rain) "rain" else "", "$begin").joinToString("\t")
     }
-    private fun site(text: String): Site? = text.split('\t').let { p -> runCatching { Site(p[0], p[1], p[2].toDouble(), p[3].toDouble(), p[4] == "rain", LocalDate.parse(p[5])) }.getOrNull() }
+    internal fun site(text: String): Site? = text.split('\t').let { p -> runCatching { Site(p[0], p[1], p[2].toDouble(), p[3].toDouble(), p[4] == "rain", LocalDate.parse(p[5])) }.getOrNull() }
 
     /** The airport that is home, or null: then the readings are the user's own station's. */
     fun home(db: Sql): Site? = Settings.get(db, HOME)?.let(::site)
@@ -82,11 +82,15 @@ object Airport {
 
     /** Fetches and stores the reports from the start of the day of [from] up to [to]; returns how many were new. Hours already stored are written again: a late report changes the rain total of those after it. */
     private suspend fun take(db: Sql, s: Site, from: Long, to: Long): Int {
-        val start = Daily.dayOf(from, zone).atStartOfDay(zone).toEpochSecond()
+        val start = Daily.dayOf(from, zone).atStartOfDay(zone).toEpochSecond(); val lines = lines(db, s, start, to)
+        return withContext(Dispatchers.IO) { Store.add(db, parse(lines, s.rain, zone).filter { it.first != start }, over = true) }          // one at the very start would need the rain of the day before
+    }
+    /** The reports between two times, without storing them and without their rain. */
+    internal suspend fun reports(db: Sql, s: Site, from: Long, to: Long) = lines(db, s, from, to).let { withContext(Dispatchers.Default) { parse(it, false, zone) } }
+    private suspend fun lines(db: Sql, s: Site, start: Long, to: Long): List<String> {
         val q = "/cgi-bin/request/asos.py?station=${URLEncoder.encode(s.id, "UTF-8")}&data=tmpf,dwpf,relh,drct,sknt,gust,mslp,alti,p01i&tz=UTC&format=onlycomma&latlon=no&missing=empty&trace=0.0001&direct=no&report_type=3" +
             "&sts=${Instant.ofEpochSecond(start)}&ets=${Instant.ofEpochSecond(to / 60 * 60 + 60)}"
-        val text = ask(db, q) ?: throw IOException("IEM does not know this airport")
-        return withContext(Dispatchers.IO) { Store.add(db, parse(text.lines(), s.rain, zone).filter { it.first != start }, over = true) }          // one at the very start would need the rain of the day before
+        return (ask(db, q) ?: throw IOException("IEM does not know this airport")).lines()
     }
 
     /** The newest reports, up to 30 days of them; a longer time before them is left to [fill]. */
