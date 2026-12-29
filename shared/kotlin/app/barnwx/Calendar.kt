@@ -157,11 +157,11 @@ private fun DayBox(date: LocalDate, d: Day?, cell: Cell?, sun: SunMoon?, south: 
 }
 
 private fun mean(v: FloatArray): Float? { var s = 0.0; var n = 0; for (x in v) if (!x.isNaN()) { s += x; n++ }; return if (n == 0) null else (s / n).toFloat() }
-/** The rain of each hour of the day that starts at [start], from the running [total] of the readings [a] until [b]. */
+/** The rain of each hour of the day that starts at [start], from the running [total] of the readings [a] until [b]. A reading at 5:00 tells what fell before it, in the 4 o'clock hour. */
 internal fun rainHours(t: LongArray, total: FloatArray, a: Int, b: Int, start: Long): FloatArray {
     val hours = FloatArray(24); var k = a - 1; while (k >= 0 && total[k].isNaN()) k--          // the last reading before may lack the counter
     var prev = if (k >= 0) total[k] else 0f
-    for (i in a until b) if (!total[i].isNaN()) { hours[((t[i] - start) / 3600).toInt().coerceIn(0, 23)] += total[i] - prev; prev = total[i] }
+    for (i in a until b) if (!total[i].isNaN()) { hours[((t[i] - start - 1) / 3600).toInt().coerceIn(0, 23)] += total[i] - prev; prev = total[i] }
     return hours
 }
 /** The most rain in any stretch of [seconds], and when that stretch ended; null when it stayed dry. */

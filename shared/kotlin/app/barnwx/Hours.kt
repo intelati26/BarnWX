@@ -79,8 +79,10 @@ object Hours {
         fun close() { if (hour == Long.MIN_VALUE || !use) return; val z = local(hour * 3600); m[z.monthValue - 1]++; d[z.hour]++; val k = if (warms == 0) -1 else floor((Show.TEMP.to((warm / warms).toFloat()) - low) / step).toInt(); if (k in 0 until 60) w[k]++; if (rain >= 0.0095f) { mWet[z.monthValue - 1]++; dWet[z.hour]++; if (k in 0 until 60) wWet[k]++ } }
         db.query("SELECT t, rday, temp FROM obs WHERE rday IS NOT NULL ORDER BY t") { r -> while (r.next()) {
             val t = r.getLong(0); val x = r.getInt(1) / Field.RDAY.scale
+            val by = if (prev.isNaN() || t - at > 7200) 0f else if (x < prev || Daily.restarted(at, t, zone)) x else x - prev          // after an outage nobody knows which hours it fell in
+            val ends = t % 3600 == 0L && hour == t / 3600 - 1; if (ends) rain += by          // what fell up to 5:00 is the 4 o'clock hour's
             if (t / 3600 != hour) { close(); hour = t / 3600; rain = 0f; warm = 0.0; warms = 0; val z = local(t).toLocalDate(); if (z != day) { day = z; use = off.none { z in it } } }
-            if (!prev.isNaN()) { val by = if (x < prev || Daily.restarted(at, t, zone)) x else x - prev; if (t - at <= 7200) rain += by }          // after an outage nobody knows which hours it fell in
+            if (!ends) rain += by
             if (!r.isNull(2)) { warm += r.getInt(2) / Field.TEMP.scale.toDouble(); warms++ }; prev = x; at = t } }
         close(); val on = w.indices.filter { w[it] >= 20 }; val i0 = on.firstOrNull() ?: 0
         return Wet(FloatArray(12) { if (m[it] < 240) Float.NaN else mWet[it] * LocalDate.of(2027, it + 1, 1).lengthOfMonth() * 24f / m[it] }, FloatArray(24) { if (d[it] < 10) Float.NaN else 100f * dWet[it] / d[it] }, mWet.sum(), m.sum(), FloatArray(if (on.isEmpty()) 0 else on.last() - i0 + 1) { if (w[i0 + it] < 20) Float.NaN else 100f * wWet[i0 + it] / w[i0 + it] }, low + i0 * step, step)

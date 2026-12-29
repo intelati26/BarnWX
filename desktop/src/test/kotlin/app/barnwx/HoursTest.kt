@@ -27,7 +27,7 @@ class HoursTest {
         val r = Hours.moist(db, emptySet(), null); assertEquals(70f, r.mid[8]); assertEquals(40f, r.mid[0]); assertEquals(50f, r.share[8], 0.1f); assertTrue(r.mid[4].isNaN()); assertEquals(55f, r.calm); assertEquals(0, Hours.moist(db, setOf(1), null).n) }
     @Test fun wetHoursAreCounted() {
         put(start, start + 20 * 86400, 300) { t -> val h = (t - start) % 86400 / 3600.0; mapOf(Field.TEMP to 70.0, Field.RDAY to if (h < 15) 0.0 else if (h < 17) (h - 15) * 0.6 else 1.2) }
-        val r = Hours.wet(db, emptyList()); assertEquals(480, r.all); assertEquals(40f, r.wet.toFloat(), 21f); assertEquals(62f, r.month[6], 31.1f); assertTrue(r.day[15] > 99f && r.day[16] > 99f); assertEquals(0f, r.day[3]); assertTrue(r.month[0].isNaN())
+        val r = Hours.wet(db, emptyList()); assertEquals(480, r.all); assertEquals(40f, r.wet.toFloat(), 0f); assertEquals(62f, r.month[6], 0.01f); assertTrue(r.day[15] > 99f && r.day[16] > 99f); assertEquals(0f, r.day[3]); assertTrue(r.month[0].isNaN())
         assertEquals(240, Hours.wet(db, listOf(LocalDate.of(2026, 7, 1)..LocalDate.of(2026, 7, 10))).all) }
     @Test fun heatAndChill() {
         put(start, start + 2 * 86400, 300) { t -> mapOf(Field.TEMP to if (hour(t) % 24 in 12..15) 95.0 else 70.0, Field.RH to 50.0, Field.WIND to 0.0) }
@@ -54,5 +54,9 @@ class HoursTest {
         assertEquals(70f, r.from); assertEquals(5, r.some.size); assertEquals(0f, r.some[0]); assertEquals(100f, r.some[4]); assertEquals(0f, r.much[4]); assertTrue(r.some[2].isNaN()) }
     @Test fun rainHasATemperature() {
         put(start, start + 20 * 86400, 300) { t -> val h = (t - start) % 86400 / 3600.0; mapOf(Field.TEMP to if (h >= 15 && h < 17) 61.0 else 82.0, Field.RDAY to if (h < 15) 0.0 else if (h < 17) (h - 15) * 0.6 else 1.2) }
-        val r = Hours.wet(db, emptyList()); assertEquals(60f, r.from); assertTrue(r.temp[0] > 99f); assertTrue(r.temp.last() < 6f); assertTrue(r.temp[2].isNaN()) }
+        val r = Hours.wet(db, emptyList()); assertEquals(60f, r.from); assertTrue(r.temp[0] > 99f); assertEquals(0f, r.temp.last()); assertTrue(r.temp[2].isNaN()) }
+    /** A reading at 5:00 tells what fell up to 5:00, so its rain is the 4 o'clock hour's; one at 5:05 is the 5 o'clock hour's. */
+    @Test fun rainUpToTheHourIsNotTheNextHours() {
+        for ((step, last) in listOf(300L to 17 * 3600L, 300L to 17 * 3600L + 300, 3600L to 17 * 3600L)) { db.exec("DELETE FROM obs"); put(start, start + 20 * 86400, step) { t -> mapOf(Field.TEMP to 70.0, Field.RDAY to if ((t - start) % 86400 < last) 0.0 else 0.1) }
+            val r = Hours.wet(db, emptyList()); val hour = if (last % 3600 == 0L) 16 else 17; assertEquals(480, r.all); assertEquals(20, r.wet); assertEquals(100f, r.day[hour]); assertEquals(100f, r.day.sum(), "one hour only: $step $last") } }
 }
