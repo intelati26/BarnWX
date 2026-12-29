@@ -76,11 +76,34 @@ class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mar
 class Panel(val id: String, val title: String, val show: Show, val unit: String, val dec: Int, val series: List<Series>, val tiles: List<String>, val from: Float?, val to: Float?, val least: Float,
             val direction: Boolean, val hideWhenEmpty: Boolean, val words: List<String>?, val note: (Readings) -> String?,
             /** The usual range on a date, drawn behind the lines. */
-            val band: ((LocalDate) -> Pair<Float, Float>)? = null) {
+            val band: ((LocalDate) -> Pair<Float, Float>)? = null,
+            /** Lines across, each where something worse begins. */
+            val limits: List<Limit> = emptyList()) {
+    /** The [limits] that are on a graph of this [scale]. It is never made taller for them: clean air would be a flat line at its foot. */
+    fun reached(scale: Scale) = limits.filter { it.at > scale.lo && it.at <= scale.hi }
+    fun name(l: Limit) = "${l.name} ${show.n(l.at, l.dec).removeSuffix(".0")}"
     val indoor get() = series.all { Places.indoors(it.need) }
     fun text(v: Float) = if (direction) compass(v) else if (words != null) words.getOrNull(v.roundToInt0()) ?: num(v, 0) else show.n(v, dec)
     private fun Float.roundToInt0() = if (isNaN()) -1 else roundToInt()
 }
+
+/** Where values begin to be called something: [name] is that with "over", "from" or the like, and is written before the number [at], which is as stored. Only limits somebody official has published belong here. */
+class Limit(val at: Float, val name: String, val tone: Tone, val dec: Int = 0)
+/** Water freezes at this, °F. */
+val freezing = listOf(Limit(32f, "Freezing at", Tone.COLD))
+/** The steps of the UV index, by the World Health Organization and EPA. */
+val uvLimits = listOf(Limit(3f, "Moderate from", Tone.NOTE), Limit(6f, "High from", Tone.WARN), Limit(8f, "Very high from", Tone.BAD), Limit(11f, "Extreme from", Tone.WORST))
+/** A gust of 50 knots makes a thunderstorm a severe one (National Weather Service), mph. */
+val gustLimits = listOf(Limit(58f, "Severe from", Tone.BAD))
+/** Lightning can strike 10 miles from its storm (National Weather Service). */
+val strikeLimits = listOf(Limit(10f, "Can strike here within", Tone.BAD))
+/** EPA's advice against mold indoors, percent. */
+val dampLimits = listOf(Limit(60f, "Mold risk over", Tone.NOTE))
+/** The steps of the US air quality index as micrograms per cubic meter, in the words of the front card (Conditions.kt). For PM2.5 they are EPA's since May 2024; before, "moderate" began over 12 and the last step was 150.4.
+ *  EPA means them for the mean of 24 hours, so a short peak over one is not yet a day like that. */
+val dustLimits = steps(9f, 35.4f, 55.4f, 125.4f)
+val coarseLimits = steps(54f, 154f, 254f, 354f)
+private fun steps(vararg over: Float) = listOf("Moderate" to Tone.NOTE, "Sensitive" to Tone.WARN, "Unhealthy" to Tone.BAD, "Very bad" to Tone.WORST).mapIndexed { i, (word, tone) -> Limit(over[i], "$word over", tone, 1) }
 
 fun slotColor(slot: Int): (Look) -> Color = { when (slot) { 1 -> it.s1; 2 -> it.s2; 3 -> it.s3; else -> it.mute } }
 
@@ -99,6 +122,7 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
         }
         if (p.empty(r)) { Text("No readings from this sensor", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)); return@Column }
         val vals = remember(p, r) { p.series.map { it.get(r) } }
+        val band = remember(p, r) { p.band?.let { usual(r, it) } }; val scale = remember(p, r) { scaleFor(p, vals, band) }; val limits = p.reached(scale).map { it to it.tone.ink() }
         val at = cursor.value
         val i = if (at == null || at < r.from || at > r.to) -1 else nearest(r.t, at)
         FlowRow(Modifier.padding(top = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -111,8 +135,11 @@ fun PanelView(p: Panel, r: Readings, cursor: MutableState<Long?>, modifier: Modi
                     Text(p.text(v), color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 }
             }
+            limits.forEach { (l, col) -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(14.dp, 8.dp)) { limitLine(col, 0f, size.width, size.height / 2) }
+                Text(" " + p.name(l), color = c.soft, fontSize = 12.sp) } }
         }
-        Plot(p, r, vals, i, c) { cursor.value = it }
+        Plot(p, r, vals, band, scale, limits, i, c) { cursor.value = it }
     }
 }
 
@@ -124,17 +151,21 @@ fun nearest(t: LongArray, at: Long): Int {
     return if (at - t[j - 1] <= t[j] - at) j - 1 else j
 }
 
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.limitLine(col: Color, a: Float, b: Float, y: Float) =
+    drawLine(col, Offset(a, y), Offset(b, y), 1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 2.dp.toPx())))
+
+/** The scale a graph of [vals] is drawn on. */
+internal fun scaleFor(p: Panel, vals: List<FloatArray>, band: List<Triple<Long, Float, Float>>? = null): Scale {
+    if (p.direction) return Scale(listOf(0f, 90f, 180f, 270f, 360f))
+    if (p.words != null) return Scale(p.words.indices.map { it.toFloat() })
+    if (p.from != null && p.to != null) return if (p.to == 100f) Scale(listOf(0f, 50f, 100f)) else fitted(p.from, p.to, p.show, true)
+    return scaleOf(vals + listOfNotNull(band?.flatMap { listOf(it.second, it.third) }?.toFloatArray()), p.least, p.from, p.show) ?: Scale(listOf(0f, 1f))
+}
+
 @Composable
-private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look, pick: (Long?) -> Unit) {
+private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, band: List<Triple<Long, Float, Float>>?, scale: Scale, limits: List<Pair<Limit, Color>>, at: Int, c: Look, pick: (Long?) -> Unit) {
     val measurer = rememberTextMeasurer()
     val style = TextStyle(fontSize = 11.sp, color = c.soft)
-    val band = remember(p, r) { p.band?.let { usual(r, it) } }
-    val scale = remember(p, r) {
-        if (p.direction) return@remember Scale(listOf(0f, 90f, 180f, 270f, 360f))
-        if (p.words != null) return@remember Scale(p.words.indices.map { it.toFloat() })
-        if (p.from != null && p.to != null) return@remember if (p.to == 100f) Scale(listOf(0f, 50f, 100f)) else fitted(p.from, p.to, p.show, true)
-        scaleOf(vals + listOfNotNull(band?.flatMap { listOf(it.second, it.third) }?.toFloatArray()), p.least, p.from, p.show) ?: Scale(listOf(0f, 1f))
-    }
     val hours = remember(r.from, r.to) { axis(r.from, r.to) }
     val left = Beside; val room = with(LocalDensity.current) { left.toPx() }; var width by remember { mutableIntStateOf(1) }
     Canvas(
@@ -149,6 +180,7 @@ private fun Plot(p: Panel, r: Readings, vals: List<FloatArray>, at: Int, c: Look
         band?.let { all -> val path = Path(); all.forEachIndexed { i, (t, _, b) -> if (i == 0) path.moveTo(x(t), y(b)) else path.lineTo(x(t), y(b)) }; all.asReversed().forEach { (t, a, _) -> path.lineTo(x(t), y(a)) }; path.close(); drawPath(path, c.usual) }
         levels(measurer, style, c.grid, scale.marks, l, ::y) { v -> if (p.direction) compass(v % 360f) else if (p.words != null) p.text(v) else scale.say(v) }
         times(measurer, style, c.grid, hours, l, top, top + h, ::x)
+        limits.forEach { (q, col) -> limitLine(col, l, size.width, y(q.at)) }
         // the first series named is the main one, so lines are drawn last to first
         p.series.indices.sortedWith(compareBy({ p.series[it].mark != Mark.BAR }, { -it })).forEach { k ->
             val q = p.series[k]; val v = vals[k]; val col = q.color(c)

@@ -56,51 +56,51 @@ private val leakWords = listOf("OK", "leak", "offline"); private val switchWords
 fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     val out = ArrayList<Panel>()
     fun add(id: String, title: String, show: Show, unit: String, dec: Int, tiles: String, vararg series: Series, from: Float? = null, to: Float? = null, least: Float = 1f,
-            direction: Boolean = false, hideWhenEmpty: Boolean = false, words: List<String>? = null, band: ((java.time.LocalDate) -> Pair<Float, Float>)? = null, note: (Readings) -> String? = { null }) {
+            direction: Boolean = false, hideWhenEmpty: Boolean = false, words: List<String>? = null, band: ((java.time.LocalDate) -> Pair<Float, Float>)? = null, limits: List<Limit> = emptyList(), note: (Readings) -> String? = { null }) {
         val q = series.filter { it.need in seen }
-        if (q.isNotEmpty()) out += Panel(id, title, show, unit, dec, q, tiles.split(' '), from, to, least, direction, hideWhenEmpty, words, note, band)
+        if (q.isNotEmpty()) out += Panel(id, title, show, unit, dec, q, tiles.split(' '), from, to, least, direction, hideWhenEmpty, words, note, band, limits)
     }
     val warm = Show.TEMP; val F = warm.short
     val usual = Climate.normals; val newest = Area.last          // read here, so that the graph is drawn again when there are more hours
-    add("temp", "Temperature", warm, F, 1, "temp", s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2), need = Field.TEMP) { it.feels10 }, s("Dew point", 3, Field.DEW), *(if (Area.on && Area.hours.first.isNotEmpty()) arrayOf(Series("Area", slotColor(0), need = Field.TEMP, extra = true, loose = newest.let { Area.guessed }) { Area.line(it.t, on = true) }) else emptyArray()), least = 5f, band = usual?.let { n -> { d -> n.low(d) to n.high(d) } }) { r ->
+    add("temp", "Temperature", warm, F, 1, "temp", s("Temperature", 1, Field.TEMP), Series("Feels like", slotColor(2), need = Field.TEMP) { it.feels10 }, s("Dew point", 3, Field.DEW), *(if (Area.on && Area.hours.first.isNotEmpty()) arrayOf(Series("Area", slotColor(0), need = Field.TEMP, extra = true, loose = newest.let { Area.guessed }) { Area.line(it.t, on = true) }) else emptyArray()), least = 5f, limits = freezing, band = usual?.let { n -> { d -> n.low(d) to n.high(d) } }) { r ->
         if (usual == null || today == null) null else "gray: normal low to high" + if (r.to - r.from > 2 * 86400) "" else ", ${warm.n(usual.low(today))} to ${warm(usual.high(today))}" }
     val near = Neighbors.picks
     if (near.isNotEmpty()) add("neighbors", "Yours and nearby", warm, F, 1, "temp", Series("Yours", slotColor(1), need = Field.TEMP) { if (Neighbors.covers(it)) it[Field.TEMP] else FloatArray(it.size) { Float.NaN } },
-        *near.mapIndexed { k, p -> Series(p.name, pickColor(k), need = Field.TEMP) { Neighbors.line(p.id, it.t) } }.toTypedArray(), least = 5f, hideWhenEmpty = true)
+        *near.mapIndexed { k, p -> Series(p.name, pickColor(k), need = Field.TEMP) { Neighbors.line(p.id, it.t) } }.toTypedArray(), least = 5f, hideWhenEmpty = true, limits = freezing)
     add("d24", "24-hour change", Show.GAP, F, 1, "temp", Series("Against a day earlier", slotColor(1), need = Field.TEMP) { it.change ?: FloatArray(it.size) { Float.NaN } }, least = 10f, hideWhenEmpty = true)
     add("wbgt", "Heat stress, WBGT", warm, F, 1, "wbgt", s("Station", 2, Field.WBGT), *(if (Heat.can(seen)) arrayOf(Series(Heat.LABEL, slotColor(1), need = Field.SOLAR) { it.heat }) else emptyArray()), least = 5f) { r -> (if (Field.WBGT in seen) r[Field.WBGT] else r.heat).filter { !it.isNaN() }.maxOrNull()?.let(::rest)?.let { "at its highest: rest $it min an hour" } }
     add("rh", "Humidity", Show.PLAIN, "%", 0, "rh", s("Outdoor", 1, Field.RH), from = 0f, to = 100f)
     Climate.dew?.let { n -> add("dewn", "Dew point", warm, F, 1, "rh", s("Dew point", 3, Field.DEW), least = 10f, band = { n.low(it) to n.high(it) }) { r -> if (r.to - r.from > 2 * 86400) "gray: usual for the date" else today?.let { "gray: usual ${warm.n(n.low(it))} to ${warm.n(n.high(it))}, normal ${warm(n.normal(it))}" } } }
     add("vap", "Vapor pressure", Show.PLAIN, "hPa", 1, "rh", Series("Outdoor", slotColor(3), need = Field.DEW) { it.vapor }, least = 4f)
-    add("wind", "Wind", Show.WIND, Show.WIND.short, 1, "wind", s("Gust", 0, Field.GUST, Mark.BAR), s("Speed", 1, speeds.firstOrNull { it in seen } ?: Field.WIND), from = 0f, least = 10f)
+    add("wind", "Wind", Show.WIND, Show.WIND.short, 1, "wind", s("Gust", 0, Field.GUST, Mark.BAR), s("Speed", 1, speeds.firstOrNull { it in seen } ?: Field.WIND), from = 0f, least = 10f, limits = gustLimits)
     val turn = if (Field.DIR10 in seen) s("10-minute mean", 1, Field.DIR10, Mark.DOT) else if (Field.DIR in seen) s("Direction", 1, Field.DIR, Mark.DOT) else s("2-minute mean", 1, Field.DIR2, Mark.DOT)
     add("dir", "Wind direction", Show.PLAIN, "", 0, "wind", turn, from = 0f, to = 360f, direction = true) { r -> r.last(Field.DIR).takeIf { !it.isNaN() }?.let { "last ${compass(it)} (${it.toInt()}\u00B0)" } }
     add("pres", "Pressure, sea level", Show.PRESS, Show.PRESS.short, 1, "pres", s("Relative", 1, Field.PRES), least = 4f) { r -> r.last(Field.PABS).takeIf { !it.isNaN() }?.let { "absolute ${Show.PRESS(it, 1)}" } }
     add("rain", "Rain", Show.RAIN, Show.RAIN.short, 2, "rain", s("Rate per hour", 0, Field.RRATE, Mark.BAR), Series("Total", slotColor(1), need = Field.RDAY) { it.rainTotal }, from = 0f, least = 0.2f) { r -> r.last(Field.REVENT).takeIf { !it.isNaN() }?.let { "event ${Show.RAIN(it, 2)}" } }
     add("solar", "Solar radiation", Show.PLAIN, "W/m\u00B2", 0, "sun", s("Solar", 1, Field.SOLAR), *(Sun.sky?.let { k -> arrayOf(Series("Clear sky", slotColor(0), need = Field.SOLAR) { k.line(it.t) }) } ?: emptyArray()), from = 0f, least = 100f) { r -> Sun.sky?.takeIf { r.raw == null }?.share(r, r.from, r.to)?.takeIf { !it.isNaN() }?.let { "${num(it, 0)}% of a clear sky" } }
-    add("uv", "UV index", Show.PLAIN, "", 0, "sun", s("UV", 1, Field.UV), from = 0f, least = 4f)
+    add("uv", "UV index", Show.PLAIN, "", 0, "sun", s("UV", 1, Field.UV), from = 0f, least = 4f, limits = uvLimits)
     add("strikes", "Lightning strikes", Show.PLAIN, "", 0, "lightning", Series("Per reading", slotColor(1), Mark.BAR, Field.LDAY) { it.strikes }, from = 0f, least = 5f) { r ->
         val n = r.strikes.fold(0f) { a, x -> if (x.isNaN()) a else a + x }; if (n == 0f) "none" else "${n.toInt()} in all" }
-    add("near", "Strike distance", Show.FAR, Show.FAR.short, 1, "lightning", Series("Last strike", slotColor(1), Mark.DOT, Field.LDIST) { it.strikeDist }, from = 0f, to = 25f, hideWhenEmpty = true)
+    add("near", "Strike distance", Show.FAR, Show.FAR.short, 1, "lightning", Series("Last strike", slotColor(1), Mark.DOT, Field.LDIST) { it.strikeDist }, from = 0f, to = 25f, hideWhenEmpty = true, limits = strikeLimits)
     for (n in 1..10) {
         val name = Names.of("temp", n); val i = n - 1
-        add("t$n", "$name temperature", warm, F, 1, "temp$n", s("Temperature", 1, Field.T[i]), s("Feels like", 2, Field.FEELSS[i]), s("Dew point", 3, Field.DEWS[i]), least = 5f)
-        add("rh$n", "$name humidity", Show.PLAIN, "%", 0, "temp$n", s("Humidity", 1, Field.RHS[i]), from = 0f, to = 100f)
+        add("t$n", "$name temperature", warm, F, 1, "temp$n", s("Temperature", 1, Field.T[i]), s("Feels like", 2, Field.FEELSS[i]), s("Dew point", 3, Field.DEWS[i]), least = 5f, limits = freezing)
+        add("rh$n", "$name humidity", Show.PLAIN, "%", 0, "temp$n", s("Humidity", 1, Field.RHS[i]), from = 0f, to = 100f, limits = if (Places.indoors("temp$n")) dampLimits else emptyList())
     }
-    add("tin", "Indoor temperature", warm, F, 1, "in", s("Temperature", 1, Field.TIN), s("Feels like", 2, Field.FEELSIN), s("Dew point", 3, Field.DEWIN), least = 5f)
-    add("rhin", "Indoor humidity", Show.PLAIN, "%", 0, "in", s("Humidity", 1, Field.RHIN), from = 0f, to = 100f)
-    add("pm25", "Fine particles, PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "air", s("Outdoor", 1, Field.PM25), from = 0f, least = 10f) { r ->
+    add("tin", "Indoor temperature", warm, F, 1, "in", s("Temperature", 1, Field.TIN), s("Feels like", 2, Field.FEELSIN), s("Dew point", 3, Field.DEWIN), least = 5f, limits = freezing)
+    add("rhin", "Indoor humidity", Show.PLAIN, "%", 0, "in", s("Humidity", 1, Field.RHIN), from = 0f, to = 100f, limits = dampLimits)
+    add("pm25", "Fine particles, PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "air", s("Outdoor", 1, Field.PM25), from = 0f, least = 10f, limits = dustLimits) { r ->
         r.last(Field.AQI).takeIf { !it.isNaN() }?.let { "AQI ${it.toInt()}, 24 h mean ${num(r.last(Field.PM25D), 1)}" } }
-    add("pm25in", "Indoor PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), from = 0f, least = 10f)
-    add("pm10", "Indoor PM10", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), from = 0f, least = 10f)
+    add("pm25in", "Indoor PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), from = 0f, least = 10f, limits = dustLimits)
+    add("pm10", "Indoor PM10", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), from = 0f, least = 10f, limits = coarseLimits)
     add("co2", "Indoor CO\u2082", Show.PLAIN, "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), least = 200f)
     add("co2x", "CO\u2082 meter", Show.PLAIN, "ppm", 0, if (Places.indoors(Places.METER)) "airin" else "air", s("CO\u2082", 1, Field.CO2X), least = 200f)
-    add("tair", "Air sensor temperature", warm, F, 1, "airin", s("Temperature", 1, Field.TAIR), least = 5f)
-    add("rhair", "Air sensor humidity", Show.PLAIN, "%", 0, "airin", s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f)
+    add("tair", "Air sensor temperature", warm, F, 1, "airin", s("Temperature", 1, Field.TAIR), least = 5f, limits = freezing)
+    add("rhair", "Air sensor humidity", Show.PLAIN, "%", 0, "airin", s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f, limits = dampLimits)
     for (n in 1..10) {
         val name = Names.of("soil", n)
         add("sm$n", "$name moisture", Show.PLAIN, "%", 0, "soil$n", s("Moisture", 1, Field.SOILM[n - 1]), from = 0f, to = 100f)
-        add("st$n", "$name temperature", warm, F, 1, "soil$n", s("Temperature", 1, Field.SOILT[n - 1]), least = 5f)
+        add("st$n", "$name temperature", warm, F, 1, "soil$n", s("Temperature", 1, Field.SOILT[n - 1]), least = 5f, limits = freezing)
         if (n <= 4) add("sc$n", "$name tension", Show.PLAIN, "cb", 1, "soil$n", s("Tension", 1, Field.SOILC[n - 1]), from = 0f, least = 10f)
     }
     Field.LEAF.forEachIndexed { i, f -> add("lw${i + 1}", "${Names.of("leaf", i + 1)} wetness", Show.PLAIN, "%", 0, "leaf${i + 1}", s("Wetness", 1, f), from = 0f, to = 100f) }
