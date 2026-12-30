@@ -58,11 +58,9 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
-1. **First numbered release**, after a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.) Seen on a real phone (December 2026): alerts come with the app closed, battery use seems normal, the front page can be arranged by hand, scrolling is smooth, the widget stays within 15 minutes, and the newest reading is there about half a second after the app is opened. What only a real phone can still show:
+1. **First numbered release**, after a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.) Seen on a real phone (December 2026): alerts come with the app closed, battery use seems normal, the front page can be arranged by hand, scrolling is smooth, sharing and updates from inside the app work, the widget stays within 15 minutes, and the newest reading is there about half a second after the app is opened. What only a real phone can still show:
    - the live feed with real keys: a new reading about once a minute while the app stays open;
-   - the station beside a real airport and real nearby stations;
-   - handing a picture of a graph to another app;
-   - an update from inside the app.
+   - the station beside a real airport and real nearby stations.
 2. **The rest of the usability check**: Area, Nearby and Drought at large text, and the date picker in its new colors. Only the main pages were looked at.
 3. **Degree days and gaps**: a day without readings adds nothing to the season's sum, so a season with gaps looks milder than it was. Count the missing days and say so, or fill them from the average.
 
