@@ -152,7 +152,6 @@ private fun Offer(b: Updates.Build) {
 @Composable
 fun UpdateChoice(db: Sql) {
     val mine = installed() ?: return; val c = look(); val scope = rememberCoroutineScope(); var on by remember { mutableStateOf(Updates.wanted(db)) }
-    Text("Updates", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     Text("This is ${mine.name}, build ${mine.code}. New versions come from ${if (mine.alpha) "the alpha release" else "the releases"} on GitHub, which is told nothing about you or your station. An update keeps your readings.", color = c.soft, fontSize = 13.sp)
     Row(verticalAlignment = Alignment.CenterVertically) { Switch(on, { on = it; Updates.turn(db, it) }); Text("  Look once a day", color = c.ink, fontSize = 15.sp) }
     Updates.found?.let { Offer(it) }

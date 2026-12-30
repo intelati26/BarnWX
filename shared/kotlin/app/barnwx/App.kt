@@ -1,5 +1,6 @@
 package app.barnwx
 
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -69,14 +70,21 @@ fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" el
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates, Watch, Cards, GraphPicks, Elsewhere, NowNote) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates, Watch, Cards, GraphPicks, Elsewhere, NowNote, Folds) }
+
+/** Buttons, switches and dialogs in the app's own blue and grays: one color says "tap this". */
+internal fun accented(l: Look, dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).let { s ->
+    val on = if (dark) Color.Black else Color.White; val raised = if (dark) Color(0xFF232323) else Color.White; val soft = l.s1.copy(alpha = 0.22f).compositeOver(raised)
+    s.copy(primary = l.s1, onPrimary = on, primaryContainer = soft, onPrimaryContainer = l.ink, inversePrimary = l.s1, secondary = l.s1, onSecondary = on, secondaryContainer = soft, onSecondaryContainer = l.ink,
+        tertiary = l.s1, onTertiary = on, tertiaryContainer = soft, onTertiaryContainer = l.ink, surfaceTint = l.s1, surface = raised, onSurface = l.ink, surfaceVariant = l.grid, onSurfaceVariant = l.soft, outline = l.soft, outlineVariant = l.grid,
+        surfaceContainerLowest = raised, surfaceContainerLow = raised, surfaceContainer = raised, surfaceContainerHigh = raised, surfaceContainerHighest = l.grid) }
 
 /** The whole app. [bars] is told whether the theme is dark, [drawn] is called once the first screen with data is up. */
 @Composable
 fun Root(place: Place, bench: Boolean = false, bars: (Boolean) -> Unit = {}, drawn: () -> Unit = {}) {
     val dark = isDark()
     SideEffect { bars(dark) }
-    MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+    MaterialTheme(colorScheme = accented(look(), dark)) {
         var db by remember { mutableStateOf<Db?>(null) }
         var home by remember { mutableStateOf<Home?>(null) }
         var loaded by remember { mutableStateOf(false) }
@@ -178,7 +186,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             if (cursor.value?.let { r != null && r.size > 0 && it in r.from..r.to } == true) CursorTag(cursor, r!!)
             else if ((page == "Now" || page == "Graphs") && remember(Live.asked) { Live.ready(h.db.sql) }) Tab(if (Live.fetching) "Updating" else "Refresh", !Live.fetching) { Live.tap() }
         }
-        if (graphed) ZoomBar(h, zoom, cursor.value, ready, set)
+        if (graphed) ZoomBar(h, zoom, cursor.value, ready, { if (g == null) Choice("Picked", GraphPicks.on) { GraphPicks.only(h.db.sql, !GraphPicks.on) } }, set)
         when {
             g == "drought" -> DroughtPage(h)
             degreeOf(g ?: "") != null -> PageGrid(Columns) { degreePage(h, degreeOf(g!!)!!) }
@@ -191,12 +199,11 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                 item(key = "highs") { HighsCard(h, all.filter { g in it.tiles }.flatMap { p -> p.series.map { it.need } }.toSet(), g, if (h.days.isEmpty()) null else { k -> sensor = k; group = null; page = "Days"; view = "Highs" }, show) }
             }
             picking -> PageGrid(GridCells.Fixed(1)) {          // one under the other, so that the same time is in the same place
-                item(key = "which") { PickBar(h.db.sql) }; item(key = "picker") { Picker(h.db.sql, offered, r!!) }
+                item(key = "picker") { Picker(h.db.sql, offered, r!!) }
                 val some = GraphPicks.shown(offered)          // in one piece, so that a picture has them all, on the screen or not
                 if (some.isNotEmpty()) item(key = "stack") { Stack(r!!, some.size) { some.forEach { p -> key(p.id) { PanelCard(p, h, r, zoom.start == null, cursor) } } } }
             }
             page == "Graphs" -> PageGrid(Columns, state = graphs) {
-                item(key = "which", span = { GridItemSpan(maxLineSpan) }) { PickBar(h.db.sql) }
                 allPanels(r!!, h.seen + r.seen, telling, wind) { p -> PanelCard(p, h, r, zoom.start == null, cursor) }
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))

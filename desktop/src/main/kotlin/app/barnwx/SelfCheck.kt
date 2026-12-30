@@ -52,6 +52,8 @@ fun selfCheck(report: File): Int {
         draw("Graphs") { val at = remember { mutableStateOf<Long?>(null) }; Page { panels(h.seen, h.days[0].date).forEach { PanelView(it, h.now, at) } } }
         draw("Calendar") { MonthCalendar(h, YearMonth.from(h.days[0].date), {}) {} }
         draw("Months") { MonthList(h) {} }; draw("Years") { Years(h) {} }; draw("Records") { Records(h) {} }; draw("Explore") { Explore(h) {} }; draw("Drought") { DroughtPage(h) }
+        draw("Settings, folded") { Page { DataScreen(h.db, h.count, h.seen) {} } }
+        Folds.all = true; draw("Explore, unfolded") { Explore(h) {} }          // all that is folded away is drawn as well
         draw("Settings") { Page { DataScreen(h.db, h.count, h.seen) {} } }
         step("backup and import") { val out = java.io.ByteArrayOutputStream(); check(Store.export(h.db.sql, out) > 0); Store.import(h.db.sql, out.toByteArray().inputStream()) }
         if (java.awt.GraphicsEnvironment.isHeadless()) said.appendLine("no screen: no window tried")

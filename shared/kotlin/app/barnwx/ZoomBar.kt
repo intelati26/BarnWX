@@ -32,12 +32,12 @@ private val day = DateTimeFormatter.ofPattern("EEE d MMM"); private val dayYear 
 
 /** Chooses what the graphs show: a length, or from any date and time to any other. */
 @Composable
-fun ZoomBar(h: Home, z: Zoom, picked: Long?, ready: Boolean, set: (Zoom) -> Unit) {
+fun ZoomBar(h: Home, z: Zoom, picked: Long?, ready: Boolean, end: @Composable () -> Unit = {}, set: (Zoom) -> Unit) {
     val last = h.now.t.last(); val from = Instant.ofEpochSecond(z.from(last)).atZone(zone); val to = Instant.ofEpochSecond(if (z.start == null) last else z.from(last) + z.long).atZone(zone)
     var asking by remember { mutableStateOf(false) }; val year = LocalDate.now().year
     fun name(t: ZonedDateTime) = t.format(if (t.year == year && from.year == year) day else dayYear)
     Column {
-        Scroller { Zoom.lengths.forEach { n -> Choice(Zoom.name(n), n == z.long, 46.dp) { set(z.length(n, picked, last)) } } }
+        Row { Box(Modifier.weight(1f)) { Scroller { Zoom.lengths.forEach { n -> Choice(if (n <= Zoom.DAY) Zoom.name(n) else "${n / Zoom.DAY} d", n == z.long, 46.dp) { set(z.length(n, picked, last)) } } } }; end() }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {          // the dates take a second line where one is too short, so that nothing is ever off the edge
             if (h.days.isEmpty() || from.toEpochSecond() > h.days.last().start) Arrow("\u2039", "Earlier", true, 48.dp) { set(z.earlier(last)) }
             Text("${name(from)}, ${clockTime(from.toEpochSecond())} to".replace(' ', '\u00A0') + " " + ( (if (to.toLocalDate() == from.toLocalDate()) "" else "${name(to)}, ") + clockTime(to.toEpochSecond()) + " \u25BE").replace(' ', '\u00A0'), color = look().ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = "Choose the dates", role = androidx.compose.ui.semantics.Role.Button) { asking = true }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 6.dp))

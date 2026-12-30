@@ -162,7 +162,7 @@ fun DroughtPage(h: Home) {
         Card {
             Head("Drought Monitor", weeks.lastOrNull()?.let { "map of ${it.date.format(dayYear)}" } ?: "")
             if (weeks.isEmpty()) {
-                Small("Every week since 2000 for your county, from the U.S. Drought Monitor: one download of about 125 KB. The county is found once at weather.gov from your location rounded to about ${Show.FAR.words(7f)}; the Drought Monitor is told only the county.")
+                Brief("Every week since 2000 for your county, about 125 KB. Your location, rounded to about ${Show.FAR.words(7f)}, goes once to weather.gov.", "That finds the county, and the U.S. Drought Monitor is told only the county.")
                 act("Get the history") { Drought.fetch(h.db) }
             } else {
                 Status(Drought.county, weeks.last().level)
@@ -171,7 +171,7 @@ fun DroughtPage(h: Home) {
             }
         }
         Card {
-            Head("Map and discussion"); Small("The Monitor's map of any week since 2000, to zoom, and what its authors wrote about it. A week is 0.1 to 0.5 MB to fetch and is then kept; nothing about you is sent.")
+            Head("Map and discussion"); Small("Any week since 2000, 0.1 to 0.5 MB each. Nothing about you is sent.")
             act("Open the map") { map = -1 }
         }
         Card {

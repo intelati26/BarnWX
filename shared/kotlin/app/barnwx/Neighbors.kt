@@ -220,7 +220,6 @@ internal fun pickColor(k: Int): (Look) -> Color = { when (k) { 0 -> it.s2; 1 -> 
 @Composable
 fun NeighborsChoice(db: Sql) {
     val c = look(); var key by remember { mutableStateOf("") }
-    Text("Nearby stations", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     if (Neighbors.ready) {
         Text("On: see Nearby under Days. The key stays on this $deviceName.", color = c.ink, fontSize = 14.sp)
         Button(onClick = { Neighbors.removeKey(db) }) { Text("Remove key") }

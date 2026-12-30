@@ -105,7 +105,6 @@ fun ZoneChoice(db: Db) {
     val z = Alerts.zone
     if (!Today.on || z == null) return
     val c = look(); val scope = rememberCoroutineScope(); var list by remember { mutableStateOf<List<Alerts.Zone>?>(null) }; var find by remember { mutableStateOf("") }; var said by remember { mutableStateOf("") }
-    Text("Weather alerts", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     Text("National Weather Service zone: ${z.name} (${z.id})", color = c.ink, fontSize = 14.sp)
     Text("Found from your location rounded to about ${Show.FAR.words(7f)}, so near a boundary it may be the zone next door.", color = c.soft, fontSize = 13.sp)
     val all = list

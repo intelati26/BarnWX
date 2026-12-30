@@ -163,7 +163,6 @@ fun ClimateChoice(db: Db) {
     val sites by produceState(emptyList<Climate.Site>()) { value = withContext(Dispatchers.IO) { Climate.sites() } }
     var find by remember { mutableStateOf("") }
     val near = remember(n, Live.busy) { Climate.near(db.sql) }
-    Text("Climate average", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     Text(if (n == null) "Choose a long-term station to see which days are above or below average." else "${n.name}, ${n.years} years of 1991\u20132020", color = c.ink, fontSize = 14.sp)
     if (n != null) CloseChoice(db)
     if (n != null) Text(Climate.dew?.let { "Dew point normals: ${it.name}" + if (it.miles > 0) ", ${Show.FAR.words(it.miles.toFloat())} from there" else "" } ?: "No dew point normals within ${Show.FAR.words(100f)} of there", color = c.soft, fontSize = 13.sp)

@@ -31,6 +31,7 @@ fun logBench(s: String) { if (verbose) println("BENCH $s") }
 
 const val watchNote = "A notification when a sensor passes a limit, or rises or falls fast. On a computer only while BarnWX is open; on a phone with the app closed too."
 @Composable fun NotesBlocked() {}
+const val nowNotes = false
 @Composable fun NowNoteChoice(db: Sql) {}          // phones only
 
 /** Linux has a program for it; elsewhere it goes through an icon that is there for as long as the message. */

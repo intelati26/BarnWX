@@ -176,7 +176,6 @@ internal fun WatchEdit(db: Db, senses: List<Sense>, start: Watch.Rule?, last: Lo
 fun WatchChoice(db: Db, seen: Set<Field>) {
     val c = look(); val senses = remember(seen, Units.celsius, Names.ids(seen).map(Names::given)) { Sense.all(seen) }; var edit by remember { mutableStateOf<Int?>(null) }; val last = remember(Watch.states) { db.lastTime() ?: 0 }
     LaunchedEffect(db) { withContext(Dispatchers.IO) { Watch.load(db.sql) } }
-    Text("Your alerts", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     Text(watchNote, color = c.soft, fontSize = 13.sp); if (Watch.rules.isNotEmpty()) NotesBlocked()
     Watch.rules.forEach { r -> val s = (senses + Sense.BATTERY + Sense.SILENT).firstOrNull { it.key == r.sense }; val st = Watch.states[r.id]
         if (edit == r.id && s != null) Card { WatchEdit(db, senses, r, last) { edit = null } } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

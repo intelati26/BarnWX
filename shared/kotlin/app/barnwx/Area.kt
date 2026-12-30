@@ -373,7 +373,6 @@ object Area {
 @Composable
 fun AreaChoice(db: Db) {
     val c = look(); val scope = rememberCoroutineScope()
-    Text("Compare with the area", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     Text(Area.ABOUT, color = c.soft, fontSize = 13.sp)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Fetch URMA for my area", color = c.ink, fontSize = 15.sp, modifier = Modifier.weight(1f))

@@ -267,7 +267,8 @@ fun TodayCard(db: Sql, here: Readings) {
     if (!Today.on) {
         Card(Modifier.clickable { Today.turn(db, true) }) {
             Text("Show today's forecast, alerts, radar and HeatRisk", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text("High, low and chance of rain, snow and lightning, cold and heat alerts, rain within ${Show.FAR.words(60f)} and HeatRisk. Downloads about 1.5 MB every 10 minutes while this page is open. The forecast and alerts need your forecast square and weather zone, found once at weather.gov from your location rounded to about ${Show.FAR.words(7f)}; nothing else gets it. The home screen widget shows the forecast too.", color = c.soft, fontSize = 12.sp)
+            Brief("Uses about 1.5 MB every 10 minutes while this page is open. Your location, rounded to about ${Show.FAR.words(7f)}, goes once to weather.gov and nowhere else.",
+                "It finds your forecast square and weather zone. You see the high, low and chance of rain, snow and lightning, cold and heat alerts, rain within ${Show.FAR.words(60f)} and HeatRisk. The home screen widget shows the forecast too.")
         }
         return
     }

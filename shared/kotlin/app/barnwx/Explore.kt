@@ -116,11 +116,19 @@ fun Explore(h: Home, open: (Int) -> Unit) {
         val views = View.entries.filter { (it != View.WIND || Field.DIR in h.seen) && (it != View.DAMP || Field.RH in h.seen) && (it != View.MOIST || Field.DIR in h.seen && Field.DEW in h.seen) && (it != View.WET || Field.RDAY in h.seen) }
         Scroller { Kind.entries.forEach { d -> Choice(d.label, d == k.view.kind) { if (d != k.view.kind) pick(k.copy(view = views.first { it.kind == d })) } } }
         Scroller { views.filter { it.kind == k.view.kind }.forEach { v -> Choice(v.label, v == k.view) { pick(k.copy(view = v)) } } }
-        if (!k.view.own || k.view == View.GAPS) {
+        // the graph comes first: which kind it is stays in two rows, and what it is of is folded in one line
+        val limited = !k.view.own && values.size > 1 && way == Way.DAYS && (k.view.ways || k.view.limit); val dry = k.view == View.SPELLS
+        val now = listOfNotNull(if (k.view == View.GAPS) "Stations" else if (k.view.own) null else site?.let { plain(it.second) } ?: "Your station", value.label.takeIf { !k.view.own && values.size > 1 },
+            (if (way == Way.TOP && !value.temp) "Most in a day" else way.label).takeIf { !k.view.own && values.size > 1 && k.view.ways && value.ways.size > 1 && !limited },
+            if (!limited) null else (if (k.view.ways) "days " else "") + if (value.temp) (if (ask.above) "at least " else "at most ") + "${Units.degree(limit)}\u00B0" else (if (!dry) "with " else if (ask.above) "at least " else "less than ") + if (limit == amounts(value)[0]) "any" else amountText(limit, value),
+            spans[k.span].first.takeIf { k.view.months }, dayParts[k.part].first.takeIf { k.view.readings })
+        val unfolded = now.isNotEmpty() && Folds.open("explore")
+        if (now.isNotEmpty()) Row(Modifier.folds("explore").padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text(if (unfolded) "Done  \u25B4" else now.joinToString(" \u00B7 ") + "  \u25BE", color = c.s1, fontSize = 13.sp) }
+        if (unfolded && (!k.view.own || k.view == View.GAPS)) {
             Scroller { if (ready) Choice(if (adding) "Close" else "+ Add", adding) { adding = !adding }; if (!k.view.own) { Choice("Your station", own) { pick(k.copy(site = "")) }; Nearby.sites.forEach { (id, name) -> Choice(plain(name), id == site?.first) { pick(k.copy(site = id)) } } } }
             if (adding) AddStation { s -> Nearby.add(h.db.sql, s); pick(k.copy(site = s.id)); adding = false }
         }
-        Card {
+        if (!unfolded) Text(k.view.about, color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp, bottom = 6.dp)) else Card {
             Text(k.view.about, color = c.soft, fontSize = 12.sp)
             if (!k.view.own && values.size > 1) {
                 Scroller { values.forEach { Choice(it.label, it == value) { value(it) } } }
@@ -277,7 +285,7 @@ private fun Years(p: Past, mine: Past, a: Ask, own: Boolean) {
         Marks { Tag(if (zero) c.s1 else if ((y?.value ?: avg) >= avg) c.s2 else c.s1, a.name(yr) + if (y?.open == true) " so far" else "", y?.let { amount(it.value, a.value, a.way) } ?: "not enough days"); if (me.isNotEmpty()) Tag(c.s3, "Your station", your[yr]?.let { amount(it.value, a.value, a.way) } ?: "", true) }
         Frame(n, all.map { it.value } + me.map { it.value } + avg, (from..all.last().year).filter { n <= 12 || it % (if (n > 60) 20 else if (n > 25) 10 else 5) == 0 }.map { it - from to a.name(it) }, at, if (a.way == Way.DAYS) "" else if (a.value.temp) "\u00B0" else "", zero, show = a.scale) { x, yy, w ->
             val b = max(1f, min(w * 0.8f, 28.dp.toPx())); val base = if (zero) yy(0f) else yy(if (avg.isNaN()) all[0].value else avg)
-            all.forEach { v -> val t = yy(v.value); val col = if (zero) c.s1 else if (v.value >= avg) c.s2 else c.s1; drawRect(col.copy(alpha = if (v.open) 0.5f else 1f), Offset(x(v.year - from) - b / 2, min(t, base)), Size(b, max(1f, abs(t - base)))) }
+            all.forEach { v -> val t = yy(v.value); val col = if (zero) c.s1 else if (v.value >= avg) c.s2 else c.s1; drawRect(col.copy(alpha = if (v.open) 0.5f else 1f), Offset(x(v.year - from) - b / 2, min(t, base)), Size(b, max(if (avg.isNaN() && !zero) 4.dp.toPx() else 1f, abs(t - base)))) }          // with no whole year there is no average to rise from
             if (whole.size > 1) drawLine(c.ink, Offset(x(0) - w / 2, yy(avg)), Offset(size.width, yy(avg)), 1.5.dp.toPx())
             me.forEach { v -> if (v.year - from in 0 until n) { val o = Offset(x(v.year - from), yy(v.value)); drawCircle(c.card, 6.dp.toPx(), o); drawCircle(c.s3, 4.dp.toPx(), o) } }
         }

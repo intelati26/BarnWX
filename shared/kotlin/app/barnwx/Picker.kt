@@ -87,10 +87,6 @@ private fun Show.apart(d: Float, dec: Int): String { val v = abs(to(d) - to(0f))
 /** Every graph there is to pick from: the page's own, then the ones beside other places. Those hold what "Yours and nearby" does and more. */
 internal fun offered(all: List<Panel>, seen: Set<Field>): List<Panel> = besides(seen).let { b -> (if (b.isEmpty()) all else all.filter { it.id != "neighbors" }) + b }
 
-/** All graphs, or only the picked ones. */
-@Composable
-internal fun PickBar(db: Sql) = Row { Choice("All graphs", !GraphPicks.on) { GraphPicks.only(db, false) }; Choice("Picked" + if (GraphPicks.ids.isEmpty()) "" else " (${GraphPicks.ids.size})", GraphPicks.on) { GraphPicks.only(db, true) } }
-
 /** The picked graphs, one under the other, and a picture of them all. */
 @Composable
 internal fun Stack(r: Readings, n: Int, graphs: @Composable () -> Unit) {
@@ -106,7 +102,10 @@ internal fun Stack(r: Readings, n: Int, graphs: @Composable () -> Unit) {
 internal fun Picker(db: Sql, all: List<Panel>, r: Readings) {
     val c = look(); var open by rememberSaveable { mutableStateOf(GraphPicks.ids.isEmpty()) }; val far = GraphPicks.ids.any(::isBeside)
     Card {
-        Text(if (open) "Tap the graphs to see together. They stand in the order you tap them.  \u25B4" else "Change what is shown  \u25BE", color = if (open) c.soft else c.s1, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 6.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Text(if (open) "Tap the graphs to see together. They stand in the order you tap them.  \u25B4" else "Change what is shown  \u25BE", color = if (open) c.soft else c.s1, fontSize = 13.sp, modifier = Modifier.weight(1f).clickable { open = !open }.padding(vertical = 10.dp))
+            Text("All graphs", color = c.s1, fontSize = 13.sp, modifier = Modifier.clickable { GraphPicks.only(db, false) }.padding(start = 14.dp, top = 10.dp, bottom = 10.dp))
+        }
         if (open) {
             val (beside, own) = all.partition { isBeside(it.id) }; val (inside, outside) = own.partition { it.indoor }
             @Composable fun group(name: String, some: List<Panel>) { if (some.isEmpty()) return
@@ -125,7 +124,7 @@ private fun Another(db: Sql) {
     var typing by remember { mutableStateOf(false) }; var typed by remember { mutableStateOf("") }; var some by remember { mutableStateOf("") }
     var found by remember { mutableStateOf(emptyList<Airport.Site>()) }; var said by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
     if (site != null) Row { Text("Airport: ${site.name} (${site.id})", color = c.ink, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 10.dp)); Choice("Remove", false) { Elsewhere.choose(db, null) } }
-    else if (!typing) Choice("Add an airport to compare with", true) { typing = true }
+    else if (!typing) Text("Add an airport to compare with", color = c.s1, fontSize = 13.sp, modifier = Modifier.clickable { typing = true }.padding(horizontal = 8.dp, vertical = 12.dp))
     else {
         Small("Type your state's two letters to see its airports, or an airport's code. The Iowa Environmental Mesonet is told the airport and the time shown, not where you are.")
         OutlinedTextField(typed, { typed = it.take(4) }, Modifier.fillMaxWidth(), label = { Text("State or airport code, such as IA or KDSM") }, singleLine = true)

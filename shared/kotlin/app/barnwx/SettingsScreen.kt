@@ -62,46 +62,46 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
             }
         })
 
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (readings == 0L) Keys(db, true, changed)          // at the first start this comes before all else
-        Text("Theme", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-        themes.forEach { (value, name) ->
-            Row(Modifier.fillMaxWidth().selectable(themeChoice == value) { themeChoice = value; Settings.set(db.sql, "theme", value) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = themeChoice == value, onClick = null)
-                Text("  $name", color = c.ink, fontSize = 15.sp)
-            }
-        }
-        UnitsChoice(db.sql, changed)
-        if (readings > 0) Keys(db, false, changed)
-        if (readings > 0) WatchChoice(db, seen)
-        if (readings > 0) NowNoteChoice(db.sql)
-        if (Unused.list.isNotEmpty()) {
-            Text("New or unreadable values", color = c.s2, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    val some = readings > 0
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (!some) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Keys(db, true, changed) }          // at the first start this comes before all else
+        else Section("Live readings", remember(Live.asked) { Airport.home(db.sql) }?.name ?: if (!remember(Live.asked) { Live.keyed(db.sql) }) "No keys yet" else if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" }) { Keys(db, false, changed) }
+        if (some) Section("Your alerts", when (Watch.rules.size) { 0 -> "None"; 1 -> "1 alert"; else -> "${Watch.rules.size} alerts" } + Watch.rules.count { Watch.states[it.id]?.on == true }.let { if (it > 0) ", $it true now" else "" }) { WatchChoice(db, seen) }
+        if (some && nowNotes) Section("Weather in a notification", if (NowNote.on) "On" else "Off") { NowNoteChoice(db.sql) }
+        if (Unused.list.isNotEmpty()) Section("New or unreadable values", "${Unused.list.size} not stored", first = true, color = c.s2) {
             Text("These arrived but could not be stored. Report one that BarnWX should know at github.com/intelati26/BarnWX.", color = c.soft, fontSize = 13.sp)
             Unused.list.forEach { Text("${it.text}, last on ${Daily.dayOf(it.t, zone).format(dayName)} at ${clockTime(it.t)}", color = c.ink, fontSize = 13.sp) }
         }
-        ClimateChoice(db)
-        AreaChoice(db)
-        NeighborsChoice(db.sql)
-        ZoneChoice(db)
         val ids = Names.ids(seen); val anywhere = Places.ids(seen)
-        if (ids.isNotEmpty() || anywhere.isNotEmpty()) {
-            Text("Sensors", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+        if (ids.isNotEmpty() || anywhere.isNotEmpty()) Section("Sensors", "Their names" + if (anywhere.isEmpty()) "" else ", and which are indoors") {
             Text("Name them" + (if (anywhere.isEmpty()) "." else ", and say which are inside the house: those are shown under Indoors, apart from the weather."), color = c.soft, fontSize = 13.sp)
             ids.forEach { id -> OutlinedTextField(Names.given(id), { Names.set(db.sql, id, it.take(24)) }, Modifier.fillMaxWidth(), label = { Text(Names.plain(id)) }, singleLine = true); if (id in anywhere) PlaceChoice(db, id) }
             if (Places.METER in anywhere) { Text("CO\u2082 meter", color = c.ink, fontSize = 15.sp); PlaceChoice(db, Places.METER) }
         }
-        Text("Your data", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-        Text("$readings readings stored on this $deviceName. Keep a backup somewhere else. A backup holds the readings and your settings, never API keys.", color = c.soft, fontSize = 13.sp)
-        Text(remember(said) { Backup.last(db.sql)?.let { "Last backup: ${Daily.dayOf(it, zone).format(dayName)}" } ?: "No backup made yet" }, color = c.ink, fontSize = 13.sp)
-        files.share?.let { share ->
-            Button(onClick = { work("Preparing the backup") { "Backup of ${share(backupName()) { Store.export(db.sql, it) }.also { Backup.made(db.sql) }} readings ready to share" } }, enabled = !busy) { Text("Share backup") }
+        Section("Theme", themes.firstOrNull { it.first == themeChoice }?.second.orEmpty()) { Column { themes.forEach { (value, name) ->
+            Row(Modifier.fillMaxWidth().selectable(themeChoice == value) { themeChoice = value; Settings.set(db.sql, "theme", value) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = themeChoice == value, onClick = null)
+                Text("  $name", color = c.ink, fontSize = 15.sp)
+            }
+        } } }
+        Section("Units", Units.groups.joinToString(", ") { it.now.name }) { UnitsChoice(db.sql, changed) }
+        Section("Climate average", Climate.normals?.name ?: "No station chosen") { ClimateChoice(db) }
+        Section("Compare with the area", if (Area.on) Area.said.ifEmpty { "On" } else "Off") { AreaChoice(db) }
+        Section("Nearby stations", if (Neighbors.ready) "On" else "Off, needs a key") { NeighborsChoice(db.sql) }
+        if (Today.on) Alerts.zone?.let { z -> Section("Weather alerts", z.name) { ZoneChoice(db) } }
+        val backup = remember(said) { Backup.last(db.sql)?.let { "Last backup: ${Daily.dayOf(it, zone).format(dayName)}" } ?: "No backup made yet" }
+        Section("Your data", if (said.isNotEmpty()) said else backup, first = !some) {
+            Text("$readings readings stored on this $deviceName. Keep a backup somewhere else. A backup holds the readings and your settings, never API keys.", color = c.soft, fontSize = 13.sp)
+            Text(backup, color = c.ink, fontSize = 13.sp)
+            files.share?.let { share ->
+                Button(onClick = { work("Preparing the backup") { "Backup of ${share(backupName()) { Store.export(db.sql, it) }.also { Backup.made(db.sql) }} readings ready to share" } }, enabled = !busy) { Text("Share backup") }
+            }
+            Button(onClick = { files.save(backupName()) }, enabled = !busy) { Text("Save backup to a file") }
+            Button(onClick = { files.open() }, enabled = !busy) { Text("Import a backup") }
+            Text("Import adds readings that are missing and never changes stored ones.", color = c.soft, fontSize = 12.sp)
+            if (said.isNotEmpty()) Text(said, color = c.ink, fontSize = 14.sp)
         }
-        Button(onClick = { files.save(backupName()) }, enabled = !busy) { Text("Save backup to a file") }
-        Button(onClick = { files.open() }, enabled = !busy) { Text("Import a backup") }
-        Text("Import adds readings that are missing and never changes stored ones.", color = c.soft, fontSize = 12.sp)
-        if (said.isNotEmpty()) Text(said, color = c.ink, fontSize = 14.sp)
-        UpdateChoice(db.sql)
+        installed()?.let { v -> Section("Updates", if (Updates.found != null) "A new version is ready" else "Build ${v.code}", first = Updates.found != null) { UpdateChoice(db.sql) } }
     }
 }
 
@@ -117,7 +117,7 @@ private fun PlaceChoice(db: Db, id: String) = Row(Modifier.fillMaxWidth(), horiz
 private fun Keys(db: Db, empty: Boolean, changed: () -> Unit) {
     val c = look()
     val airport = remember(Live.asked) { Airport.home(db.sql) }; val ready = remember(Live.asked) { Live.keyed(db.sql) }
-    Text(if (empty) "Your station" else "Live readings", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    if (empty) Text("Your station", color = c.ink, fontSize = 18.sp, fontWeight = FontWeight.Medium)
     if (airport != null) { AirportHome(db, airport, changed); return }
     var public by remember { mutableStateOf(false) }
     if (empty && !ready) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Choice("My Ambient station", !public) { public = false }; Choice("An airport near me", public) { public = true } }; if (public) { AirportChoice(db); return } }
