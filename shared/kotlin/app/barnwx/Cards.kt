@@ -33,7 +33,7 @@ object Cards {
     /** [size]: thirds of the width; 4 is the whole width and taller. */
     data class One(val key: String, val size: Int, val hidden: Boolean = false)
     private const val KEY = "front_cards"
-    const val GRAPH = "24h"; const val TODAY = "today"; const val WEEKS = "weeks"; const val SUN = "sunmoon"; const val INDOORS = "indoors"
+    const val GRAPH = "24h"; const val TODAY = "today"; const val WEEKS = "weeks"; const val SUN = "sunmoon"; const val INDOORS = "indoors"; const val OTHERS = "beside"
     var saved by mutableStateOf(emptyList<One>()); private set
 
     fun load(db: Sql) { saved = parse(Settings.get(db, KEY).orEmpty()) }
@@ -43,7 +43,7 @@ object Cards {
     fun reset(db: Sql) { saved = emptyList(); Settings.remove(db, KEY) }
 
     /** The sizes a card can have, and their names. */
-    fun sizes(key: String): List<Pair<Int, String>> = when (key) { GRAPH -> listOf(3 to "Normal", 4 to "Tall"); TODAY, WEEKS, SUN, INDOORS -> listOf(3 to "Large"); else -> listOf(1 to "Small", 2 to "Medium", 3 to "Large") }
+    fun sizes(key: String): List<Pair<Int, String>> = when (key) { GRAPH, OTHERS -> listOf(3 to "Normal", 4 to "Tall"); TODAY, WEEKS, SUN, INDOORS -> listOf(3 to "Large"); else -> listOf(1 to "Small", 2 to "Medium", 3 to "Large") }
     fun usual(key: String) = sizes(key)[0].first
     fun span(o: One) = minOf(3, fit(o).size)
     private fun fit(o: One) = if (sizes(o.key).any { it.first == o.size }) o else o.copy(size = usual(o.key))

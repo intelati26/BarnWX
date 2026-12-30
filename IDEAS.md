@@ -48,6 +48,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Highs**: the low, high and average of every sensor by day, week, month and year, with when.
 - **Your own front page**: cards in any order and size, or hidden. Warnings always show.
 - **Picked graphs**: any graphs together under one time marker, and the station beside an airport and nearby stations.
+- **Yours beside others**: the same comparison as a front card, with each place's last report against the reading of its own time.
 - **What a graph shows, and a picture of it**: a tap on the legend hides a line, and any graph, or all the picked ones, can be shared as a PNG.
 - **Taller graphs**: a handle under each, with a scale closer around the readings.
 - **Live feed**: readings about once a minute while the app is open, over Ambient's Realtime API. Shown, not stored.

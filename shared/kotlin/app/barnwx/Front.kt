@@ -48,7 +48,7 @@ fun Front(h: Home, settings: () -> Unit, alerts: () -> Unit = settings, open: (S
     val warm = spot.temp in h.seen                         // a station can do without any thermometer
     val (inside, outside) = tiles(r, h.seen).partition { Places.tile(it.key) }; val tiles = outside + remember(h) { degreeTiles(h) } + inside; val ready = remember(Live.asked) { Live.ready(h.db.sql) }
     // every card there is, in the order they come by themselves
-    val names = LinkedHashMap<String, String>().apply { if (warm) put(Cards.GRAPH, "Temperature, last 24 hours"); if (ready) put(Cards.TODAY, "Today: forecast, alerts, radar"); if (SixWeeks.told) put(Cards.WEEKS, "Last six weeks")
+    val names = LinkedHashMap<String, String>().apply { if (warm) put(Cards.GRAPH, "Temperature, last 24 hours"); if (compared(h.seen)) put(Cards.OTHERS, "Yours beside others"); if (ready) put(Cards.TODAY, "Today: forecast, alerts, radar"); if (SixWeeks.told) put(Cards.WEEKS, "Last six weeks")
         (tiles - inside.toSet()).forEach { put(it.key, it.name) }; put(Cards.SUN, "Sun and moon"); if (inside.isNotEmpty()) put(Cards.INDOORS, "Heading: Indoors"); inside.forEach { put(it.key, it.name) } }
     var arranging by rememberSaveable { mutableStateOf(false) }
     if (arranging) { Page { Arrange(h.db.sql, names) { arranging = false } }; return@BoxWithConstraints }
@@ -98,6 +98,7 @@ fun Front(h: Home, settings: () -> Unit, alerts: () -> Unit = settings, open: (S
                 }
                 LastDay(r, listOf(r[spot.dew] to c.s3, r[spot.temp] to c.s1), 5f, Modifier.fillMaxWidth().height((if (wide) 170.dp else 112.dp) * (if (o.size == 4) 1.7f else 1f)))
             }
+            Cards.OTHERS -> BesideCard(h, (if (wide) 170.dp else 112.dp) * (if (o.size == 4) 1.7f else 1f)) { open(OTHERS) }
             Cards.TODAY -> TodayCard(h.db.sql, r)
             Cards.WEEKS -> SixWeeksCard { open("drought") }
             Cards.SUN -> SunMoonCard(date, sky, true)
@@ -117,7 +118,8 @@ fun Front(h: Home, settings: () -> Unit, alerts: () -> Unit = settings, open: (S
         remember(h) { if (Airport.home(h.db.sql) != null) null else Backup.due(h.db.sql, h.days.size) }?.let { Text(it, color = c.soft, fontSize = 13.sp, modifier = Modifier.clickable(onClick = settings).padding(8.dp)) }
         val low = batteries(r, h.seen).filter { it.second == true }
         if (low.isNotEmpty()) Text("Low battery: ${low.joinToString { it.first }}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(8.dp))
-        Text("Arrange cards", color = c.s1, fontSize = 13.sp, modifier = Modifier.clickable { arranging = true }.padding(8.dp))
+        FlowRow { Text("Arrange cards", color = c.s1, fontSize = 13.sp, modifier = Modifier.clickable { arranging = true }.padding(horizontal = 8.dp, vertical = 14.dp))
+            if (Field.TEMP in h.seen && !compared(h.seen)) Text("Compare with another place", color = c.s1, fontSize = 13.sp, modifier = Modifier.clickable { open(OTHERS) }.padding(horizontal = 8.dp, vertical = 14.dp)) }
     }
     }
 }
@@ -129,7 +131,7 @@ private fun Stat(label: String, value: String, note: String? = null) {
 
 /** Temperatures over the past 24 hours, on the same scale and with the same times as on the Graphs page. */
 @Composable
-private fun LastDay(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Float, modifier: Modifier) {
+internal fun LastDay(r: Readings, lines: List<Pair<FloatArray, Color>>, least: Float, modifier: Modifier) {
     val c = look(); val measurer = rememberTextMeasurer(); val style = TextStyle(fontSize = 11.sp, color = c.soft)
     val scale = remember(r, least) { scaleOf(lines.map { it.first }, least, show = Show.TEMP) }; val hours = remember(r) { axis(r.from, r.to) }
     if (scale == null) { Text("No readings in 24 hours", modifier, color = c.soft, fontSize = 11.sp); return }

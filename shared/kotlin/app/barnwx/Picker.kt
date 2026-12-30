@@ -1,11 +1,17 @@
 package app.barnwx
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.*
@@ -84,6 +90,38 @@ internal fun apart(mine: FloatArray, other: FloatArray): Float? { var n = 0; var
 /** A difference in words: "1.2 higher". */
 private fun Show.apart(d: Float, dec: Int): String { val v = abs(to(d) - to(0f)); val places = maxOf(dec, 1); return num(v, dec(places)).let { if (it.toDoubleOrNull() == 0.0) "the same on average" else "$it ${if (d < 0) "lower" else "higher"} on average" } }
 
+/** How another place compares by temperature: its last report [temp] at [t], how much higher [apart] the user's reading of that time is, and how much on average over the [line], its temperatures at the user's readings. */
+internal class Rival(val name: String, val color: (Look) -> Color, val t: Long, val temp: Float, val apart: Float, val mean: Float?, val line: FloatArray)
+/** The user's temperatures [r] beside every place there is to compare with. An airport reports once an hour, so it is held against the reading of its own time and not the newest. */
+internal fun beside(r: Readings): List<Rival> {
+    fun one(name: String, color: (Look) -> Color, l: Pair<LongArray, FloatArray>?, gap: Long, hold: Long): Rival { val mine = r[Field.TEMP]; val k = l?.first?.indexOfLast { it <= r.to + 600 } ?: -1; val line = between(l, r.t, gap, hold)
+        val t = if (k < 0) 0L else l!!.first[k]; val temp = if (k < 0) Float.NaN else l!!.second[k]; val i = if (k < 0 || r.size == 0) -1 else nearest(r.t, t)
+        return Rival(name, color, t, temp, if (i < 0 || abs(r.t[i] - t) > 900) Float.NaN else mine[i] - temp, apart(mine, line), line) }
+    return Neighbors.picks.takeIf { Neighbors.ready }.orEmpty().mapIndexed { k, p -> one(p.name, pickColor(k), Neighbors.lines[p.id], 1800, 600) } + listOfNotNull(Elsewhere.site?.let { one(it.name, { l -> l.ink }, Elsewhere.lines[Field.TEMP], 9000, 5400) })
+}
+/** The page behind the front card: every graph beside other places, and the choice of them. */
+internal const val OTHERS = "others"
+/** Whether there is a place to compare with. */
+internal fun compared(seen: Set<Field>) = Field.TEMP in seen && (Elsewhere.site != null || Neighbors.ready && Neighbors.picks.isNotEmpty())
+
+/** The front card. It asks for new reports while it can be seen, each place at most every ten minutes. */
+@Composable
+internal fun BesideCard(h: Home, height: Dp, go: () -> Unit) {
+    val c = look(); val r = h.now; val places = remember(h, Neighbors.picks, Neighbors.lines, Elsewhere.site, Elsewhere.lines) { beside(r) }
+    LaunchedEffect(h, Neighbors.picks) { Neighbors.graphs(h.db.sql) }; LaunchedEffect(h, Elsewhere.site) { Elsewhere.fetch(h.db.sql, r.from, r.to) }
+    fun off(d: Float?) = if (d == null || d.isNaN()) "-" else Show.GAP(abs(d), 1).let { if (it == Show.GAP(0f, 1)) "the same" else "$it ${if (d < 0) "colder" else "warmer"}" }
+    Card(Modifier.clickable(onClick = go)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(8.dp)) { drawCircle(c.s1) }; Text(" Yours beside others", color = c.soft, fontSize = 11.sp, modifier = Modifier.weight(1f)); Text("${Show.TEMP.short}, last 24 hours", color = c.soft, fontSize = 11.sp) }
+        if (places.any { p -> p.line.any { !it.isNaN() } }) LastDay(r, places.asReversed().map { it.line to it.color(c) } + (r[Field.TEMP] to c.s1), 5f, Modifier.fillMaxWidth().height(height))
+        @Composable fun RowScope.cell(text: String, wide: Float, color: Color, size: Int = 12) = Text(text, color = color, fontSize = size.sp, textAlign = TextAlign.End, maxLines = 2, modifier = Modifier.weight(wide))
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) { Spacer(Modifier.weight(1.5f)); cell("Its last", 0.8f, c.soft, 11); cell("Yours was", 1.2f, c.soft, 11); cell("On average", 1.2f, c.soft, 11) }
+        places.forEach { p -> Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1.5f), verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(8.dp)) { drawCircle(p.color(c)) }; Column(Modifier.padding(start = 5.dp)) { Text(p.name, color = c.ink, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); if (p.t > 0) Text("at ${clockTime(p.t)}", color = c.soft, fontSize = 11.sp, maxLines = 1) } }
+            cell(Show.TEMP(p.temp, 1).takeIf { !p.temp.isNaN() } ?: "-", 0.8f, c.ink); cell(off(p.apart), 1.2f, c.ink); cell(off(p.mean), 1.2f, c.ink) } }
+        listOf(Elsewhere.said.takeIf { Elsewhere.site != null && !(it.startsWith("Fetching") && Elsewhere.lines.isNotEmpty()) }, Neighbors.said.takeIf { Neighbors.picks.isNotEmpty() }).forEach { if (!it.isNullOrEmpty()) Small(it) }
+    }
+}
+
 /** Every graph there is to pick from: the page's own, then the ones beside other places. Those hold what "Yours and nearby" does and more. */
 internal fun offered(all: List<Panel>, seen: Set<Field>): List<Panel> = besides(seen).let { b -> (if (b.isEmpty()) all else all.filter { it.id != "neighbors" }) + b }
 
@@ -113,13 +151,15 @@ internal fun Picker(db: Sql, all: List<Panel>, r: Readings) {
             group("Your station", outside); group("Indoors", inside); group("Yours beside other places", beside)
             Another(db)
         }
-        if (far) { if (Elsewhere.said.isNotEmpty()) Small(Elsewhere.said); if (Neighbors.ready && Neighbors.picks.isNotEmpty() && Neighbors.lines.isNotEmpty() && !Neighbors.covers(r)) Small("Nearby stations are only drawn for the last day.") }
+        if (far) PlacesSaid(r)
     }
 }
+@Composable
+internal fun PlacesSaid(r: Readings) { if (Elsewhere.said.isNotEmpty()) Small(Elsewhere.said); if (Neighbors.ready && Neighbors.picks.isNotEmpty() && Neighbors.lines.isNotEmpty() && !Neighbors.covers(r)) Small("Nearby stations are only drawn for the last day.") }
 
 /** Chooses the airport, and says where nearby stations come from. */
 @Composable
-private fun Another(db: Sql) {
+internal fun Another(db: Sql) {
     val c = look(); val scope = rememberCoroutineScope(); val site = Elsewhere.site
     var typing by remember { mutableStateOf(false) }; var typed by remember { mutableStateOf("") }; var some by remember { mutableStateOf("") }
     var found by remember { mutableStateOf(emptyList<Airport.Site>()) }; var said by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }

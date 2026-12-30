@@ -175,13 +175,13 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     val picking = g == null && page == "Graphs" && GraphPicks.on
     val telling by remember(h, r) { derivedStateOf { r?.let { telling(all, it) }.orEmpty() } }
     val offered by remember(h, r) { derivedStateOf { if (r == null || r.size == 0) emptyList() else offered(all, h.seen + r.seen) } }
-    if (picking && r != null && r.size > 0 && GraphPicks.ids.any(::isBeside)) LaunchedEffect(r.from, r.to, Elsewhere.site) { Elsewhere.fetch(h.db.sql, r.from, r.to) }
+    if ((g == OTHERS || picking && GraphPicks.ids.any(::isBeside)) && r != null && r.size > 0) LaunchedEffect(r.from, r.to, Elsewhere.site) { Elsewhere.fetch(h.db.sql, r.from, r.to) }
     if (Area.on && graphed && (g == "temp" || g == null) && zoom.start == null) LaunchedEffect(h, Area.hours.first.size) { Area.newest(h.db.sql) }
-    if (graphed && (g == "temp" || g == null) && zoom.start == null) LaunchedEffect(h, Neighbors.picks) { Neighbors.graphs(h.db.sql) }
+    if (graphed && (g == "temp" || g == OTHERS || g == null) && zoom.start == null) LaunchedEffect(h, Neighbors.picks) { Neighbors.graphs(h.db.sql) }
     val wind = (if (zoom.start == null) "Wind, past " else "Wind, these ") + Zoom.words(zoom.long)
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (g != null) { Tab("Back") { group = null }; Text(if (g == "drought") "Drought" else degreeOf(g)?.let { "${it.label} degree days" } ?: tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+            if (g != null) { Tab("Back") { group = null }; Text(if (g == "drought") "Drought" else if (g == OTHERS) "Yours beside others" else degreeOf(g)?.let { "${it.label} degree days" } ?: tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
             else listOf("Now", "Graphs", "Days", "Settings").forEach { name -> Tab(name, selected = page == name) { page = name } }
             Spacer(Modifier.weight(1f))
             if (cursor.value?.let { r != null && r.size > 0 && it in r.from..r.to } == true) CursorTag(cursor, r!!)
@@ -193,6 +193,10 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             degreeOf(g ?: "") != null -> PageGrid(Columns) { degreePage(h, degreeOf(g!!)!!) }
             graphed && r == null -> Text("Reading stored data", color = look().soft, modifier = Modifier.padding(16.dp))
             graphed && r!!.size == 0 -> Text("No readings are stored for then.", color = look().ink, modifier = Modifier.padding(16.dp))
+            g == OTHERS -> PageGrid(GridCells.Fixed(1)) {
+                items(offered.filter { isBeside(it.id) }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
+                item(key = "places") { Card { PlacesSaid(r!!); Another(h.db.sql) } }
+            }
             g != null -> PageGrid(Columns) {
                 items(telling.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
                 if (g == "wind") rose(r!!, wind)
