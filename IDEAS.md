@@ -43,6 +43,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Sun and moon**: sunrise, sunset, daylight and the moon on the front page, on each day and in the calendar (the moon beside each date, nights shaded), worked out in the app for the long-term station nearest you; checked against the US Naval Observatory.
 - **Heat stress**: the wet bulb globe temperature, from stations that send it or worked out from the station's other sensors (Liljegren 2008) for every stored reading, with the rest it calls for by the ranges of the National Weather Service in Tulsa.
 - **Your own alerts**: for any sensor, at a limit, a rise, a fall, a change either way within some hours, or a difference from the same time the day before; also a low battery and a silent station. Each is told once, until it has been over for an hour. With the app closed the phone looks about every 15 minutes.
+- **History of those alerts**, to filter and sort: replayed over all stored readings, so it needs no log and reaches back to the first one.
 - **Rise and fall** for every sensor, with an alert from the change shown.
 - **Highs**: the low, high and average of every sensor by day, week, month and year, with when.
 - **Your own front page**: cards in any order and size, or hidden. Warnings always show.

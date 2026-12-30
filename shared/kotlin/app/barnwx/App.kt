@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -208,12 +209,13 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
-                val along = rememberScrollState(); Row(Modifier.fading(along).horizontalScroll(along)) { (listOf("Calendar", "List", "Records", "Highs", "Explore", "Drought") + (if (Area.on) listOf("Area") else emptyList()) + (if (Neighbors.ready) listOf("Nearby") else emptyList())).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
+                val along = rememberScrollState(); Row(Modifier.fading(along).horizontalScroll(along)) { (listOf("Calendar", "List", "Records", "Highs", "Explore", "Drought") + (if (Area.on) listOf("Area") else emptyList()) + (if (Neighbors.ready) listOf("Nearby") else emptyList()) + (if (Watch.rules.isNotEmpty()) listOf("Alerts") else emptyList())).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
                 if (view in calendars) Scroller { calendars.forEach { (name, label) -> Choice(label, view == name) { view = name } } }
                 when (view) {
                     "List" -> DayList(h, days, bench, show)
                     "Records" -> Records(h, show)
                     "Highs" -> HighsPage(h, sensor, { sensor = it }, show)
+                    "Alerts" -> TimesPage(h, { Folds.show("Your alerts"); page = "Settings" }, show)
                     "Area" -> if (Area.on) Compare(h, show) else view = "Calendar"
                     "Nearby" -> if (Neighbors.ready) NeighborsPage(h) else view = "Calendar"
                     "Explore" -> Explore(h, show)
@@ -224,16 +226,16 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                 }
             }
             page == "Settings" -> Page { DataScreen(h.db, h.count, h.seen, changed) }
-            else -> Front(h, { page = "Settings" }) { set(Zoom()); group = it }
+            else -> Front(h, { page = "Settings" }, { page = "Days"; view = "Alerts" }) { set(Zoom()); group = it }
         }
     }
 }
 
 @Composable
 private fun Tab(text: String, enabled: Boolean = true, selected: Boolean = false, onClick: () -> Unit) {
-    val c = look()
+    val c = look(); val near = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }; LaunchedEffect(selected) { if (selected) near.bringIntoView() }          // the page can be opened from elsewhere, with its name off the edge
     Text(text, color = if (!enabled) c.grid else c.ink, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp))
+        modifier = Modifier.bringIntoViewRequester(near).clip(RoundedCornerShape(8.dp)).clickable(enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 12.dp))
 }
 
 /** The picked time, with a way to clear it. */

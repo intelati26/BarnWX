@@ -23,6 +23,7 @@ object Folds {
     /** Everything open: for the check that draws every page. */
     var all by mutableStateOf(false)
     fun open(id: String, first: Boolean = false) = all || open[id] ?: first
+    fun show(id: String) { open[id] = true }
     fun toggle(id: String, first: Boolean = false) { open[id] = !(open[id] ?: first) }
 }
 

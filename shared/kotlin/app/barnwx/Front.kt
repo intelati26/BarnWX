@@ -37,7 +37,7 @@ private fun spots() = listOf(Spot("temp", Field.TEMP, Field.FEELS, Field.DEW) { 
 
 /** One glance: the headline, the day's temperature, and a small graph per sensor. Sized to fit a phone without scrolling. */
 @Composable
-fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
+fun Front(h: Home, settings: () -> Unit, alerts: () -> Unit = settings, open: (String) -> Unit) {
     val c = look(); val r = h.now
     // the headline is the outdoor sensor; without one, the first thermometer there is
     val spot = remember(h) { spots().firstOrNull { it.temp in h.seen } ?: spots()[0] }; val out = spot.temp == Field.TEMP
@@ -74,7 +74,7 @@ fun Front(h: Home, settings: () -> Unit, open: (String) -> Unit) {
         SixWeeksKeep(h)
         GaugeWarning { open("drought") }
 
-        WatchCard(h, settings)
+        WatchCard(h, alerts)
         val leak = leaks(r, h.seen)
         if (leak.isNotEmpty()) Card(Modifier.clickable { open("leak") }) { Text("Water leak: ${leak.joinToString { leakName(it) }}", color = c.s2, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
         // anything the station sent within the last day that could not be used

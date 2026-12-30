@@ -87,7 +87,7 @@ object Watch {
     private const val RULES = "own_alerts"; private const val STATE = "own_alerts_state"
     /** When the readings were last asked for with success: without that a silent station cannot be told from a phone that is offline. */
     const val LOOKED = "looked_at"
-    private const val AGAIN = 3600L          // it must have been over for an hour before it can come again: a gust limit is passed and left many times in one storm
+    const val AGAIN = 3600L          // it must have been over for an hour before it can come again: a gust limit is passed and left many times in one storm
     private const val OLD = 3 * 3600L        // news later than this is none
     var rules by mutableStateOf(emptyList<Rule>()); private set
     var states by mutableStateOf(emptyMap<Int, State>()); private set
@@ -185,6 +185,7 @@ fun WatchChoice(db: Db, seen: Set<Field>) {
                 Text(listOfNotNull(if (st?.on == true) "True now" else null, told ?: if (st?.on == true) null else "Has not gone off yet").joinToString(". "), color = if (st?.on == true) c.s2 else c.soft, fontSize = 12.sp) }
             TextButton({ Watch.remove(db.sql, r.id) }) { Text("Remove") } } }
     if (edit == 0) Card { WatchEdit(db, senses, null, last) { edit = null } } else TextButton({ edit = 0 }) { Text("+ Add an alert") }
+    if (Watch.rules.isNotEmpty()) Text("When each went off, or would have, is under Days, Alerts.", color = c.soft, fontSize = 13.sp)
 }
 
 /** The front page: the alerts that are true now. */
