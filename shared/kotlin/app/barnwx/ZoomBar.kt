@@ -1,5 +1,8 @@
 package app.barnwx
 
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,11 +37,11 @@ fun ZoomBar(h: Home, z: Zoom, picked: Long?, ready: Boolean, set: (Zoom) -> Unit
     var asking by remember { mutableStateOf(false) }; val year = LocalDate.now().year
     fun name(t: ZonedDateTime) = t.format(if (t.year == year && from.year == year) day else dayYear)
     Column {
-        Scroller { Zoom.lengths.forEach { n -> Choice(Zoom.name(n), n == z.long) { set(z.length(n, picked, last)) } } }
-        Scroller {
-            if (h.days.isEmpty() || from.toEpochSecond() > h.days.last().start) Choice("\u2039", true) { set(z.earlier(last)) }
-            Choice("${name(from)}, ${clockTime(from.toEpochSecond())} to " + (if (to.toLocalDate() == from.toLocalDate()) "" else "${name(to)}, ") + clockTime(to.toEpochSecond()) + " \u25BE", true) { asking = true }
-            if (z.start != null) { Choice("\u203A", true) { set(z.later(last)) }; Choice("Latest", false) { set(Zoom(z.long)) } }
+        Scroller { Zoom.lengths.forEach { n -> Choice(Zoom.name(n), n == z.long, 46.dp) { set(z.length(n, picked, last)) } } }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {          // the dates take a second line where one is too short, so that nothing is ever off the edge
+            if (h.days.isEmpty() || from.toEpochSecond() > h.days.last().start) Arrow("\u2039", "Earlier", true, 48.dp) { set(z.earlier(last)) }
+            Text("${name(from)}, ${clockTime(from.toEpochSecond())} to".replace(' ', '\u00A0') + " " + ( (if (to.toLocalDate() == from.toLocalDate()) "" else "${name(to)}, ") + clockTime(to.toEpochSecond()) + " \u25BE").replace(' ', '\u00A0'), color = look().ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = "Choose the dates", role = androidx.compose.ui.semantics.Role.Button) { asking = true }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 6.dp))
+            if (z.start != null) { Arrow("\u203A", "Later", true, 48.dp) { set(z.later(last)) }; Choice("Latest", false) { set(Zoom(z.long)) } }
         }
         if (!ready) Small("Reading stored data") else if (z.long > Zoom.EVERY) Small("Hourly: means, but the strongest gust and heaviest rain of each hour.")
     }

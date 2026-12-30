@@ -65,7 +65,7 @@ private val dayMonth = DateTimeFormatter.ofPattern("d MMM")
 
 fun degreeTiles(h: Home): List<Tile> {
     val d = h.days.firstOrNull() ?: return emptyList(); val note = if (h.today() != null) "today so far" else "on ${d.date.format(dayMonth)}"
-    return degreeKinds.map { v -> Tile(v.key, v.label, Show.DAYS.n(degrees(v, d.tmax, d.tmin)), note, recent(h, v, h.finished()), 5f, "Degree days, $SHOWN d", bars = true) { Show.DAYS.n(it) } }
+    return degreeKinds.map { v -> Tile(v.key, v.label, Show.DAYS.n(degrees(v, d.tmax, d.tmin)), note, recent(h, v, h.finished()), 5f, "Last $SHOWN days", bars = true) { Show.DAYS.n(it) } }
 }
 
 /** Bars from zero for one value a day, the highest written beside them. */

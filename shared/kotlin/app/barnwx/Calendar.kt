@@ -13,6 +13,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -70,9 +72,9 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
 
     Page {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Arrow("\u2039", month > YearMonth.from(first) || canAsk && month.year > 2010) { go(month.minusMonths(1)) }
+            Arrow("\u2039", "Month before", month > YearMonth.from(first) || canAsk && month.year > 2010) { go(month.minusMonths(1)) }
             Text(month.format(monthName), color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            Arrow("\u203A", month < YearMonth.from(last)) { go(month.plusMonths(1)) }
+            Arrow("\u203A", "Month after", month < YearMonth.from(last)) { go(month.plusMonths(1)) }
         }
         val start = WeekFields.of(Locale.getDefault()).firstDayOfWeek
         Row { (0L..6L).forEach { Text(start.plus(it).getDisplayName(TextStyle.SHORT, Locale.getDefault()), color = c.soft, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f)) } }
@@ -114,9 +116,10 @@ private fun Download(db: Sql, month: YearMonth) {
     Text("Go to an earlier month with the arrow to pick how far back. Days already complete here are skipped.", color = c.soft, fontSize = 12.sp)
 }
 
+/** An arrow a thumb can find, and what it does in words for whoever has the screen read out. */
 @Composable
-private fun Arrow(text: String, enabled: Boolean, go: () -> Unit) {
-    Text(text, color = if (enabled) look().ink else look().grid, fontSize = 26.sp, textAlign = TextAlign.Center, modifier = Modifier.width(56.dp).clickable(enabled, onClick = go).padding(vertical = 4.dp))
+internal fun Arrow(text: String, says: String, enabled: Boolean, width: Dp = 56.dp, go: () -> Unit) {
+    Box(Modifier.size(width, 48.dp).clickable(enabled, role = Role.Button, onClick = go).clearAndSetSemantics { contentDescription = says; role = Role.Button; if (enabled) onClick { go(); true } else disabled() }, contentAlignment = Alignment.Center) { Text(text, color = if (enabled) look().ink else look().grid, fontSize = 26.sp) }
 }
 
 @Composable

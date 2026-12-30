@@ -101,9 +101,9 @@ fun Compare(h: Home, open: (Int) -> Unit) {
                 Pick("Temp", !dew) { dew = false }; Pick("Dew point", dew) { dew = true }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Step("\u2039", start > first) { back += span }
+                Arrow("\u2039", "Earlier", start > first) { back += span }
                 Text(if (back == 0) "Last $span days" else "${start.format(shortDay)} to ${end.format(DateTimeFormatter.ofPattern("d MMM yyyy"))}", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Step("\u203A", back > 0) { back = maxOf(0, back - span) }
+                Arrow("\u203A", "Later", back > 0) { back = maxOf(0, back - span) }
             }
             val a = data?.takeIf { it.first == key }?.second
             when {
@@ -145,9 +145,6 @@ private fun CheckButton(h: Home, a: Against, t0: Long, t1: Long, live: Boolean) 
 
 @Composable
 private fun Pick(text: String, on: Boolean, go: () -> Unit) = Text(text, color = if (on) look().ink else look().soft, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1, modifier = Modifier.clickable(onClick = go).padding(horizontal = 6.dp, vertical = 10.dp))
-@Composable
-private fun Step(text: String, on: Boolean, go: () -> Unit) = Text(text, color = if (on) look().ink else look().grid, fontSize = 26.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.width(56.dp).clickable(on, onClick = go).padding(vertical = 2.dp))
-
 @Composable
 private fun Key(col: Color, text: String, value: String = "") = Sifting(col) { Row(verticalAlignment = Alignment.CenterVertically) {
     Canvas(Modifier.size(12.dp, 3.dp)) { drawRect(col) }; Text(" $text ", color = look().soft, fontSize = 12.sp); if (value.isNotEmpty()) Text(value, color = look().ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)

@@ -201,7 +201,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
-                Row(Modifier.horizontalScroll(rememberScrollState())) { (listOf("Calendar", "List", "Records", "Highs", "Explore", "Drought") + (if (Area.on) listOf("Area") else emptyList()) + (if (Neighbors.ready) listOf("Nearby") else emptyList())).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
+                val along = rememberScrollState(); Row(Modifier.fading(along).horizontalScroll(along)) { (listOf("Calendar", "List", "Records", "Highs", "Explore", "Drought") + (if (Area.on) listOf("Area") else emptyList()) + (if (Neighbors.ready) listOf("Nearby") else emptyList())).forEach { name -> Tab(name, selected = if (name == "Calendar") view in calendars else view == name) { if (name != "Calendar" || view !in calendars) view = name } } }
                 if (view in calendars) Scroller { calendars.forEach { (name, label) -> Choice(label, view == name) { view = name } } }
                 when (view) {
                     "List" -> DayList(h, days, bench, show)

@@ -1,5 +1,7 @@
 package app.barnwx
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -172,13 +174,19 @@ fun Explore(h: Home, open: (Int) -> Unit) {
 private fun plain(name: String) = name.removeSuffix(" Airport").replace(" Airport,", ",").replace(" Regional,", ",")
 
 private val LocalRow = staticCompositionLocalOf<ScrollState?> { null }
-@Composable internal fun Scroller(content: @Composable RowScope.() -> Unit) { val s = rememberScrollState(); CompositionLocalProvider(LocalRow provides s) { Row(Modifier.fillMaxWidth().horizontalScroll(s), content = content) } }
+@Composable internal fun Scroller(content: @Composable RowScope.() -> Unit) { val s = rememberScrollState(); CompositionLocalProvider(LocalRow provides s) { Row(Modifier.fillMaxWidth().fading(s).horizontalScroll(s), content = content) } }
+/** Fades a row out at the side where there is more of it, over as much as is hidden: cut off between two names it would look complete. */
+internal fun Modifier.fading(s: ScrollState) = graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent(); val most = 36.dp.toPx(); val before = minOf(most, s.value.toFloat()); val after = minOf(most, (s.maxValue - s.value).toFloat()); val clear = listOf(Color.Transparent, Color.Black)
+    if (s.canScrollBackward) drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(clear, 0f, before), size = Size(before, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    if (s.canScrollForward) drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(clear.reversed(), size.width - after, size.width), Offset(size.width - after, 0f), Size(after, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+}
 /** One of a row of choices; the chosen one is moved into view when the page opens, with a little of the one before it. Only the row moves, never the page. */
-@Composable internal fun Choice(text: String, on: Boolean, go: () -> Unit) {
+@Composable internal fun Choice(text: String, on: Boolean, least: androidx.compose.ui.unit.Dp = 0.dp, go: () -> Unit) {
     val row = LocalRow.current; val first = remember { on }; var x by remember { mutableStateOf<Float?>(null) }; val before = with(LocalDensity.current) { 48.dp.toPx() }
     LaunchedEffect(x) { x?.let { row?.scrollTo((it - before).roundToInt()) } }
-    Text(text, color = if (on) look().ink else look().soft, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1,
-        modifier = (if (row != null && first && x == null) Modifier.onGloballyPositioned { x = it.positionInParent().x } else Modifier).clickable(onClick = go).padding(horizontal = 8.dp, vertical = 10.dp)) }
+    Text(text, color = if (on) look().ink else look().soft, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Center,
+        modifier = (if (row != null && first && x == null) Modifier.onGloballyPositioned { x = it.positionInParent().x } else Modifier).widthIn(min = least).clickable(onClick = go).padding(horizontal = 8.dp, vertical = 10.dp)) }
 @Composable internal fun Head(text: String, note: String = "") { val shot = LocalShot.current; SideEffect { shot?.name = text }; Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Text(text, color = look().ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); if (note.isNotEmpty()) Text(note, color = look().soft, fontSize = 12.sp) } }
 @Composable internal fun Small(text: String) = Text(text, color = look().soft, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
 @Composable internal fun Tag(col: Color, text: String, value: String = "", dot: Boolean = false) = Sifting(col) { Row(verticalAlignment = Alignment.CenterVertically) {
