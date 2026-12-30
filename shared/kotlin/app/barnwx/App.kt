@@ -164,6 +164,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     // which graphs there are is worked out again only when the readings or a setting change, not on each move of the finger
     val all by remember(h, r) { derivedStateOf { if (r == null || r.size == 0) emptyList() else panels(h.seen + r.seen, Daily.dayOf(r.t.last(), zone)).filter { !(it.hideWhenEmpty && it.empty(r)) } } }
     val picking = g == null && page == "Graphs" && GraphPicks.on
+    val telling by remember(h, r) { derivedStateOf { r?.let { telling(all, it) }.orEmpty() } }
     val offered by remember(h, r) { derivedStateOf { if (r == null || r.size == 0) emptyList() else offered(all, h.seen + r.seen) } }
     if (picking && r != null && r.size > 0 && GraphPicks.ids.any(::isBeside)) LaunchedEffect(r.from, r.to, Elsewhere.site) { Elsewhere.fetch(h.db.sql, r.from, r.to) }
     if (Area.on && graphed && (g == "temp" || g == null) && zoom.start == null) LaunchedEffect(h, Area.hours.first.size) { Area.newest(h.db.sql) }
@@ -184,7 +185,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             graphed && r == null -> Text("Reading stored data", color = look().soft, modifier = Modifier.padding(16.dp))
             graphed && r!!.size == 0 -> Text("No readings are stored for then.", color = look().ink, modifier = Modifier.padding(16.dp))
             g != null -> PageGrid(Columns) {
-                items(all.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
+                items(telling.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
                 if (g == "wind") rose(r!!, wind)
                 if (g == "temp" && h.spans.isNotEmpty()) item { Card { Ranges(h) } }
                 item(key = "highs") { HighsCard(h, all.filter { g in it.tiles }.flatMap { p -> p.series.map { it.need } }.toSet(), g, if (h.days.isEmpty()) null else { k -> sensor = k; group = null; page = "Days"; view = "Highs" }, show) }
@@ -196,7 +197,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             }
             page == "Graphs" -> PageGrid(Columns, state = graphs) {
                 item(key = "which", span = { GridItemSpan(maxLineSpan) }) { PickBar(h.db.sql) }
-                allPanels(r!!, h.seen + r.seen, all, wind) { p -> PanelCard(p, h, r, zoom.start == null, cursor) }
+                allPanels(r!!, h.seen + r.seen, telling, wind) { p -> PanelCard(p, h, r, zoom.start == null, cursor) }
             }
             page == "Days" && h.days.isEmpty() -> Text("The calendar and records are built from the outdoor temperature, and this station has not sent one yet.", color = look().ink, modifier = Modifier.padding(16.dp))
             page == "Days" -> Column {
@@ -247,7 +248,7 @@ private fun aroundWind(all: List<Panel>) = (all.indexOfLast { it.id == "wind" ||
 private fun LazyGridScope.rose(r: Readings, title: String) { if (Field.DIR in r.seen && Field.WIND in r.seen) item(key = "rose") { Card { DayWind(r.raw ?: r, title) } } }
 
 private fun LazyGridScope.panelItems(r: Readings, ctx: DayContext, seen: Set<Field>, cursor: MutableState<Long?>) {
-    allPanels(r, seen, panels(seen, Daily.dayOf(r.from, zone)).filter { !(it.hideWhenEmpty && it.empty(r)) }, "Wind through the day") { p -> Card { PanelView(p, r, cursor); if (p.id == "d24") ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } } }
+    allPanels(r, seen, telling(panels(seen, Daily.dayOf(r.from, zone)).filter { !(it.hideWhenEmpty && it.empty(r)) }, r), "Wind through the day") { p -> Card { PanelView(p, r, cursor); if (p.id == "d24") ctx.rare(r)?.let { Text(it, color = look().soft, fontSize = 12.sp) } } }
 }
 
 /** Every graph, the weather first and then, under a heading of their own, the ones from inside the house. */
