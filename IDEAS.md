@@ -51,6 +51,8 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Taller graphs**: a handle under each, with a scale closer around the readings.
 - **Live feed**: readings about once a minute while the app is open, over Ambient's Realtime API. Shown, not stored.
 - **Weather in a notification**, with the temperature in the status bar.
+- **Published limits on the graphs** (EPA, National Weather Service, Health Canada and others), indoors as well, drawn only where a graph reaches them. Feels like has a graph of its own only from -19 or 90, since on other days it repeats the temperature.
+- **Usability and design**: checked at 100 and 130 % text and in the light theme, by the list in USABILITY.md. The graph comes first with its choices folded into a line, Settings fold into sections, one color means "tap this".
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
@@ -58,8 +60,13 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
    - how soon an alert comes with the app closed, and whether the phone's battery saving stops it;
    - holding a card to arrange the front page, and dragging it with a finger;
    - speed and scrolling, then a baseline profile;
+   - the live feed with real keys, and how much battery it and the notification take;
+   - the station beside a real airport and real nearby stations;
+   - handing a picture of a graph to another app;
    - an update from inside the app.
 2. **Plain CSV**, to use elsewhere. Backups are compressed CSV.
+3. **The rest of the usability check**: Area, Nearby and Drought at large text, and the date picker in its new colors. Only the main pages were looked at.
+4. **Degree days and gaps**: a day without readings adds nothing to the season's sum, so a season with gaps looks milder than it was. Count the missing days and say so, or fill them from the average.
 
 With 2 done, a single station misses nothing known from Ambient's own app (4.6.5, compared by its field names and Ambient's feature pages, not by using it). Left out on purpose: hourly and 10-day forecasts (see Scope); what needs a server or a community (text and email alerts, the feed, cameras, team accounts); more map layers (fires, tropical cyclones, river gauges).
 
@@ -90,7 +97,10 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 - **More than one station.** The biggest job: one database holds one station.
 - **Another make of station as home**: one that uploads to Weather Underground, yours or a nearby one, with your Weather Underground key. Such a key only goes to station owners.
 - **The phone's own temperature** as a line of its own beside the outdoor one. It is the battery's, warmed by charging, use, pocket and sun, so never part of heat stress.
-- Nearby stations: dew point and wind beside yours too, and the day before from the history service. The key's daily limit is not in the public documents.
+- Nearby stations beside yours for longer than the last day, from the history service. The key's daily limit is not in the public documents.
+
+- **Rain beside other places**: the one thing the comparison with an airport and nearby stations leaves out so far.
+- **Hidden lines that stay hidden** after the app is closed, if tapping them away each time gets tiresome.
 
 ## Open questions
 - Heat stress, estimated: how far is it from the WBGT a station sends? The graph draws both. The wind counts as measured at 2 m, so a high sensor makes it a little low.
