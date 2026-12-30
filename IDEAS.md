@@ -53,6 +53,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Live feed**: readings about once a minute while the app is open, over Ambient's Realtime API. Shown, not stored.
 - **Weather in a notification**, with the temperature in the status bar.
 - **Published limits on the graphs** (EPA, National Weather Service, Health Canada and others), indoors as well, drawn only where a graph reaches them. Feels like has a graph of its own only from -19 or 90, since on other days it repeats the temperature.
+- **Plain CSV**: every reading, or a line for each day, week, month or year, in the units shown.
 - **Usability and design**: checked at 100 and 130 % text and in the light theme, by the list in USABILITY.md. The graph comes first with its choices folded into a line, Settings fold into sections, one color means "tap this".
 - **Icon**: a barn with a cup anemometer.
 
@@ -65,11 +66,10 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
    - the station beside a real airport and real nearby stations;
    - handing a picture of a graph to another app;
    - an update from inside the app.
-2. **Plain CSV**, to use elsewhere. Backups are compressed CSV.
-3. **The rest of the usability check**: Area, Nearby and Drought at large text, and the date picker in its new colors. Only the main pages were looked at.
-4. **Degree days and gaps**: a day without readings adds nothing to the season's sum, so a season with gaps looks milder than it was. Count the missing days and say so, or fill them from the average.
+2. **The rest of the usability check**: Area, Nearby and Drought at large text, and the date picker in its new colors. Only the main pages were looked at.
+3. **Degree days and gaps**: a day without readings adds nothing to the season's sum, so a season with gaps looks milder than it was. Count the missing days and say so, or fill them from the average.
 
-With 2 done, a single station misses nothing known from Ambient's own app (4.6.5, compared by its field names and Ambient's feature pages, not by using it). Left out on purpose: hourly and 10-day forecasts (see Scope); what needs a server or a community (text and email alerts, the feed, cameras, team accounts); more map layers (fires, tropical cyclones, river gauges).
+A single station misses nothing known from Ambient's own app (4.6.5, compared by its field names and Ambient's feature pages, not by using it). Left out on purpose: hourly and 10-day forecasts (see Scope); what needs a server or a community (text and email alerts, the feed, cameras, team accounts); more map layers (fires, tropical cyclones, river gauges).
 
 ## Heat (sketches, not built)
 All three can use the estimated heat stress (WBGT), which reaches back over every stored reading with sun, wind and humidity.

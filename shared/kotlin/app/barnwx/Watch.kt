@@ -23,6 +23,8 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
     fun off(v: Float, d: Int = dec) = if (v.isNaN()) "-" else gap.off(v, d) + unit
     /** A difference without its sign. */
     fun by(v: Float, d: Int = dec) = gap(abs(v), d) + unit
+    /** The unit alone, for a heading: "°F", "%"; empty where there is none. */
+    val tag get() = if (show == Show.PLAIN) unit.trim() else show.short + unit
     /** Behind the numbers of an axis, where there is little room. */
     val mark get() = if (show == Show.TEMP) "\u00B0" else if (unit == "%") "%" else ""
     /** How far one tap moves a limit, as shown, and the decimals that needs. */

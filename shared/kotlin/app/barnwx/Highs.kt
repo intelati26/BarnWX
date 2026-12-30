@@ -41,11 +41,11 @@ object Highs {
     class High(val from: LocalDate, val lo: Float, val loT: Long, val hi: Float, val hiT: Long, val mean: Float, val sum: Float, val days: Int, val whole: Boolean)
 
     /** Every day with readings, oldest first. Rain and strikes are the days' own, because their counters can start again a little after midnight, and a rain gauge can be marked as not working. */
-    fun days(db: Sql, s: Sense, all: List<Day>): List<High> {
+    fun days(db: Sql, s: Sense, all: List<Day>, /** The start of the first day wanted. */ from: Long = Long.MIN_VALUE): List<High> {
         if (shape(s) == Shape.SUM) return all.asReversed().mapNotNull { d -> (if (s.field == Field.RDAY) d.rain else d.strikes).let { if (it.isNaN()) null else High(d.date, it, d.start, it, d.start, it, it, 1, d.whole) } }
         val out = ArrayList<High>(); var on = LocalDate.MIN; var until = Long.MIN_VALUE; var lo = 0f; var loT = 0L; var hi = 0f; var hiT = 0L; var sum = 0.0; var n = 0; var hour = 0L; var hours = 0
         fun close() { if (n > 0) out += High(on, lo, loT, hi, hiT, (sum / n).toFloat(), 0f, 1, hours >= 22) }
-        s.each(db, Long.MIN_VALUE) { t, v -> if (v.isNaN()) return@each
+        s.each(db, if (from == Long.MIN_VALUE) from else from - 1) { t, v -> if (v.isNaN()) return@each
             if (t >= until) { close(); on = Daily.dayOf(t, zone); until = on.plusDays(1).atStartOfDay(zone).toEpochSecond(); lo = v; loT = t; hi = v; hiT = t; sum = 0.0; n = 0; hours = 0; hour = Long.MIN_VALUE }
             if (v < lo) { lo = v; loT = t }; if (v > hi) { hi = v; hiT = t }; sum += v; n++; hourAt(t).let { if (it != hour) { hour = it; hours++ } } }
         close(); return out

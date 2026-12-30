@@ -56,9 +56,9 @@ val barRoom = 0.dp
 fun Back(go: () -> Unit) = BackHandler(onBack = go)
 
 @Composable
-fun rememberFiles(onSave: (Saving) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
+fun rememberFiles(csv: Boolean = false, onSave: (Saving) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
     val context = LocalContext.current.applicationContext
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/x-xz")) { uri ->
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(if (csv) "text/csv" else "application/x-xz")) { uri ->
         if (uri != null) onSave(Saving({ context.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("the phone could not write that file") },
             { context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("the phone could not open that file") }))
     }
@@ -90,10 +90,10 @@ private fun give(context: Context, f: File, type: String, title: String) {
 }
 
 private fun share(context: Context, name: String, write: (OutputStream) -> Int): Int {
-    val dir = outbox(context); val f = File(dir, name); val part = File(dir, "$name.part")
-    val n = try { part.outputStream().use(write).also { Store.check(part.inputStream()) } } catch (e: Exception) { part.delete(); throw e }
-    if (!part.renameTo(f)) throw java.io.IOException("the backup could not be stored")
-    give(context, f, "application/x-xz", "Share backup")
+    val csv = name.endsWith(".csv"); val dir = outbox(context); val f = File(dir, name); val part = File(dir, "$name.part")
+    val n = try { part.outputStream().use(write).also { n -> val back = part.inputStream().use { if (csv) Csv.check(it) else Store.check(it) }; if (csv && back != n) throw java.io.IOException("the file does not read back whole") } } catch (e: Exception) { part.delete(); throw e }
+    if (!part.renameTo(f)) throw java.io.IOException("the file could not be stored")
+    if (csv) give(context, f, "text/csv", "Share CSV") else give(context, f, "application/x-xz", "Share backup")
     return n
 }
 

@@ -70,6 +70,10 @@ enum class Show {
     private val from: Double get() = if (this == TEMP && Units.celsius) 32.0 else 0.0
     /** From the stored unit to the shown one, and back. */
     fun to(v: Float): Float = size.let { if (it == 1.0) v else ((v - from) * it).toFloat() }
+    /** The same for a value that needs more digits than a Float has. */
+    fun exact(v: Double): Double = (v - from) * size
+    /** Shown in the unit it is stored in. */
+    val kept: Boolean get() = size == 1.0
     fun back(v: Float): Float = size.let { if (it == 1.0) v else (v / it + from).toFloat() }
 
     /** What is written right behind the number. */

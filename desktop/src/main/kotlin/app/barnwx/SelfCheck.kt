@@ -52,6 +52,7 @@ fun selfCheck(report: File): Int {
         draw("Graphs") { val at = remember { mutableStateOf<Long?>(null) }; Page { panels(h.seen, h.days[0].date).forEach { PanelView(it, h.now, at) } } }
         draw("Calendar") { MonthCalendar(h, YearMonth.from(h.days[0].date), {}) {} }
         draw("Months") { MonthList(h) {} }; draw("Years") { Years(h) {} }; draw("Records") { Records(h) {} }; draw("Explore") { Explore(h) {} }; draw("Drought") { DroughtPage(h) }
+        for (l in Csv.Lines.entries) step("CSV, ${l.label.lowercase()}") { check(Csv.write(h.db, l, Times.Since.MONTH, java.io.OutputStream.nullOutputStream()) > 0) }
         draw("Settings, folded") { Page { DataScreen(h.db, h.count, h.seen) {} } }
         Folds.all = true; draw("Explore, unfolded") { Explore(h) {} }          // all that is folded away is drawn as well
         step("an alert") { Watch.put(h.db.sql, Watch.Rule(0, "temp", Sense.Kind.ABOVE, 60f, 1)) }; draw("Alerts") { TimesPage(h, {}) {} }

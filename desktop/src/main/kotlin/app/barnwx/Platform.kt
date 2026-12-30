@@ -63,13 +63,13 @@ fun Back(go: () -> Unit) {
 }
 
 @Composable
-fun rememberFiles(onSave: (Saving) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
+fun rememberFiles(csv: Boolean = false, onSave: (Saving) -> Unit, onOpen: (() -> InputStream) -> Unit): Files {
     fun ask(title: String, mode: Int, name: String?): File? {
         val d = FileDialog(null as Frame?, title, mode).apply { file = name; isVisible = true }
         return d.file?.let { File(d.directory, it) }
     }
     return Files(null,
-        { name -> ask("Save backup", FileDialog.SAVE, name)?.let { f -> val part = File("${f.path}.part"); onSave(Saving({ part.outputStream() }, { part.inputStream() }, { java.nio.file.Files.move(part.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }, { part.delete() })) } },
+        { name -> ask(if (csv) "Save CSV" else "Save backup", FileDialog.SAVE, name)?.let { f -> val part = File("${f.path}.part"); onSave(Saving({ part.outputStream() }, { part.inputStream() }, { java.nio.file.Files.move(part.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }, { part.delete() })) } },
         { ask("Import a backup", FileDialog.LOAD, null)?.let { f -> onOpen { f.inputStream() } } })
 }
 

@@ -101,6 +101,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
             Text("Import adds readings that are missing and never changes stored ones.", color = c.soft, fontSize = 12.sp)
             if (said.isNotEmpty()) Text(said, color = c.ink, fontSize = 14.sp)
         }
+        if (some) Section("CSV for a spreadsheet", "Every reading, or each day, week, month or year") { CsvChoice(db) }
         installed()?.let { v -> Section("Updates", if (Updates.found != null) "A new version is ready" else "Build ${v.code}", first = Updates.found != null) { UpdateChoice(db.sql) } }
     }
 }
