@@ -58,11 +58,10 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Icon**: a barn with a cup anemometer.
 
 ## Next
-1. **First numbered release**, after a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.) What only a real phone can show:
-   - how soon an alert comes with the app closed, and whether the phone's battery saving stops it;
+1. **First numbered release**, after a run on a real phone and on Windows. (An update over an older version keeps its readings and settings: tried on an emulator.) Seen on a real phone (December 2026): alerts come with the app closed, and battery use seems normal. What only a real phone can still show:
    - holding a card to arrange the front page, and dragging it with a finger;
    - speed and scrolling, then a baseline profile;
-   - the live feed with real keys, and how much battery it and the notification take;
+   - the live feed with real keys;
    - the station beside a real airport and real nearby stations;
    - handing a picture of a graph to another app;
    - an update from inside the app.
