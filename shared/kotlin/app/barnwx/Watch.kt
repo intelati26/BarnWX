@@ -38,6 +38,8 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
     /** It goes up and down, so its rises and falls mean something. */
     val moves get() = kinds.size > 1 && field != Field.GUST && field != Field.RRATE
 
+    /** Whether it can be told of more than once. Not a total: past its limit it stays there until it starts again. */
+    val again get() = field != null && !counts
     /** Every reading after [from], oldest first. The distance of a strike counts only for half an hour: the station repeats the last one for good. */
     fun each(db: Sql, from: Long, f: (Long, Float) -> Unit) {
         if (field == null) return; val near = field == Field.LDIST
@@ -77,9 +79,12 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
  * background update, and every reading since the last look counts, so a short gust between two looks is not missed. Alerts are settings and so in backups; how each stands is not.
  */
 object Watch {
-    class Rule(val id: Int, val sense: String, val kind: Sense.Kind, val limit: Float, val hours: Int) {
-        val text get() = listOf(id, sense, kind, limit, hours).joinToString("|")
-        companion object { fun of(s: String): Rule? = try { s.split('|').let { Rule(it[0].toInt(), it[1], Sense.Kind.valueOf(it[2]), it[3].toFloat().also { v -> require(v.isFinite()) }, it[4].toInt().coerceIn(1, 72)) } } catch (e: RuntimeException) { null } }
+    /** How often an alert speaks while it holds. */
+    enum class Often(val label: String, val note: String) {
+        ONCE("Once", "Then not again until it has been over for an hour."), HOURLY("Once an hour", "For as long as it lasts, or when it comes back."), EACH("Every reading", "Each reading that is past it, as often as every 5 minutes.") }
+    class Rule(val id: Int, val sense: String, val kind: Sense.Kind, val limit: Float, val hours: Int, val often: Often = Often.ONCE) {
+        val text get() = listOf(id, sense, kind, limit, hours).joinToString("|") + if (often == Often.ONCE) "" else "|$often"
+        companion object { fun of(s: String): Rule? = try { s.split('|').let { Rule(it[0].toInt(), it[1], Sense.Kind.valueOf(it[2]), it[3].toFloat().also { v -> require(v.isFinite()) }, it[4].toInt().coerceIn(1, 72), Often.entries.firstOrNull { o -> o.name == it.getOrNull(5) } ?: Often.ONCE) } } catch (e: RuntimeException) { null } }
     }
     /** How a rule stands: whether it is [on], when it last held, up to which reading it has looked, and the last time it spoke. */
     class State(val on: Boolean = false, val held: Long = 0, val seen: Long = 0, val told: Long = 0, val what: String = "")
@@ -90,6 +95,7 @@ object Watch {
     /** When the readings were last asked for with success: without that a silent station cannot be told from a phone that is offline. */
     const val LOOKED = "looked_at"
     const val AGAIN = 3600L          // it must have been over for an hour before it can come again: a gust limit is passed and left many times in one storm
+    private const val SAME = 600L          // a gust is the highest wind of 10 minutes, so one gust stands in two readings
     private const val OLD = 3 * 3600L        // news later than this is none
     var rules by mutableStateOf(emptyList<Rule>()); private set
     var states by mutableStateOf(emptyMap<Int, State>()); private set
@@ -106,7 +112,7 @@ object Watch {
     }
     private fun keep(db: Sql, s: Map<Int, State>) { states = s; db.put("meta", "REPLACE", "k" to STATE, "v" to s.entries.joinToString("\n") { (id, x) -> listOf(id, if (x.on) 1 else 0, x.held, x.seen, x.told, x.what).joinToString("|") }) }
     @Synchronized fun put(db: Sql, r: Rule) { load(db); val id = if (r.id > 0) r.id else (rules.maxOfOrNull { it.id } ?: 0).let { max(it, states.keys.maxOrNull() ?: 0) } + 1
-        val n = Rule(id, r.sense, r.kind, r.limit, r.hours); rules = if (rules.any { it.id == id }) rules.map { if (it.id == id) n else it } else rules + n; keep(db, states - id); save(db) }
+        val n = Rule(id, r.sense, r.kind, r.limit, r.hours, r.often); rules = if (rules.any { it.id == id }) rules.map { if (it.id == id) n else it } else rules + n; keep(db, states - id); save(db) }
     @Synchronized fun remove(db: Sql, id: Int) { load(db); rules = rules.filter { it.id != id }; keep(db, states - id); save(db) }
     private fun save(db: Sql) { Settings.set(db, RULES, rules.joinToString(";") { it.text }); changes++ }
 
@@ -128,8 +134,8 @@ object Watch {
             if (r.sense == Sense.SILENT.key) { val looked = db.query("SELECT v FROM meta WHERE k = '$LOOKED'") { if (it.next()) it.getString(0).toLongOrNull() else null } ?: 0; simple(min(now, looked) - last >= r.hours * 3600L, "No readings from your station", "The last came ${Daily.dayOf(last, zone).format(DateTimeFormatter.ofPattern("d MMM"))} at ${clockTime(last)}"); continue }
             if (r.sense == Sense.BATTERY.key) { val l = low(); simple(l.isNotEmpty(), "Low battery", "Sensor: ${l.joinToString()}"); continue }
             val s = by[r.sense]; if (s == null) { next[r.id] = was; continue }          // that sensor has not been heard for a month
-            var on = was.on; var held = was.held; var seen = was.seen; var told = was.told; var what = was.what; var note: Note? = null
-            val back = if (r.kind == Sense.Kind.DAY) 86400L + 600 else if (r.kind >= Sense.Kind.RISE) r.hours * 3600L else 0; val from = if (first) last - 1 else max(seen, last - 7 * 86400); val win = ArrayDeque<Pair<Long, Float>>(); val rest = if (s.field == Field.LDIST) AGAIN else 86400L          // strikes come with silence between them
+            var on = was.on; var held = was.held; var seen = was.seen; var told = was.told; var what = was.what; var note: Note? = null; val hits = ArrayList<Pair<Long, String>>(); val often = if (s.again) r.often else Often.ONCE; val gusts = often == Often.EACH && s.field == Field.GUST
+            val back = if (r.kind == Sense.Kind.DAY) 86400L + 600 else if (r.kind >= Sense.Kind.RISE) r.hours * 3600L else if (gusts) SAME else 0; val from = if (first) last - 1 else max(seen, last - 7 * 86400); val win = ArrayDeque<Pair<Long, Float>>(); val rest = if (s.field == Field.LDIST) AGAIN else 86400L          // strikes come with silence between them
             s.each(db, from - back - 1) { t, v ->
                 if (v.isNaN()) return@each
                 win += t to v; while (win.first().first < t - back) win.removeFirst()
@@ -138,7 +144,8 @@ object Watch {
                     Sense.Kind.DAY -> win.minBy { abs(it.first - (t - 86400)) }.takeIf { abs(it.first - (t - 86400)) <= 600 } ?: run { seen = t; return@each }; else -> win.last() }
                 val holds = when (r.kind) { Sense.Kind.ABOVE -> if (s.words != null) v.roundToInt() == 1 else v >= r.limit - 1e-3f; Sense.Kind.BELOW -> v <= r.limit + 1e-3f; else -> abs(v - far.second) >= r.limit - 1e-3f }
                 if (holds) {
-                    if ((!on || t - held > rest) && !first) { val at = clockTime(t); told = t
+                    val speak = when (often) { Often.ONCE -> !on || t - held > rest; Often.HOURLY -> t - told >= AGAIN; Often.EACH -> !gusts || t - told > SAME || win.none { it.first == told && it.second == v } }
+                    if (speak && !first) { val at = clockTime(t); told = t; hits += t to "${if (r.kind >= Sense.Kind.RISE) s.by(v - far.second) else s.say(v)} at $at"
                         what = if (r.kind == Sense.Kind.DAY) "${s.name} ${s.by(v - far.second)} ${if (v > far.second) "higher" else "lower"} than a day earlier" else if (r.kind >= Sense.Kind.RISE) "${s.name} ${if (v > far.second) "rose" else "fell"} ${s.by(v - far.second)}" else "${s.name}: ${s.say(v)}"
                         note = Note(r.id, what, if (r.kind == Sense.Kind.DAY) "${s.say(v)} at $at, ${s.say(far.second)} the day before" else if (r.kind >= Sense.Kind.RISE) "From ${s.say(far.second)} at ${clockTime(far.first)} to ${s.say(v)} at $at" else if (s.words != null) "At $at" else "At $at. Your alert: ${words(r, s)}", t) }
                     on = true; held = t
@@ -146,7 +153,8 @@ object Watch {
                 seen = t
             }
             if (rest == AGAIN && last - held >= AGAIN) on = false
-            note?.let { if (now - it.t <= OLD) out += it }
+            // the phone looks every 15 minutes, so there can be several: all of them, the newest first
+            val fresh = hits.filter { now - it.first <= OLD }.asReversed(); note?.let { n -> if (now - n.t <= OLD) out += if (often == Often.ONCE || fresh.size < 2) n else Note(n.id, "${n.title}, and ${fresh.size - 1} more", fresh.joinToString(", ") { it.second } + ". Your alert: ${words(r, s)}", n.t) }
             next[r.id] = State(on, held, max(seen, last), told, what)
         }
         keep(db, next); return out
@@ -157,7 +165,7 @@ object Watch {
 @Composable
 internal fun WatchEdit(db: Db, senses: List<Sense>, start: Watch.Rule?, last: Long, done: () -> Unit) {
     val c = look(); val all = senses + Sense.BATTERY + Sense.SILENT; var s by remember { mutableStateOf(all.firstOrNull { it.key == start?.sense } ?: all[0]) }; var picking by remember { mutableStateOf(start == null) }
-    var kind by remember { mutableStateOf(start?.kind?.takeIf { it in s.kinds } ?: s.kinds[0]) }; var hours by remember { mutableIntStateOf(start?.hours ?: 3) }
+    var kind by remember { mutableStateOf(start?.kind?.takeIf { it in s.kinds } ?: s.kinds[0]) }; var hours by remember { mutableIntStateOf(start?.hours ?: 3) }; var often by remember { mutableStateOf(start?.often ?: Watch.Often.ONCE) }
     val now by produceState(Float.NaN, s) { value = Float.NaN; value = withContext(Dispatchers.IO) { s.last(db.sql, last) } }
     val diff = kind >= Sense.Kind.RISE
     var limit by remember(s, diff) { mutableStateOf(start?.takeIf { it.sense == s.key && (it.kind >= Sense.Kind.RISE) == diff }?.limit) }          // null: not touched yet, so it starts at a round number near the reading
@@ -170,7 +178,8 @@ internal fun WatchEdit(db: Db, senses: List<Sense>, start: Watch.Rule?, last: Lo
     if (s.field != null && s.words == null) Row(verticalAlignment = Alignment.CenterVertically) { if (s.kinds.size == 1) Text(s.kinds[0].label + " ", color = c.soft, fontSize = 13.sp)
         Hold("\u2212", "Less") { limit = s.round(value, -1, diff) }; Text(if (diff) s.by(value, s.stepDec) else s.say(value, s.stepDec), color = c.ink, fontSize = 17.sp, fontWeight = FontWeight.Medium); Hold("+", "More") { limit = s.round(value, 1, diff) } }
     if (diff && kind != Sense.Kind.DAY || s === Sense.SILENT) Scroller { (if (s === Sense.SILENT) listOf(1, 2, 3, 6, 12, 24) else listOf(1, 3, 6, 12, 24)).forEach { n -> Choice((if (diff) "within " else "for ") + if (n == 1) "1 hour" else "$n hours", n == hours) { hours = n } } }
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Button({ Watch.put(db.sql, Watch.Rule(start?.id ?: 0, s.key, kind, value, hours)); done() }) { Text("Save alert") }; TextButton(done) { Text("Cancel") } }
+    if (s.again) { Text("Tell me", color = c.soft, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp)); FlowRow { Watch.Often.entries.forEach { Choice(it.label, it == often) { often = it } } }; Text(often.note + if (often == Watch.Often.EACH && s.field == Field.GUST) " A gust that is still in the next reading counts once." else "", color = c.soft, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp)) }
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Button({ Watch.put(db.sql, Watch.Rule(start?.id ?: 0, s.key, kind, value, hours, if (s.again) often else Watch.Often.ONCE)); done() }) { Text("Save alert") }; TextButton(done) { Text("Cancel") } }
 }
 
 /** Settings: the alerts, each with how it stands, and a way to add one. */
@@ -184,7 +193,7 @@ fun WatchChoice(db: Db, seen: Set<Field>) {
             Column(Modifier.weight(1f).clickable(s != null) { edit = r.id }.padding(vertical = 6.dp)) {
                 Text(if (s == null) "A sensor not heard for a month" else "${s.name} ${Watch.words(r, s)}".trim(), color = c.ink, fontSize = 15.sp)
                 val told = st?.takeIf { it.told > 0 }?.let { "Last: ${it.what}, ${Daily.dayOf(it.told, zone).format(DateTimeFormatter.ofPattern("d MMM"))} at ${clockTime(it.told)}" }
-                Text(listOfNotNull(if (st?.on == true) "True now" else null, told ?: if (st?.on == true) null else "Has not gone off yet").joinToString(". "), color = if (st?.on == true) c.s2 else c.soft, fontSize = 12.sp) }
+                Text(listOfNotNull(r.often.label.takeIf { r.often != Watch.Often.ONCE }, if (st?.on == true) "True now" else null, told ?: if (st?.on == true) null else "Has not gone off yet").joinToString(". "), color = if (st?.on == true) c.s2 else c.soft, fontSize = 12.sp) }
             TextButton({ Watch.remove(db.sql, r.id) }) { Text("Remove") } } }
     if (edit == 0) Card { WatchEdit(db, senses, null, last) { edit = null } } else TextButton({ edit = 0 }) { Text("+ Add an alert") }
     if (Watch.rules.isNotEmpty()) Text("When each went off, or would have, is under Days, Alerts.", color = c.soft, fontSize = 13.sp)
