@@ -29,7 +29,7 @@ class AgreeTest {
 
     /** A year is asked for in parts, from the first reading on, and not again within the hour. */
     @Test fun onlyWhatCanBeComparedIsAskedFor() = runBlocking {
-        val now = System.currentTimeMillis() / 1000 / 300 * 300; val first = now - 200 * 86400L; val asked = Collections.synchronizedList(ArrayList<Pair<Long, Long>>())
+        val now = System.currentTimeMillis() / 1000 / 3600 * 3600; val first = now - 200 * 86400L; val asked = Collections.synchronizedList(ArrayList<Pair<Long, Long>>())
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply { createContext("/") { x -> fun at(k: String) = Instant.parse(Regex("$k=([^&]+)").find(x.requestURI.query)!!.groupValues[1]).epochSecond
             val a = at("sts"); val b = at("ets"); asked += a to b
             val text = (listOf("station,valid,tmpf,dwpf,relh,drct,sknt,gust,mslp,alti,p01i") + (a / 3600 * 3600 + 3600..b step 3600).map { "XYZ,${LocalDateTime.ofEpochSecond(it, 0, ZoneOffset.UTC).toString().replace('T', ' ').take(16)},48.00,41.00,71.00,180.00,10.00,,1013.00,30.00," }).joinToString("\n").toByteArray()
