@@ -89,7 +89,9 @@ How hard the heat has been, 0 to 4, from the station's own readings. After NWS H
 - The next 24 hours belong in simplemodelviewer: the same score from the National Blend's high, low and dew point, corrected by how the station usually differs from it.
 
 ## Later
-- **More than one station.** The biggest job: one database holds one station.
+- **More than one station.** With several on an account, one is chosen at the start. What Ambient's API gives: one pair of keys lists up to 100 devices, the live feed sends them all, and history is asked for one device and one day at a time, at most one request a second. Next steps, smaller first:
+   - the account's other stations beside yours, on the compare card (no new keys);
+   - switching: a database file for each station, as some 60 queries in 15 files take all readings for one station's; theme, units and keys shared; alerts, widget and backups for each.
 - **Another make of station as home**: one that uploads to Weather Underground, yours or a nearby one, with your Weather Underground key. Such a key only goes to station owners.
 - **The phone's own temperature** as a line of its own beside the outdoor one. It is the battery's, warmed by charging, use, pocket and sun, so never part of heat stress.
 - Nearby stations beside yours for longer than the last day, from the history service. The key's daily limit is not in the public documents.

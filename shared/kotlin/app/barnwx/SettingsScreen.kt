@@ -65,7 +65,7 @@ fun DataScreen(db: Db, readings: Long, seen: Set<Field>, changed: () -> Unit) {
     val some = readings > 0
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         if (!some) Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Keys(db, true, changed) }          // at the first start this comes before all else
-        else Section("Live readings", remember(Live.asked) { Airport.home(db.sql) }?.name ?: if (!remember(Live.asked) { Live.keyed(db.sql) }) "No keys yet" else if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" }) { Keys(db, false, changed) }
+        else Section("Live readings", remember(Live.asked) { Airport.home(db.sql) }?.name ?: if (!remember(Live.asked) { Live.keyed(db.sql) }) "No keys yet" else if (Live.choices.isNotEmpty()) "Choose your station" else if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" }) { Keys(db, false, changed) }
         if (some) Section("Your alerts", when (Watch.rules.size) { 0 -> "None"; 1 -> "1 alert"; else -> "${Watch.rules.size} alerts" } + Watch.rules.count { Watch.states[it.id]?.on == true }.let { if (it > 0) ", $it true now" else "" }) { WatchChoice(db, seen) }
         if (some && nowNotes) Section("Weather in a notification", if (NowNote.on) "On" else "Off") { NowNoteChoice(db.sql) }
         if (Unused.list.isNotEmpty()) Section("New or unreadable values", "${Unused.list.size} not stored", first = true, color = c.s2) {
@@ -113,6 +113,19 @@ private fun PlaceChoice(db: Db, id: String) = Row(Modifier.fillMaxWidth(), horiz
         Row(Modifier.selectable(on) { Places.set(db.sql, id, inside) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = on, onClick = null); Text("  $name", color = look().ink, fontSize = 15.sp) } }
 }
 
+/** Which of the account's stations is kept here. [empty]: no readings are stored yet. */
+@Composable
+private fun StationChoice(db: Db, empty: Boolean) {
+    val c = look(); val scope = rememberCoroutineScope(); val all = Live.choices; var id by remember(all) { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }
+    Text("Your keys have ${all.size} stations. Which one is it?", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+    all.forEach { s -> val on = s.id == id
+        Row(Modifier.fillMaxWidth().selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton) { id = s.id }.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { RadioButton(selected = on, onClick = null)
+            Column(Modifier.padding(start = 12.dp)) { Text(s.name, color = c.ink, fontSize = 15.sp)
+                Text(listOfNotNull(s.town.ifEmpty { null }, if (s.temp.isNaN()) null else Show.TEMP(s.temp, 1), s.t?.let { "${Daily.dayOf(it, zone).format(dayName)}, ${clockTime(it)}" } ?: "no reports").joinToString(" \u00B7 "), color = c.soft, fontSize = 13.sp) } } }
+    Text(if (empty) "BarnWX keeps the readings of one station. To change it later, start again with an empty app." else "Choose the one the readings stored here came from. Those of two stations cannot be told apart afterwards.", color = if (empty) c.soft else c.s2, fontSize = 13.sp)
+    Button({ all.firstOrNull { it.id == id }?.let { s -> busy = true; scope.launch { try { Live.choose(db.sql, s) } finally { busy = false } } } }, enabled = id != null && !busy) { Text("Use this station") }
+}
+
 /** Where the readings come from, and what the last update did. An airport can only be chosen while [empty]. */
 @Composable
 private fun Keys(db: Db, empty: Boolean, changed: () -> Unit) {
@@ -123,6 +136,8 @@ private fun Keys(db: Db, empty: Boolean, changed: () -> Unit) {
     var public by remember { mutableStateOf(false) }
     if (empty && !ready) { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Choice("My Ambient station", !public) { public = false }; Choice("An airport near me", public) { public = true } }; if (public) { AirportChoice(db); return } }
     if (ready) {
+        if (Live.choices.isNotEmpty()) { StationChoice(db, empty); Button(onClick = { Live.forgetKeys(db.sql) }, enabled = !Live.busy) { Text("Remove keys") }; return }
+        remember(Live.asked) { Live.stationName(db.sql) }?.let { Text("Station: $it", color = c.ink, fontSize = 14.sp) }
         Text(if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" } + if (Live.left > 0) ". ${Live.left} older days still to fill in; this goes on while the app is open" else "", color = c.ink, fontSize = 14.sp)
         Text("${if (Live.streaming) "Live: each reading is shown as the station sends it, up to one a minute. " else ""}While the app is open it looks for new readings every 5 minutes, stores them, and fills in whatever it missed. The keys stay on this $deviceName.", color = c.soft, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

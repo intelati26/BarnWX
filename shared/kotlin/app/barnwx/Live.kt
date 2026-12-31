@@ -25,6 +25,8 @@ object Live {
     const val API_KEY = "ambient_api_key"
     const val APP_KEY = "ambient_app_key"
     private const val STATION = "ambient_station_key"          // the station's hardware address; named so that it stays out of backups too
+    private const val NAME = "ambient_name_key"                // what the user calls it, only kept when it was chosen from several
+    private const val FORMER = "station_before"                // in meta: whose readings are stored, for when the keys are removed and added again
     private const val PAGE = 288                               // the most the service returns: one day of 5-minute readings
     private const val WINDOW = 287 * 300L                      // a little under a page, so no reading falls between two pages
     private const val WEEK = 7 * 86400L
@@ -127,10 +129,21 @@ object Live {
     /** Gives up the airport that is home. */
     suspend fun leave(db: Db) { stop(); last = null; progress = ""; alone { withContext(Dispatchers.IO) { Airport.leave(db); Climate.load(db.sql); Area.load(db.sql); Today.load(db.sql); Gauge.load(db.sql) }; left = 0 }; latest = null; said = ""; failed = false; asked++ }
 
+    /** A station of the user's account. [town] is what Ambient has for its place, [t] and [temp] its last report. */
+    class Mine(val id: String, val name: String, val town: String, val t: Long?, val temp: Float, internal val at: Pair<Double, Double>?)
+    /** The stations to choose from, when the keys have several and it is not known yet whose readings are kept here. */
+    var choices by mutableStateOf(emptyList<Mine>())
+        private set
+    fun stationName(db: Sql) = Settings.get(db, NAME)
+    /** Takes one of [choices] for good: its readings are the ones stored from now on. */
+    suspend fun choose(db: Sql, s: Mine) { withContext(Dispatchers.IO) { Settings.set(db, STATION, s.id); Settings.set(db, NAME, s.name); s.at?.let { (lat, lon) -> Climate.locate(db, lat, lon) } }; choices = emptyList(); said = ""; failed = false; asked++ }
+    /** The station is looked for again with the next keys. Which one it was is remembered on this device, so that another's readings do not get among its own. */
+    private fun forgetStation(db: Sql) { Settings.get(db, STATION)?.let { db.put("meta", "REPLACE", "k" to FORMER, "v" to it) }; Settings.remove(db, STATION); Settings.remove(db, NAME); choices = emptyList(); latest = null }
+
     fun setKeys(db: Sql, api: String, app: String) {
-        Settings.set(db, API_KEY, api.trim()); Settings.set(db, APP_KEY, app.trim()); Settings.remove(db, STATION); asked++
+        Settings.set(db, API_KEY, api.trim()); Settings.set(db, APP_KEY, app.trim()); forgetStation(db); asked++
     }
-    fun forgetKeys(db: Sql) { listOf(API_KEY, APP_KEY, STATION).forEach { Settings.remove(db, it) }; said = ""; failed = false; asked++ }
+    fun forgetKeys(db: Sql) { listOf(API_KEY, APP_KEY).forEach { Settings.remove(db, it) }; forgetStation(db); said = ""; failed = false; asked++ }
 
     /** Updates now and just after every 5-minute mark, while the app can be seen. [changed] is called when there are readings newer than [shown], the last one on screen. */
     @Composable
@@ -301,8 +314,9 @@ object Live {
     }
 
     private var located = false
-    private fun place(all: List<JsonObject>): Pair<Double, Double>? {
-        val at = runCatching { all.single()["info"]!!.jsonObject["coords"]!!.jsonObject["coords"]!!.jsonObject }.getOrNull()
+    private fun JsonObject.id() = (this["macAddress"] as? JsonPrimitive)?.contentOrNull
+    private fun place(one: JsonObject?): Pair<Double, Double>? {
+        val at = runCatching { one!!["info"]!!.jsonObject["coords"]!!.jsonObject["coords"]!!.jsonObject }.getOrNull()
         return ((at?.get("lat") as? JsonPrimitive)?.doubleOrNull ?: return null) to ((at["lon"] as? JsonPrimitive)?.doubleOrNull ?: return null)
     }
 
@@ -310,16 +324,25 @@ object Live {
     suspend fun position(db: Sql): Pair<Double, Double>? {
         withContext(Dispatchers.IO) { Airport.home(db) }?.let { return it.lat to it.lon }
         withTimeoutOrNull(5000) { while (opening) delay(50) }
-        return place(get(db, "").mapNotNull { it as? JsonObject })
+        val all = get(db, "").mapNotNull { it as? JsonObject }; val id = withContext(Dispatchers.IO) { Settings.get(db, STATION) }
+        return place(all.firstOrNull { id != null && it.id() == id } ?: all.singleOrNull())          // the account can have other stations
     }
 
     private suspend fun findStation(db: Sql): String {
         val all = get(db, "").mapNotNull { it as? JsonObject }
+        if (all.isEmpty()) throw Refused("these keys have no station")
+        // of several it is the one already known, or the one whose readings are stored; otherwise only the user can say
+        val known = withContext(Dispatchers.IO) { Settings.get(db, STATION) ?: if (newest(db) == null) null else db.query("SELECT v FROM meta WHERE k = ?", FORMER) { if (it.next()) it.getString(0) else null } }
+        val one = all.singleOrNull() ?: all.firstOrNull { known != null && it.id() == known }
+        if (one == null) { choices = all.mapNotNull(::mine); throw if (choices.isEmpty()) IOException("Ambient sent something unexpected") else Refused("your keys have ${choices.size} stations; choose yours in Settings, Live readings") }
         // its position is used once, here, to find the nearest climate station
-        place(all)?.let { (lat, lon) -> withContext(Dispatchers.IO) { Climate.locate(db, lat, lon) } }
-        if (all.size != 1) throw Refused(if (all.isEmpty()) "these keys have no station" else "these keys have ${all.size} stations; only one is supported")
-        return (all[0]["macAddress"] as? JsonPrimitive)?.contentOrNull ?: throw IOException("Ambient sent something unexpected")
+        place(one)?.let { (lat, lon) -> withContext(Dispatchers.IO) { Climate.locate(db, lat, lon) } }
+        return (one.id() ?: throw IOException("Ambient sent something unexpected")).also { choices = emptyList() }
     }
+    private fun mine(o: JsonObject): Mine? { val id = o.id() ?: return null; val info = o["info"] as? JsonObject
+        fun text(p: JsonObject?, k: String) = (p?.get(k) as? JsonPrimitive)?.contentOrNull?.replace(Regex("\\s+"), " ")?.trim()?.take(60).orEmpty()
+        val last = (o["lastData"] as? JsonObject)?.let { parse(JsonArray(listOf(it))).firstOrNull() }
+        return Mine(id, text(info, "name").ifEmpty { "Unnamed station" }, text(info?.get("coords") as? JsonObject, "location"), last?.first, last?.second?.get(Field.TEMP.ordinal)?.let { it / Field.TEMP.scale } ?: Float.NaN, place(o)) }
 
     private val gate = Mutex()
 
