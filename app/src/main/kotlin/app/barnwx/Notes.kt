@@ -14,11 +14,12 @@ object Notes {
     private const val CHANNEL = "alerts"; private const val CURRENT = "current"; private const val NOW = 50; private const val FIRST = 100          // the numbers below are the download's
     private fun manager(c: Context) = c.getSystemService(NotificationManager::class.java)
     fun allowed(c: Context) = manager(c).areNotificationsEnabled() && manager(c).getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    /** In its top line stands when the phone looked: that is about every 15 minutes, so what it tells of can be older. */
     fun show(c: Context, notes: List<Watch.Note>) {
         if (notes.isEmpty()) return; val m = manager(c)
         m.createNotificationChannel(NotificationChannel(CHANNEL, "Your alerts", NotificationManager.IMPORTANCE_HIGH).apply { description = "The alerts you set in BarnWX" })
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        for (n in notes) m.notify(FIRST + n.id, NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.icon_note).setContentTitle(n.title).setContentText(n.text).setStyle(NotificationCompat.BigTextStyle().bigText(n.text))
+        for (n in notes) m.notify(FIRST + n.id, NotificationCompat.Builder(c, CHANNEL).setSmallIcon(R.drawable.icon_note).setContentTitle(n.title).setContentText(n.text).setStyle(NotificationCompat.BigTextStyle().bigText(n.text)).setSubText("Updated ${clockTime(System.currentTimeMillis() / 1000)}")
             .setWhen(n.t * 1000).setShowWhen(true).setContentIntent(open).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).build())
     }
 
@@ -30,7 +31,7 @@ object Notes {
         val w = NowNote.words(r, db.rainOn(Daily.dayOf(now, zone)), now, if (Airport.home(db.sql) != null) Airport.LATE else 2700) ?: return
         m.createNotificationChannel(NotificationChannel(CURRENT, "Current weather", NotificationManager.IMPORTANCE_LOW).apply { description = "The temperature in the status bar"; setShowBadge(false) })
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-        m.notify(NOW, NotificationCompat.Builder(c, CURRENT).setSmallIcon(IconCompat.createWithBitmap(icon(w.short))).setContentTitle(w.title).setContentText(w.text).setWhen(r.t.last() * 1000).setShowWhen(true)
+        m.notify(NOW, NotificationCompat.Builder(c, CURRENT).setSmallIcon(IconCompat.createWithBitmap(icon(w.short))).setContentTitle(w.title).setContentText(w.text).setSubText(if (w.short == "?") null else "at ${clockTime(r.t.last())}").setShowWhen(false)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setSilent(true).setPriority(NotificationCompat.PRIORITY_LOW).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build())
     }
     /** Android draws the status bar's icons from their shape alone, so this is white on nothing. */
