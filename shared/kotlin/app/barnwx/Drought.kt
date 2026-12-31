@@ -259,13 +259,13 @@ internal fun lately(s: Rarity.Since, low: String, high: String, like: Float, dat
 }
 /** The same as a sentence: "Driest for the date since 2012". */
 internal fun sinceText(s: Rarity.Since, low: String, high: String, like: Float) = lately(s, low, high, like, " for the date").replaceFirstChar { it.uppercase() }
-/** The front card's two lines, each what it is and, in brackets, since when: "+3.2\u00B0F compared to 1991\u20132020" and "as warm as last year". The years stand once, on the first line that is a difference. */
+/** The front card's two lines, each what it is and, in brackets, since when: "+3.2\u00B0F" and "as warm as last year". What they are compared to stands in the card's title. */
 internal fun weekLines(run: Rarity.Run, today: LocalDate = LocalDate.now(zone)): Pair<Pair<String, String>?, Pair<String, String>?> {
-    val i = run.size - 1; val t = run.temp.off(i); val r = run.rain.off(i); val than = " compared to 1991\u20132020"; val apart = !t.isNaN() && Show.GAP.n(t, 1) != "0.0"
+    val i = run.size - 1; val t = run.temp.off(i); val r = run.rain.off(i); val apart = !t.isNaN() && Show.GAP.n(t, 1) != "0.0"
     fun tail(s: Rarity.Since?, low: String, high: String, like: Float) = s?.let { lately(it, low, high, like, today = today) } ?: ""
-    val temp = if (run.temp.share[i].isNaN()) null else (if (apart) "${off(Show.GAP.to(t), 1)}${Show.TEMP.short}$than" else heatText(t)) to tail(Rarity.since(run, run.temp), "cool", "warm", LIKE_TEMP)
+    val temp = if (run.temp.share[i].isNaN()) null else (if (apart) "${off(Show.GAP.to(t), 1)}${Show.TEMP.short}" else heatText(t)) to tail(Rarity.since(run, run.temp), "cool", "warm", LIKE_TEMP)
     val wet = tail(Rarity.since(run, run.rain), "dry", "wet", LIKE_RAIN)
-    val rain = if (run.rain.share[i].isNaN()) null else (if (r.isNaN()) "${Show.RAIN(run.rain.value[i], 1)} of rain" else if (kotlin.math.abs(r) < 0.05f) rainText(r) else (if (r < 0) "\u2212" else "+") + Show.RAIN(kotlin.math.abs(r), 1) + (if (wet.isEmpty()) " of rain" else "") + if (temp != null && apart) "" else than) to wet
+    val rain = if (run.rain.share[i].isNaN()) null else (if (r.isNaN()) "${Show.RAIN(run.rain.value[i], 1)} of rain" else if (kotlin.math.abs(r) < 0.05f) rainText(r) else (if (r < 0) "\u2212" else "+") + Show.RAIN(kotlin.math.abs(r), 1) + if (wet.isEmpty()) " of rain" else "") to wet
     return temp to rain
 }
 
@@ -283,7 +283,7 @@ fun SixWeeksCard(open: () -> Unit) {
     val (temp, rain) = remember(run, Units.celsius, Units.metric) { weekLines(run) }; val level = Rarity.level(run.rain.share[i])
     @Composable fun Line(x: Pair<String, String>) = Text(androidx.compose.ui.text.buildAnnotatedString { append(x.first); if (x.second.isNotEmpty()) { pushStyle(androidx.compose.ui.text.SpanStyle(color = c.soft, fontSize = 13.sp, fontWeight = FontWeight.Normal)); append(" (${x.second})"); pop() } }, color = c.ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
     Card(Modifier.clickable(onClick = open)) {
-        Row(Modifier.fillMaxWidth()) { Text("Last six weeks", color = c.soft, fontSize = 12.sp, modifier = Modifier.weight(1f)); Text("to ${run.date(i).format(justDay)}", color = c.soft, fontSize = 11.sp) }
+        Row(Modifier.fillMaxWidth()) { Text("Last six weeks (compared to 1991\u20132020)", color = c.soft, fontSize = 12.sp, modifier = Modifier.weight(1f)); Text("to ${run.date(i).format(justDay)}", color = c.soft, fontSize = 11.sp) }
         temp?.let { Line(it) }
         rain?.let { Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             if (level > 0) Canvas(Modifier.padding(end = 6.dp).size(12.dp)) { drawRect(dmShades[level - 1]); drawRect(c.soft, style = Stroke(1.dp.toPx())) }
