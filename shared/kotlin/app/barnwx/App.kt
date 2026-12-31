@@ -196,6 +196,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
             g == OTHERS -> PageGrid(GridCells.Fixed(1)) {
                 items(offered.filter { isBeside(it.id) }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
                 item(key = "places") { Card { PlacesSaid(r!!); Another(h.db.sql) } }
+                if (Elsewhere.site != null) item(key = "agree") { AgreeCard(h) { on -> h.days.indexOfFirst { it.date == on }.takeIf { it >= 0 }?.let(show) } }
             }
             g != null -> PageGrid(Columns) {
                 items(telling.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }

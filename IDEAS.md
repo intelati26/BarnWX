@@ -29,7 +29,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Background download** on Android: a foreground service keeps the history download alive, with progress and Stop in a notification.
 - **Today**: NWS cold and heat alerts for the zone, MRMS radar rain within 60 miles, the nearest lightning from the station's detector, and the NWS HeatRisk level, tinted by the graver of alert and HeatRisk. Off until opened. The zone is found once from a position rounded to 0.1 degree; no regional limits are kept in the app, because each NWS office sets its own.
 - **Degree days**: heating, cooling and growing as front cards with a page each, on the day cards and in the month summary.
-- **The rest of StationComparisonScripts**: this date in every year, climate by month, temperature against humidity, sunshine against a clear sky, a fuller month summary, and the area difference by hour and by temperature. Left out: hour-by-hour comparison with other airports (needs hourly downloads from IEM; URMA covers it) and the forecast collection.
+- **The rest of StationComparisonScripts**: this date in every year, climate by month, temperature against humidity, sunshine against a clear sky, a fuller month summary, and the area difference by hour and by temperature. Left out: pair_matrix.py (every station against every other, which needs a stored history of several), the predicted low of hyperlocal and the forecast collection.
 - **Station check**: the days on the Area page as a picture, in the manner of plotter.py.
 - **Graphs of any length**, from any date and time to any other, with scales that fit the readings.
 - **Widget graph**: the last 24 hours behind the numbers, or as a graph when it is made taller.
@@ -49,6 +49,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **Your own front page**: cards in any order and size, or hidden. Warnings always show.
 - **Picked graphs**: any graphs together under one time marker, and the station beside an airport and nearby stations.
 - **Yours beside others**: the same comparison as a front card, with each place's last report against the reading of its own time.
+- **How you compare with the airport**: 30 days, 120 days or a year of its hourly reports, each beside your reading within 5 minutes, after station_compare.py: calm and windy nights, afternoons, by month, through the day, and by how warm it was. Not for nearby stations, whose readings are only fetched for the last day.
 - **What a graph shows, and a picture of it**: a tap on the legend hides a line, and any graph, or all the picked ones, can be shared as a PNG.
 - **Taller graphs**: a handle under each, with a scale closer around the readings.
 - **Live feed**: readings about once a minute while the app is open, over Ambient's Realtime API. Shown, not stored.

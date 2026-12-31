@@ -408,14 +408,14 @@ fun areaMonths(gaps: List<AreaHour>): List<AreaMonth> {
 }
 
 @Composable
-private fun MonthGraph(m: List<AreaMonth>) = Column {
+private fun MonthGraph(m: List<AreaMonth>, there: String) = Column {
     val times = tallness()
     val c = look(); val measurer = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft)
     val lines = listOf(Triple("Nights", c.s1, m.map { Show.GAP.to(it.night) }), Triple("Afternoons", c.s2, m.map { Show.GAP.to(it.afternoon) }), Triple("Dew point", c.s3, m.map { Show.GAP.to(it.dew) })).filter { l -> l.third.any { !it.isNaN() } }
-    val shot = LocalShot.current; val sift = remember(shot) { shot?.sift ?: Sift() }; SideEffect { shot?.name = "Against the area" }
+    val shot = LocalShot.current; val sift = remember(shot) { shot?.sift ?: Sift() }; SideEffect { shot?.name = "Against $there" }
     val all = lines.filter { !sift.hidden(it.second) }.ifEmpty { lines }.flatMap { it.third }.filter { !it.isNaN() }; if (all.isEmpty()) return@Column
     val lo = floor(minOf(all.min(), -1f)).toInt(); val hi = ceil(maxOf(all.max(), 1f)).toInt(); val step = if (times.floatValue >= 2f) 1 else if (hi - lo > 12) 4 else if (hi - lo > 6) 2 else 1
-    Text("Monthly average against the area, ${Show.TEMP.short}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+    Text("Monthly average against $there, ${Show.TEMP.short}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
     Row(verticalAlignment = Alignment.CenterVertically) { lines.forEach { (n, col, _) -> Sifting(col) { Row(verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(14.dp, 3.dp)) { drawRect(col) }; Text(" $n   ", color = c.soft, fontSize = 11.sp) } } } }
     Canvas(Modifier.fillMaxWidth().height(150.dp * times.floatValue).padding(top = 4.dp)) {
         val left = 28.dp.toPx(); val bottom = size.height - 16.dp.toPx(); val top = 6.dp.toPx(); val w = (size.width - left - 8.dp.toPx()) / maxOf(1, m.size - 1)
@@ -444,9 +444,9 @@ fun fit(gaps: List<AreaHour>): Fit {
 }
 
 @Composable
-private fun ByHour(gaps: List<AreaHour>) {
+private fun ByHour(gaps: List<AreaHour>, there: String) {
     val c = look(); val r = remember(gaps) { byHour(gaps) }; val at = remember { mutableStateOf<Int?>(null) }; val i = at.value ?: r.indices.filter { !r[it].mean.isNaN() }.maxBy { abs(r[it].mean) }
-    Text("Through the day, ${Show.TEMP.short} against the area", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+    Text("Through the day, ${Show.TEMP.short} against $there", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
     Marks { Tag(c.s1, hourOf(i), Show.GAP.off(r[i].mean, 1)); Tag(c.mute, "8 of 10", "${off(Show.GAP.to(r[i].lo), 1)} to ${Show.GAP.off(r[i].hi, 1)}") }
     Frame(24, listOf(0f) + r.flatMap { listOf(it.lo, it.hi) }, (0 until 24 step 6).map { it to hourOf(it) }, at, "\u00B0", true, 150, Show.GAP) { x, y, _ ->
         band(FloatArray(24) { r[it].lo }, FloatArray(24) { r[it].hi }, c.usual, x, y); drawLine(c.soft, Offset(x(0), y(0f)), Offset(size.width, y(0f)), 1.5.dp.toPx()); curve(FloatArray(24) { r[it].mean }, c.s1, 2.5f, x, y) }
@@ -454,12 +454,12 @@ private fun ByHour(gaps: List<AreaHour>) {
 
 /** Every hour's difference against how warm it was: a tilt means the station swings more or less than the area. */
 @Composable
-private fun Scatter(gaps: List<AreaHour>) = Column {
+private fun Scatter(gaps: List<AreaHour>, there: String) = Column {
     val times = tallness(); val marks = marksFor(times.floatValue); val shot = LocalShot.current; val sift = remember(shot) { shot?.sift ?: Sift() }
     val c = look(); val m = rememberTextMeasurer(); val style = TextStyle(fontSize = 10.sp, color = c.soft); val f = remember(gaps) { fit(gaps) }
     val across = remember(gaps) { fitted(gaps.minOf { it.area }, gaps.maxOf { it.area }, Show.TEMP).marks }; val up = remember(gaps, marks) { fitted(minOf(0f, gaps.minOf { it.gap }), maxOf(0f, gaps.maxOf { it.gap }), Show.GAP, least = marks) }
     val a = gaps.minOf { it.area } - 1; val b = gaps.maxOf { it.area } + 1; val lo = up.lo; val hi = up.hi
-    Text("Every hour's difference, by how warm the area was, ${Show.TEMP.short}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+    Text("Every hour's difference, by how warm $there was, ${Show.TEMP.short}", color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
     Marks { Tag(c.s2, "Best line"); Tag(c.mute, "19 in 20 hours", "${off(Show.GAP.to(f.lo), 1)} to ${Show.GAP.off(f.hi, 1)}") }
     Canvas(Modifier.fillMaxWidth().padding(top = 4.dp).height(210.dp * times.floatValue)) {
         val left = 34.dp.toPx(); val foot = 16.dp.toPx(); val top = 6.dp.toPx(); val w = size.width - left - 8.dp.toPx(); val h = size.height - top - foot
@@ -500,6 +500,14 @@ fun AreaCard(h: Home, go: (LocalDate) -> Unit) {
     if (about) { Text(Area.ABOUT, color = c.ink, fontSize = 13.sp); Text(Area.READING, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp)) }
     if (gaps.isEmpty()) { Text(Area.said.ifEmpty { "No hours to compare yet" }, color = c.soft, fontSize = 13.sp); return }
     Text("Against NOAA's URMA estimate, ${"%,d".format(java.util.Locale.US, gaps.size)} hours since ${gaps[0].date.format(dayName)}", color = c.soft, fontSize = 12.sp)
+    Verdict(gaps, "the area", "For a month-by-month graph, fetch earlier hours below.", go)
+    Text("NOAA NWS NCEP URMA, from NOAA's files on Amazon or, if those cannot be read, processed by dynamical.org, CC BY 4.0", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+}
+
+/** What the hours say of the station against another place, called [there]: the averages in wind and calm, by month, through the day and by how warm it was. [few] is said while there are no three months. */
+@Composable
+internal fun Verdict(gaps: List<AreaHour>, there: String, few: String?, go: (LocalDate) -> Unit) {
+    val c = look()
     val rows = remember(gaps) { listOf("Calm nights, under ${Show.WIND(1f)}" to gaps.filter { it.night && it.wind < 1 }, "Windy nights, ${Show.WIND(5f)} or more" to gaps.filter { it.night && it.wind >= 5 }, "All nights, ${hourOf(21)} to ${hourOf(7)}" to gaps.filter { it.night }, "Afternoons, noon to ${hourOf(18)}" to gaps.filter { it.afternoon })
         .filter { it.second.size >= 20 }.map { (k, v) -> Triple(k, words(v.mean()), "${"%,d".format(java.util.Locale.US, v.size)} h") } }
     rows.forEach { (k, v, n) -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -510,9 +518,8 @@ fun AreaCard(h: Home, go: (LocalDate) -> Unit) {
         Text("Dew point, all hours", color = c.soft, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(if (abs(d) < 0.05f) "the same" else "${Show.GAP(abs(d), 1)} ${if (d < 0) "lower" else "higher"}", color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
         Text("${"%,d".format(java.util.Locale.US, dew.size)} h", color = c.soft, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.width(64.dp)) }
     val months = remember(gaps) { areaMonths(gaps) }
-    if (months.size >= 3) MonthGraph(months) else Text("For a month-by-month graph, fetch earlier hours below.", color = c.soft, fontSize = 12.sp)
-    if (gaps.size >= 240) { ByHour(gaps); Scatter(gaps) }
+    if (months.size >= 3) MonthGraph(months, there) else if (few != null) Text(few, color = c.soft, fontSize = 12.sp)
+    if (gaps.size >= 240) { ByHour(gaps, there); Scatter(gaps, there) }
     gaps.minBy { it.gap }.takeIf { it.gap < 0 }?.let { Line("Coldest hour against it", Show.GAP(-it.gap, 1), it.date, go) }
     gaps.maxBy { it.gap }.takeIf { it.gap > 0 }?.let { Line("Warmest hour against it", Show.GAP(it.gap, 1), it.date, go) }
-    Text("NOAA NWS NCEP URMA, from NOAA's files on Amazon or, if those cannot be read, processed by dynamical.org, CC BY 4.0", color = c.soft, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
 }
