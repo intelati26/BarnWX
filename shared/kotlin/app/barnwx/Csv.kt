@@ -28,8 +28,10 @@ object Csv {
     const val SHEET = 1_048_576
     fun name(l: Lines, today: LocalDate) = "barnwx-${l.file}-$today.csv"
 
+    /** Units and the app's own names without signs such as the degree's: Google Sheets took them apart (January 2027) although the file says how it is written. Names the user gave stay as they are. */
+    private fun plain(s: String) = if (s == "\u00B0") "deg" else s.replace("\u00B0", "").replace('\u00B5', 'u').replace('\u2082', '2').replace('\u00B2', '2').replace('\u00B3', '3')
     /** A column's name, what its value is shown as, and the unit when [show] has none. */
-    class Head(val name: String, val show: Show, val unit: String) { override fun toString() = (if (show == Show.PLAIN) unit else show.short + unit).let { if (it.isEmpty()) name else "$name ($it)" } }
+    class Head(val name: String, val show: Show, val unit: String) { override fun toString() = plain(if (show == Show.PLAIN) unit else show.short + unit).let { if (it.isEmpty()) name else "$name ($it)" } }
 
     fun head(f: Field): Head {
         fun warm(n: String) = Head(n, Show.TEMP, "")
@@ -58,9 +60,9 @@ object Csv {
             Field.PM25IN -> dust("Indoor PM2.5"); Field.PM25IND -> dust("Indoor PM2.5, 24 hours"); Field.PM10IN -> dust("Indoor PM10"); Field.PM10IND -> dust("Indoor PM10, 24 hours")
             Field.AQIN -> bare("Indoor AQI"); Field.AQIND -> bare("Indoor AQI, 24 hours"); Field.AQI10 -> bare("Indoor PM10 AQI"); Field.AQI10D -> bare("Indoor PM10 AQI, 24 hours")
             Field.PM25I -> dust("Indoor monitor PM2.5"); Field.PM25ID -> dust("Indoor monitor PM2.5, 24 hours"); Field.AQII -> bare("Indoor monitor AQI"); Field.AQIID -> bare("Indoor monitor AQI, 24 hours")
-            Field.CO2 -> gas("Indoor CO\u2082"); Field.CO2IND -> gas("Indoor CO\u2082, 24 hours"); Field.CO2X -> gas("CO\u2082 meter"); Field.TAIR -> warm("Air sensor temperature"); Field.RHAIR -> damp("Air sensor humidity")
+            Field.CO2 -> gas("Indoor CO2"); Field.CO2IND -> gas("Indoor CO2, 24 hours"); Field.CO2X -> gas("CO2 meter"); Field.TAIR -> warm("Air sensor temperature"); Field.RHAIR -> damp("Air sensor humidity")
             Field.GDD -> Head("Growing degree days", Show.DAYS, ""); Field.ETOS -> Head("Evapotranspiration, short crop", Show.RAIN, "/day"); Field.ETRS -> Head("Evapotranspiration, tall crop", Show.RAIN, "/day")
-            Field.BOUT -> good("outdoor"); Field.BIN -> good("indoor"); Field.B25 -> good("PM2.5"); Field.B25IN -> good("indoor PM2.5"); Field.BCO2 -> good("CO\u2082"); Field.BCELL -> good("cellular gateway"); Field.BLIGHT -> dry("lightning")
+            Field.BOUT -> good("outdoor"); Field.BIN -> good("indoor"); Field.B25 -> good("PM2.5"); Field.B25IN -> good("indoor PM2.5"); Field.BCO2 -> good("CO2"); Field.BCELL -> good("cellular gateway"); Field.BLIGHT -> dry("lightning")
             else -> each(Field.T, "temp") { warm("$it temperature") } ?: each(Field.RHS, "temp") { damp("$it humidity") } ?: each(Field.DEWS, "temp") { warm("$it dew point") } ?: each(Field.FEELSS, "temp") { warm("$it feels like") } ?: each(Field.B, "temp", ::good)
                 ?: each(Field.SOILT, "soil") { warm("$it temperature") } ?: each(Field.SOILM, "soil") { damp("$it moisture") } ?: each(Field.SOILC, "soil") { bare("$it tension", "cb") } ?: each(Field.BSOIL, "soil", ::good)
                 ?: each(Field.LEAF, "leaf") { damp("$it wetness") } ?: each(Field.LEAK, "leak") { bare(it, "1 = leak, 2 = offline") } ?: each(Field.BLEAK, "leak", ::dry) ?: each(Field.RELAY, "relay") { bare(it, "1 = on") } ?: bare(f.ambient) }
@@ -85,7 +87,7 @@ object Csv {
     fun write(db: Db, lines: Lines, since: Times.Since, out: OutputStream): Int {
         val w = out.bufferedWriter(); val last = db.lastTime() ?: throw java.io.IOException("there are no readings yet")
         val day = first(last, since)?.let { if (lines.per == null) it else lines.per.start(it) }; val from = day?.atStartOfDay(zone)?.toEpochSecond() ?: Long.MIN_VALUE
-        w.write("\uFEFF")          // so that Excel reads the degree sign as one
+        w.write("\uFEFF")          // so that Excel reads the names the user gave as they were typed
         // only the sensors that reported in that time
         val have = Store.columns(db.sql).let { h -> Field.entries.filter { it.col in h } }
         val fields = db.sql.query("SELECT ${have.joinToString(",") { "MAX(${it.col})" }} FROM obs WHERE t >= ?", from) { c -> c.next(); have.filterIndexed { i, _ -> !c.isNull(i) } }
@@ -93,6 +95,7 @@ object Csv {
         w.flush(); return n
     }
 
+    private val gases = setOf(Field.CO2, Field.CO2IND, Field.CO2X)
     private const val PART = 5000
     private fun readings(db: Sql, fields: List<Field>, from: Long, w: java.io.Writer): Int {
         val heads = fields.map(::head); w.write(line(listOf("Local time", "UTC time") + names(heads.mapIndexed { i, h -> h.toString() to fields[i].ambient })))
@@ -111,7 +114,7 @@ object Csv {
         val names = ArrayList<Pair<String, String>>(); val cols = ArrayList<Map<LocalDate, String>>()
         for (s in Highs.senses(seen)) {
             val all = Highs.by(Highs.days(db.sql, s, days, from), per); if (all.isEmpty()) continue
-            fun add(what: String, more: Int = 0, v: (Highs.High) -> Float) { names += "${Highs.name(s)}, $what${s.tag.let { if (it.isEmpty()) "" else " ($it)" }}" to s.key; cols += all.associate { x -> x.from to v(x).let { if (it.isNaN()) "" else num(s.show.to(it), s.show.dec(s.dec) + more) } } }
+            fun add(what: String, more: Int = 0, v: (Highs.High) -> Float) { names += "${Highs.name(s).let { if (s.field in gases) plain(it) else it }}, $what${plain(s.tag).let { if (it.isEmpty()) "" else " ($it)" }}" to s.key; cols += all.associate { x -> x.from to v(x).let { if (it.isNaN()) "" else num(s.show.to(it), s.show.dec(s.dec) + more) } } }
             when (Highs.shape(s)) { Highs.Shape.SUM -> add("total") { it.sum }; Highs.Shape.NEAR -> add("nearest") { it.lo }; Highs.Shape.TOP -> add("high") { it.hi }; Highs.Shape.RANGE -> { add("low") { it.lo }; add("high") { it.hi } } }
             if (Highs.averaged(s)) add("mean", 1) { it.mean } }
         w.write(line(listOf(if (per == Highs.Per.WEEK) "Week from" else per.label, if (per == Highs.Per.DAY) "Readings" else "Days with readings") + names(names)))
