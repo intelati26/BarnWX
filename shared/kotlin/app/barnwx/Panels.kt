@@ -127,11 +127,12 @@ fun PanelView(whole: Panel, r: Readings, cursor: MutableState<Long?>, modifier: 
     val c = look(); val hide = hidden(whole.id); val names = whole.series.map { it.label }; val shot = LocalShot.current; SideEffect { shot?.name = whole.title }
     val left = names.filter { it !in hide }.ifEmpty { names }; val p = remember(whole, left) { whole.only(left) }
     Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Text(p.title, color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            if (p.unit.isNotEmpty()) Text("  ${p.unit}", color = c.soft, fontSize = 12.sp)
-            Spacer(Modifier.weight(1f))
-            remember(p, r) { p.note(r) }?.let { Text(it, color = c.soft, fontSize = 12.sp) }
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {          // a note that does not fit beside the title goes under it
+            Row(Modifier.align(Alignment.Bottom).padding(end = 10.dp), verticalAlignment = Alignment.Bottom) {
+                Text(p.title, color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, false))
+                if (p.unit.isNotEmpty()) Text("  ${p.unit}", color = c.soft, fontSize = 12.sp)
+            }
+            remember(p, r) { p.note(r) }?.let { Text(it, color = c.soft, fontSize = 12.sp, modifier = Modifier.align(Alignment.Bottom)) }
         }
         if (whole.empty(r)) { Text("No readings from this sensor", color = c.soft, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)); return@Column }
         val vals = remember(p, r) { p.series.map { it.get(r) } }
