@@ -148,7 +148,7 @@ fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
         val co2 = carbon.firstOrNull { it in seen }
         val pm = pms.firstOrNull { it.first in seen }
         if (pm != null) { val (dust, index) = pm; val q = r.last(index)
-            add(Tile(key, name, if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", if (co2 != null) "CO\u2082 ${num(r.last(co2), 0)}" else "PM2.5", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3")) }
+            add(Tile(key, name, if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", if (co2 != null) "CO\u2082 ${num(r.last(co2), 0)}" else if (!q.isNaN() && r.has(dust)) "PM2.5 ${num(r.last(dust), 1)}" else "PM2.5", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3")) }
         else if (co2 != null) add(Tile(key, name, num(r.last(co2), 0), "ppm CO\u2082", r[co2], 200f, "CO\u2082, ppm"))
         else if (key == "airin") { if (any(Field.PM10IN)) add(Tile(key, name, num(r.last(Field.PM10IN), 0), "PM10", r[Field.PM10IN], 10f, "PM10, \u00B5g/m\u00B3")) else room(key, "Air sensor", Field.TAIR, Field.RHAIR) }
     }
