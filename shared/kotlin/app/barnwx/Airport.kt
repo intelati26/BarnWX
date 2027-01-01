@@ -87,10 +87,19 @@ object Airport {
     }
     /** The reports between two times, without storing them and without their rain. */
     internal suspend fun reports(db: Sql, s: Site, from: Long, to: Long) = lines(db, s, from, to).let { withContext(Dispatchers.Default) { parse(it, false, zone) } }
-    private suspend fun lines(db: Sql, s: Site, start: Long, to: Long): List<String> {
-        val q = "/cgi-bin/request/asos.py?station=${URLEncoder.encode(s.id, "UTF-8")}&data=tmpf,dwpf,relh,drct,sknt,gust,mslp,alti,p01i&tz=UTC&format=onlycomma&latlon=no&missing=empty&trace=0.0001&direct=no&report_type=3" +
+    /**
+     * The wind and pressure of every five minutes between two times, which large airports in the United States have; none for the others.
+     * They come from IEM: the Weather Service had only a third of them when both were tried. The temperatures with them, if any, are whole degrees Celsius, so they are left out.
+     */
+    internal suspend fun fast(db: Sql, s: Site, from: Long, to: Long): List<Pair<Long, Array<Long?>>> {
+        if (!s.rain) return emptyList()
+        val lines = lines(db, s, from, to, 1); return withContext(Dispatchers.Default) { parse(lines, false, zone).onEach { (_, row) -> for (f in listOf(Field.TEMP, Field.DEW, Field.RH)) row[f.ordinal] = null } }
+    }
+    /** [type]: 3 for the hourly reports, 1 for those of every five minutes; an extra, so these are tried again only after no answer at all, not after a refusal. */
+    private suspend fun lines(db: Sql, s: Site, start: Long, to: Long, type: Int = 3): List<String> {
+        val q = "/cgi-bin/request/asos.py?station=${URLEncoder.encode(s.id, "UTF-8")}&data=tmpf,dwpf,relh,drct,sknt,gust,mslp,alti,p01i&tz=UTC&format=onlycomma&latlon=no&missing=empty&trace=0.0001&direct=no&report_type=$type" +
             "&sts=${Instant.ofEpochSecond(start)}&ets=${Instant.ofEpochSecond(to / 60 * 60 + 60)}"
-        return (ask(db, q) ?: throw IOException("IEM does not know this airport")).lines()
+        return (ask(db, q, if (type == 1) 2 else 3) ?: throw IOException("IEM does not know this airport")).lines()
     }
 
     private const val CENTER = "https://aviationweather.gov"
@@ -196,7 +205,7 @@ object Airport {
 
     private var before = 0L
     /** One request at a time, a second apart, as IEM asks; null when it knows nothing of that name. */
-    private suspend fun ask(db: Sql, path: String): String? = gate.withLock { withContext(Dispatchers.IO) {
+    private suspend fun ask(db: Sql, path: String, most: Int = 3): String? = gate.withLock { withContext(Dispatchers.IO) {
         val test = db.query("SELECT v FROM meta WHERE k = 'airport_server'") { if (it.next()) it.getString(0) else null }          // set only by tests
         var tries = 0
         while (true) {
@@ -208,11 +217,11 @@ object Airport {
                     c.responseCode.let { it to if (it == 200) c.inputStream.bufferedReader().use { r -> r.readText() } else "" }
                 } finally { c.disconnect(); before = System.nanoTime() }
             } catch (e: IOException) {          // the first attempt is sometimes left unanswered, and the next one is not
-                if (e is java.net.UnknownHostException || ++tries == 3) throw IOException("no connection to IEM"); continue
+                if (e is java.net.UnknownHostException || ++tries == most) throw IOException("no connection to IEM"); continue
             }
             if (code == 200) return@withContext text
             if (code == 404 || code == 422) return@withContext null
-            if (++tries == 3) throw IOException(if (code == 429 || code == 503) "IEM is busy" else "IEM answered with error $code")
+            if (most < 3 || ++tries == most) throw IOException(if (code == 429 || code == 503) "IEM is busy" else "IEM answered with error $code")
             if (test == null) delay(10_000L * tries)
         }
         @Suppress("UNREACHABLE_CODE") null

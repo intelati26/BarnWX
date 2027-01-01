@@ -175,7 +175,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     val picking = g == null && page == "Graphs" && GraphPicks.on
     val telling by remember(h, r) { derivedStateOf { r?.let { telling(all, it) }.orEmpty() } }
     val offered by remember(h, r) { derivedStateOf { if (r == null || r.size == 0) emptyList() else offered(all, h.seen + r.seen) } }
-    if ((g == OTHERS || picking && GraphPicks.ids.any(::isBeside)) && r != null && r.size > 0) LaunchedEffect(r.from, r.to, Elsewhere.site) { Elsewhere.fetch(h.db.sql, r.from, r.to) }
+    if ((g == OTHERS || picking && GraphPicks.ids.any(::isBeside)) && r != null && r.size > 0) LaunchedEffect(r.from, r.to, Elsewhere.site) { Elsewhere.fetch(h.db.sql, r.from, r.to, close = true) }
     if (Area.on && graphed && (g == "temp" || g == null) && zoom.start == null) LaunchedEffect(h, Area.hours.first.size) { Area.newest(h.db.sql) }
     if (graphed && (g == "temp" || g == OTHERS || g == null) && zoom.start == null) LaunchedEffect(h, Neighbors.picks) { Neighbors.graphs(h.db.sql) }
     val wind = (if (zoom.start == null) "Wind, past " else "Wind, these ") + Zoom.words(zoom.long)

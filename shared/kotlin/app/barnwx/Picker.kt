@@ -34,7 +34,7 @@ object GraphPicks {
 }
 
 /**
- * An airport beside the user's own station: its hourly reports for the time the graphs show, kept in memory only and never mixed with the user's readings.
+ * An airport beside the user's own station: its reports for the time the graphs show, and for the last days the wind and pressure of every five minutes where there are any, kept in memory only and never mixed with the user's readings.
  * Which one it is tells about where the user lives, so it is stored as a secret and stays out of backups.
  */
 object Elsewhere {
@@ -46,13 +46,30 @@ object Elsewhere {
     var lines by mutableStateOf(emptyMap<Field, Pair<LongArray, FloatArray>>()); private set
     var said by mutableStateOf(""); private set
     private var have = 0L..-1L; private var asked = 0L; private var reports = emptyList<Pair<Long, Array<Long?>>>()
+    private var fast = emptyList<Pair<Long, Array<Long?>>>(); private var held = 0L..-1L; private var tried = 0L; private var failed = 0L; private var none = false          // the five-minute ones; none: this airport has none
 
     fun load(db: Sql) { val s = Settings.get(db, KEY)?.let(Airport::site); if (s?.id != site?.id) forget(); site = s }
     fun choose(db: Sql, s: Airport.Site?) { if (s == null) Settings.remove(db, KEY) else Settings.set(db, KEY, s.text()); forget(); site = s }
-    private fun forget() { lines = emptyMap(); reports = emptyList(); said = ""; have = 0L..-1L; asked = 0 }
+    private fun forget() { lines = emptyMap(); reports = emptyList(); said = ""; have = 0L..-1L; asked = 0; fast = emptyList(); held = 0L..-1L; tried = 0; failed = 0; none = false }
 
-    /** Fetches the reports between two times, unless they are here. The newest are asked for again after ten minutes. */
-    suspend fun fetch(db: Sql, from: Long, to: Long, now: Long = System.currentTimeMillis() / 1000) {
+    private fun draw() { val all = (reports + fast.filter { it.first in have }).distinctBy { it.first }.sortedBy { it.first }
+        lines = listOf(Field.TEMP, Field.DEW, Field.RH, Field.WIND, Field.PRES).associateWith { f -> all.filter { it.second[f.ordinal] != null }.let { l -> l.map { it.first }.toLongArray() to l.map { it.second[f.ordinal]!! / f.scale }.toFloatArray() } } }
+
+    /** Fetches the reports between two times, unless they are here. The newest are asked for again after ten minutes. [close]: with those of every five minutes, which only the graphs of wind and pressure need. */
+    suspend fun fetch(db: Sql, from: Long, to: Long, now: Long = System.currentTimeMillis() / 1000, close: Boolean = false) { regular(db, from, to, now); if (close && lines.isNotEmpty()) closer(db, from, to, now) }
+
+    /** The five-minute reports of the last days, added to the others once those are drawn. Without them the graph is as good as before, so a failure is not mentioned. */
+    private suspend fun closer(db: Sql, from: Long, to: Long, now: Long) {
+        val s = site ?: return; val a = from - 7200; val b = minOf(to + 7200, now); if (none || now - a > Airport.RECENT) return
+        if (now - failed < AGAIN || a >= held.first && (b <= held.last || now - tried < AGAIN)) return
+        val more = a >= held.first && b > held.last && now - held.last < Airport.RECENT; val since = if (more) held.last - 7200 else a          // they can come in half an hour late
+        try { val new = Airport.fast(db, s, since, b); if (site?.id != s.id) return
+            if (new.isEmpty() && b - since >= 6 * 3600) none = true
+            fast = if (more) (new + fast).distinctBy { it.first } else new; held = (if (more) held.first else a)..b; tried = now; draw()
+        } catch (e: IOException) { if (site?.id == s.id) failed = now }
+    }
+
+    private suspend fun regular(db: Sql, from: Long, to: Long, now: Long) {
         val s = site ?: return
         if (to - from > MOST) { lines = emptyMap(); have = 0L..-1L; said = "${s.name} is drawn for up to ${MOST / 86400} days at once"; return }
         val a = from - 7200; val b = minOf(to + 7200, now)
@@ -63,8 +80,7 @@ object Elsewhere {
             val more = a >= have.first && b > have.last && now - have.last < Airport.RECENT; val since = if (more) have.last - 7200 else a
             val new = if (now - since <= Airport.RECENT) Airport.recent(db, s, since, b, now) else Airport.reports(db, s, since, b); if (site?.id != s.id) return
             val got = if (more) (reports + new).distinctBy { it.first }.sortedBy { it.first } else new; reports = got
-            lines = listOf(Field.TEMP, Field.DEW, Field.RH, Field.WIND, Field.PRES).associateWith { f -> got.filter { it.second[f.ordinal] != null }.let { l -> l.map { it.first }.toLongArray() to l.map { it.second[f.ordinal]!! / f.scale }.toFloatArray() } }
-            have = (if (more) have.first else a)..b; asked = now; said = if (got.isEmpty()) "${s.name} has no reports for then" else ""
+            have = (if (more) have.first else a)..b; asked = now; draw(); said = if (got.isEmpty()) "${s.name} has no reports for then" else ""
         } catch (e: IOException) { said = "${s.name} not fetched: ${e.why}" } catch (e: CancellationException) { said = ""; throw e }
     }
 }
