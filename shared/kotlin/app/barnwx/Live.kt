@@ -136,7 +136,7 @@ object Live {
         private set
     fun stationName(db: Sql) = Settings.get(db, NAME)
     /** Takes one of [choices] for good: its readings are the ones stored from now on. */
-    suspend fun choose(db: Sql, s: Mine) { withContext(Dispatchers.IO) { Settings.set(db, STATION, s.id); Settings.set(db, NAME, s.name); s.at?.let { (lat, lon) -> Climate.locate(db, lat, lon) } }; choices = emptyList(); said = ""; failed = false; asked++ }
+    suspend fun choose(db: Sql, s: Mine) { withContext(Dispatchers.IO) { Settings.remove(db, START); Settings.set(db, STATION, s.id); Settings.set(db, NAME, s.name); s.at?.let { (lat, lon) -> Climate.locate(db, lat, lon) } }; choices = emptyList(); said = ""; failed = false; asked++ }
     /** The station is looked for again with the next keys. Which one it was is remembered on this device, so that another's readings do not get among its own. */
     private fun forgetStation(db: Sql) { Settings.get(db, STATION)?.let { db.put("meta", "REPLACE", "k" to FORMER, "v" to it) }; Settings.remove(db, STATION); Settings.remove(db, NAME); choices = emptyList(); latest = null }
 
@@ -216,17 +216,17 @@ object Live {
     /**
      * Walks back from now, asking only for days that are not complete here. Ambient gives the same empty answer for an outage as for the time
      * before the station existed, so the start of the record is found by looking past the silence: after 7 empty days in a row, one day in
-     * every 14 for another year. Anything found means it was an outage, and the walk goes on.
+     * every 7 for another year. Anything found means it was an outage, and the walk goes on. The start that was found is remembered, see [end].
      */
-    private suspend fun history(db: Sql, back: LocalDate?, changed: () -> Unit): String {
+    internal suspend fun history(db: Sql, back: LocalDate?, now: Long = System.currentTimeMillis() / 1000, changed: () -> Unit): String {
         val station = patient { station(db) }
         val (have, fetched) = withContext(Dispatchers.IO) {
             db.exec("CREATE TABLE IF NOT EXISTS fetched (block INTEGER PRIMARY KEY, n INTEGER)")          // how many readings Ambient had for it
             db.query("SELECT t / $WINDOW, COUNT(*) FROM obs GROUP BY 1") { c -> buildMap { while (c.next()) put(c.getLong(0), c.getInt(1)) } } to
                 db.query("SELECT block, n FROM fetched") { c -> buildMap { while (c.next()) put(c.getLong(0), c.getInt(1)) } }
         }
-        val now = System.currentTimeMillis() / 1000
-        val last = (back?.atStartOfDay(zone)?.toEpochSecond() ?: 1_262_304_000L) / WINDOW
+        val end = withContext(Dispatchers.IO) { end(db) }          // once found, the silence before it is not searched again, unless the user asks for a time before it
+        val last = (back?.atStartOfDay(zone)?.toEpochSecond() ?: end ?: 1_262_304_000L) / WINDOW
         var known = have.keys.minOrNull() ?: Long.MAX_VALUE     // there are readings at least this far back
         var added = 0; var shown = 0; var empty = 0
         var b = now / WINDOW
@@ -252,14 +252,21 @@ object Live {
             if (added - shown >= 2000) { shown = added; changed() }
             if (empty >= 7 && b <= known) {
                 progress = "Nothing for a week before ${day((b + 7) * WINDOW)}; looking further back"
-                val older = (1L..26L).map { b - 14 * it }.firstOrNull { it >= last && ask(it) }
-                if (older == null) return "Done: $added readings added. " + (withContext(Dispatchers.IO) { oldest(db) }?.let { "Ambient has nothing before ${day(it)}." } ?: "Ambient has no readings for this station.")
+                val older = (1L..52L).map { b - 7 * it }.firstOrNull { it >= last && ask(it) }
+                if (older == null) return "Done: $added readings added. " + (withContext(Dispatchers.IO) { ended(db); oldest(db) }?.let { "Ambient has nothing before ${day(it)}." } ?: "Ambient has no readings for this station.")
                 known = older; empty = 0
             }
             b--
         }
-        return "Done: $added readings added, back to ${day(last * WINDOW + WINDOW)}."
+        return "Done: $added readings added, back to ${day(if (back == null && end != null) end else last * WINDOW + WINDOW)}."
     }
+
+    /** In the settings, so that it is in a backup, like the readings it is about. */
+    internal const val START = "record_start"
+    /** The source was asked for everything and has nothing before the oldest reading stored here. */
+    internal fun ended(db: Sql) { oldest(db)?.let { Settings.set(db, START, "$it") } }
+    /** The time of the first reading there is, once a download has reached it; null while that is not known, or when readings since then are no longer here. */
+    fun end(db: Sql): Long? = Settings.get(db, START)?.toLongOrNull()?.let { s -> oldest(db)?.takeIf { it <= s } }
 
     private fun newest(db: Sql) = db.query("SELECT MAX(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) }
     private fun oldest(db: Sql) = db.query("SELECT MIN(t) FROM obs") { it.next(); if (it.isNull(0)) null else it.getLong(0) }

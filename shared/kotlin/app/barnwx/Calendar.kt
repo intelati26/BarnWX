@@ -103,17 +103,20 @@ fun MonthCalendar(h: Home, month: YearMonth, go: (YearMonth) -> Unit, open: (Int
 
 /** Fetches older readings: back to the month on screen, or the whole record. */
 @Composable
-private fun Download(db: Sql, month: YearMonth) {
-    val c = look(); val running = Live.want?.area == false
+internal fun Download(db: Sql, month: YearMonth) {
+    val c = look(); val running = Live.want?.area == false; val end = remember(db, Live.stored, Live.asked) { Live.end(db)?.let { Daily.dayOf(it, zone) } }; val port = remember(db, Live.asked) { Airport.home(db) != null }
     Text("Download older readings", color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     if (Live.last?.area == false && Live.progress.isNotEmpty()) Text(Live.progress, color = c.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
     if (running) TextButton({ Live.stop() }) { Text("Stop") }
     else if (Live.want != null) Text("The area download is running; this can start after it.", color = c.soft, fontSize = 13.sp)
+    else if (end != null && port) Small("Everything is here: IEM has nothing before ${end.format(dayName)}.")
     else FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton({ Live.start(db, Live.Want(month.atDay(1))) }) { Text("Back to ${month.format(monthName)}") }
-        TextButton({ Live.start(db, Live.Want(null)) }) { Text("Full history") }
+        // with the first day known only a month before it is a time to go back to, for who doubts it
+        if (end == null || month < YearMonth.from(end)) TextButton({ Live.start(db, Live.Want(month.atDay(1))) }) { Text("Back to ${month.format(monthName)}") }
+        TextButton({ Live.start(db, Live.Want(null)) }) { Text(if (end == null) "Full history" else "Look for missing days") }
     }
-    Text("Go to an earlier month with the arrow to pick how far back. Days already complete here are skipped.", color = c.soft, fontSize = 12.sp)
+    if (end == null) Text("Go to an earlier month with the arrow to pick how far back. Days already complete here are skipped.", color = c.soft, fontSize = 12.sp)
+    else if (!port) Text("Your readings go back to their start: Ambient has nothing before ${end.format(dayName)}.", color = c.soft, fontSize = 12.sp)
 }
 
 /** An arrow a thumb can find, and what it does in words for whoever has the screen read out. */

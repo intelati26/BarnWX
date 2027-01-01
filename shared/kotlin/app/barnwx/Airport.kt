@@ -55,7 +55,7 @@ object Airport {
         sql.transaction {
             listOf("obs", "daily", "urma").forEach { sql.exec("DELETE FROM $it") }
             sql.exec("DELETE FROM meta WHERE k IN ('asked_to', 'gaps')")
-            listOf(HOME, Climate.CHOSEN, Climate.NEAR, Area.CELL, Area.MODEL, Alerts.ZONE, Alerts.NAME, Drought.COUNTY, Forecast.GRID, Forecast.KEPT, Gauge.OFF, Gauge.FINE, "backup_at").forEach { Settings.remove(sql, it) }
+            listOf(HOME, Live.START, Climate.CHOSEN, Climate.NEAR, Area.CELL, Area.MODEL, Alerts.ZONE, Alerts.NAME, Drought.COUNTY, Forecast.GRID, Forecast.KEPT, Gauge.OFF, Gauge.FINE, "backup_at").forEach { Settings.remove(sql, it) }
         }
         Drought.moved(db); Today.moved(); Neighbors.moved()
     }
@@ -160,11 +160,13 @@ object Airport {
     /** Older reports, from the oldest stored one back to [back], or to the start of IEM's record. [alone] keeps other updates out while a part is stored. */
     suspend fun history(db: Sql, s: Site, oldest: Long, back: LocalDate?, say: (String) -> Unit, alone: suspend (suspend () -> Int) -> Int, changed: () -> Unit): String {
         val last = maxOf(back ?: s.begin, s.begin).atStartOfDay(zone).toEpochSecond(); var to = oldest; var added = 0
+        if (withContext(Dispatchers.IO) { Live.end(db) } != null) to = last          // IEM's record can begin some time after the day it names
         while (to > last) {
             val from = maxOf(last, to - PART)
             added += Live.patient { alone { take(db, s, from, to) } }
             to = from; say("Back to ${Daily.dayOf(to, zone).format(dayName)}, $added reports added"); changed()
         }
+        if (back == null || back <= s.begin) withContext(Dispatchers.IO) { Live.ended(db) }
         return "Done: $added reports added" + if (back == null || back <= s.begin) ". IEM has nothing before ${s.begin.format(dayName)}." else "."
     }
 
