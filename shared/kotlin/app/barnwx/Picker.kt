@@ -45,11 +45,11 @@ object Elsewhere {
     var site by mutableStateOf<Airport.Site?>(null); private set
     var lines by mutableStateOf(emptyMap<Field, Pair<LongArray, FloatArray>>()); private set
     var said by mutableStateOf(""); private set
-    private var have = 0L..-1L; private var asked = 0L
+    private var have = 0L..-1L; private var asked = 0L; private var reports = emptyList<Pair<Long, Array<Long?>>>()
 
     fun load(db: Sql) { val s = Settings.get(db, KEY)?.let(Airport::site); if (s?.id != site?.id) forget(); site = s }
     fun choose(db: Sql, s: Airport.Site?) { if (s == null) Settings.remove(db, KEY) else Settings.set(db, KEY, s.text()); forget(); site = s }
-    private fun forget() { lines = emptyMap(); said = ""; have = 0L..-1L; asked = 0 }
+    private fun forget() { lines = emptyMap(); reports = emptyList(); said = ""; have = 0L..-1L; asked = 0 }
 
     /** Fetches the reports between two times, unless they are here. The newest are asked for again after ten minutes. */
     suspend fun fetch(db: Sql, from: Long, to: Long, now: Long = System.currentTimeMillis() / 1000) {
@@ -59,9 +59,12 @@ object Elsewhere {
         if (a >= have.first && (b <= have.last || now - asked < AGAIN)) return
         delay(400)          // the user may be on the way to another time
         try { said = "Fetching ${s.name}"
-            val got = Airport.reports(db, s, a, b); if (site?.id != s.id) return
+            // what is here stays, and only what came since is asked for; two hours again, for late reports
+            val more = a >= have.first && b > have.last && now - have.last < Airport.RECENT; val since = if (more) have.last - 7200 else a
+            val new = if (now - since <= Airport.RECENT) Airport.recent(db, s, since, b, now) else Airport.reports(db, s, since, b); if (site?.id != s.id) return
+            val got = if (more) (reports + new).distinctBy { it.first }.sortedBy { it.first } else new; reports = got
             lines = listOf(Field.TEMP, Field.DEW, Field.RH, Field.WIND, Field.PRES).associateWith { f -> got.filter { it.second[f.ordinal] != null }.let { l -> l.map { it.first }.toLongArray() to l.map { it.second[f.ordinal]!! / f.scale }.toFloatArray() } }
-            have = a..b; asked = now; said = if (got.isEmpty()) "${s.name} has no reports for then" else ""
+            have = (if (more) have.first else a)..b; asked = now; said = if (got.isEmpty()) "${s.name} has no reports for then" else ""
         } catch (e: IOException) { said = "${s.name} not fetched: ${e.why}" } catch (e: CancellationException) { said = ""; throw e }
     }
 }
@@ -166,7 +169,7 @@ internal fun Another(db: Sql) {
     if (site != null) Row { Text("Airport: ${site.name} (${site.id})", color = c.ink, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 10.dp)); Choice("Remove", false) { Elsewhere.choose(db, null) } }
     else if (!typing) Text("Add an airport to compare with", color = c.s1, fontSize = 13.sp, modifier = Modifier.clickable { typing = true }.padding(horizontal = 8.dp, vertical = 12.dp))
     else {
-        Small("Type your state's two letters to see its airports, or an airport's code. The Iowa Environmental Mesonet is told the airport and the time shown, not where you are.")
+        Small("Type your state's two letters to see its airports, or an airport's code. The Aviation Weather Center and the Iowa Environmental Mesonet are told the airport and the time shown, not where you are.")
         OutlinedTextField(typed, { typed = it.take(4) }, Modifier.fillMaxWidth(), label = { Text("State or airport code, such as IA or KDSM") }, singleLine = true)
         Row { TextButton({ busy = true; said = "Looking"; found = emptyList(); some = ""; scope.launch { try { found = Airport.find(db, typed); said = "" } catch (e: IOException) { said = "Not found: ${e.why}" } finally { busy = false } } }, enabled = !busy && typed.trim().length >= 2) { Text("Find airports") }
             TextButton({ typing = false }) { Text("Cancel") } }

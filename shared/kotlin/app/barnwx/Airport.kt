@@ -22,7 +22,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * Home for people without a station of their own: the hourly reports of an airport, from the Iowa Environmental Mesonet (IEM). No key is needed, and where the user is
+ * Home for people without a station of their own: the hourly reports of an airport, the newest from the Aviation Weather Center and all others from the Iowa Environmental Mesonet (IEM). No key is needed, and where the user is
  * is never asked: they give a state or an airport code. The reports are stored like a station's readings, so every page works on them, with the sensors an airport has.
  * One database holds one station: an airport can only be chosen while nothing else is stored, and leaving it removes its readings, which can be fetched again.
  */
@@ -93,10 +93,65 @@ object Airport {
         return (ask(db, q) ?: throw IOException("IEM does not know this airport")).lines()
     }
 
+    private const val CENTER = "https://aviationweather.gov"
+    /** The Aviation Weather Center sends at most this many reports at once, the newest; this far back they fit, with three an hour. */
+    private const val FULL = 400
+    const val RECENT = 4 * 86400L
+
+    /** The Aviation Weather Center's reports as lines like IEM's, so that [parse] reads both. [minute]: only the hourly report, which comes at about this minute and is the one IEM sends; the others repeat its rain. Null: all of them. */
+    internal fun center(text: String, code: String, minute: Int?): List<String> = try {
+        val all = Json.parseToJsonElement(text).jsonArray.map { it.jsonObject }.filter { it.text("icaoId") == code }; if (all.size >= FULL) throw IOException("more reports than are sent at once")
+        fun off(t: Long) = Math.floorMod(t / 60 - minute!! + 30, 60L).toInt() - 30          // minutes after the usual one
+        val kept = all.mapNotNull { o -> o.text("obsTime")?.toLongOrNull()?.let { it to o } }.let { l -> if (minute == null) l else
+            l.filter { (t, o) -> o.text("metarType") != "SPECI" && kotlin.math.abs(off(t)) <= 5 }.groupBy { (t, _) -> (t / 60 - off(t)) / 60 }.values.map { same -> same.minBy { (t, _) -> kotlin.math.abs(off(t)) } } }
+        // large airports in the United States measure whole degrees Fahrenheit and send them as tenths Celsius; one that measures tenths soon sends some that are none of those
+        fun isWhole(c: Double) = Math.abs((Math.rint(c * 1.8 + 32) - 32) / 1.8 - c) <= 0.0501
+        val whole = all.flatMap { listOf(it.text("temp"), it.text("dewp")) }.mapNotNull { it?.toDoubleOrNull() }.filter { it != Math.rint(it) }.all(::isWhole)
+        listOf("station,valid,tmpf,dwpf,relh,drct,sknt,gust,mslp,alti,p01i") + kept.map { (t, o) ->
+            fun v(k: String) = o.text(k)?.toDoubleOrNull()
+            fun f(c: Double) = (c * 1.8 + 32).let { if (whole && isWhole(c)) Math.rint(it) else it }
+            fun e(f: Double) = ((f - 32) / 1.8).let { Math.exp(17.625 * it / (243.04 + it)) }
+            val temp = v("temp")?.let(::f); val dew = v("dewp")?.let(::f)
+            val inches = Regex(" A(\\d{4})\\b").find(o.text("rawOb").orEmpty().substringBefore(" RMK"))?.let { it.groupValues[1].toInt() / 100.0 } ?: v("altim")?.let { it / 33.8639 }
+            listOf(code, STAMP.format(LocalDateTime.ofEpochSecond(t, 0, ZoneOffset.UTC)), temp, dew, if (temp != null && dew != null) 100 * e(dew) / e(temp) else null, v("wdir"), v("wspd"), v("wgst"), v("slp"), inches,
+                v("precip")?.let { if (it < 0.0075) 0.0001 else it }).joinToString(",") { it?.toString().orEmpty() } }          // it writes a trace as 0.005
+    } catch (e: CancellationException) { throw e } catch (e: RuntimeException) { throw IOException("the Aviation Weather Center sent something unexpected") }
+
+    /** The reports since [from], from the Aviation Weather Center; null when it does not have them, and IEM is to be asked. */
+    private suspend fun center(db: Sql, s: Site, from: Long, now: Long, minute: Int?): List<String>? = withContext(Dispatchers.IO) {
+        fun meta(k: String) = db.query("SELECT v FROM meta WHERE k = ?", k) { if (it.next()) it.getString(0) else null }
+        val test = meta("center_server"); if (test == null && meta("airport_server") != null) return@withContext null          // set only by tests
+        // IEM leaves out the K of the lower 48
+        val code = if (s.id.length == 4) s.id else if (s.id.length == 3 && s.rain) "K${s.id}" else return@withContext null
+        if (now - from > RECENT + 86400) return@withContext null
+        try {
+            val c = URI("${test ?: CENTER}/api/data/metar?ids=${URLEncoder.encode(code, "UTF-8")}&format=json&hours=${(now - from) / 3600 + 2}").toURL().openConnection() as HttpURLConnection
+            try {
+                c.connectTimeout = 6_000; c.readTimeout = 20_000; c.setRequestProperty("User-Agent", "weather-app")
+                if (c.responseCode == 200) center(c.inputStream.bufferedReader().use { it.readText() }, code, minute).takeIf { it.size > 1 } else null
+            } finally { c.disconnect() }
+        } catch (e: IOException) { null }
+    }
+
+    /** All the reports between two times of the last [RECENT] seconds, as [reports]: from the Aviation Weather Center, or from IEM when that has none. */
+    internal suspend fun recent(db: Sql, s: Site, from: Long, to: Long, now: Long) =
+        center(db, s, from, now, null)?.let { l -> withContext(Dispatchers.Default) { parse(l, false, zone).filter { it.first in from..to } } }?.takeIf { it.isNotEmpty() } ?: reports(db, s, from, to)
+
+    /** As [take], up to now and from the Aviation Weather Center; null when its newest hourly report is missing or old, so that IEM is asked. At which minute the hourly report comes, the stored ones tell. */
+    private suspend fun takeNew(db: Sql, s: Site, from: Long, now: Long): Int? {
+        val start = Daily.dayOf(from, zone).atStartOfDay(zone).toEpochSecond()
+        val minute = withContext(Dispatchers.IO) { db.query("SELECT t FROM obs ORDER BY t DESC LIMIT 48") { c -> buildList { while (c.next()) add((c.getLong(0) / 60 % 60).toInt()) } } }
+            .takeIf { it.size >= 24 }?.groupingBy { it }?.eachCount()?.maxBy { it.value }?.key ?: return null
+        val rows = parse(center(db, s, start, now, minute) ?: return null, s.rain, zone).filter { it.first in start + 1..now }          // one at the very start would need the rain of the day before
+        if (rows.isEmpty() || now - rows.last().first > LATE) return null
+        return withContext(Dispatchers.IO) { Store.add(db, rows, over = true) }
+    }
+
     /** The newest reports, up to 30 days of them; a longer time before them is left to [fill]. */
     suspend fun update(db: Sql, s: Site, newest: Long?, now: Long): Int {
         val from = maxOf(newest ?: 0, now - FIRST)
         if (newest != null && newest < from) withContext(Dispatchers.IO) { Gaps.add(db, newest, from) }
+        if (now - from <= RECENT) takeNew(db, s, from - 3 * STEP, now)?.let { return it }
         return take(db, s, from - 3 * STEP, now)          // a report can come in after the one that follows it
     }
     /** One part of the newest gap. */
@@ -170,7 +225,7 @@ fun AirportHome(db: Db, s: Airport.Site, changed: () -> Unit) {
     val c = look(); val scope = rememberCoroutineScope(); var sure by remember { mutableStateOf(false) }
     Text("${s.name} (${s.id})", color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     Text(if (Live.busy) "Updating" else Live.said.ifEmpty { "Waiting for the first update" }, color = c.ink, fontSize = 14.sp)
-    Text("An airport reports once an hour, a few minutes before the hour. The reports come from the Iowa Environmental Mesonet (IEM), which is told the airport, not where you are. " +
+    Text("An airport reports once an hour, a few minutes before the hour. The newest come from the Aviation Weather Center, older ones from the Iowa Environmental Mesonet (IEM). Both are told the airport, not where you are. " +
         if (s.rain) "Some small airports do not report rain; it then shows as 0." else "Rain is left out: IEM has it only for the United States.", color = c.soft, fontSize = 13.sp)
     if (sure) {
         Text("This removes the ${s.name} reports from this $deviceName. They can be downloaded again.", color = c.ink, fontSize = 14.sp)
