@@ -46,12 +46,12 @@ fun Front(h: Home, settings: () -> Unit, alerts: () -> Unit = settings, open: (S
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val wide = maxWidth > 700.dp
     val warm = spot.temp in h.seen                         // a station can do without any thermometer
-    val (inside, outside) = tiles(r, h.seen).partition { Places.tile(it.key) }; val tiles = outside + remember(h) { degreeTiles(h) } + inside; val ready = remember(Live.asked) { Live.ready(h.db.sql) }
+    val (inside, outside) = (tiles(r, h.seen) + Own.tiles(r, h.seen, Cards.saved)).partition { Places.tile(it.key) }; val tiles = outside + remember(h) { degreeTiles(h) } + inside; val ready = remember(Live.asked) { Live.ready(h.db.sql) }
     // every card there is, in the order they come by themselves
     val names = LinkedHashMap<String, String>().apply { if (warm) put(Cards.GRAPH, "Temperature, last 24 hours"); if (compared(h.seen)) put(Cards.OTHERS, "Yours beside others"); if (ready) put(Cards.TODAY, "Today: forecast, alerts, radar"); if (SixWeeks.told) put(Cards.WEEKS, "Last six weeks")
         (tiles - inside.toSet()).forEach { put(it.key, it.name) }; put(Cards.SUN, "Sun and moon"); if (inside.isNotEmpty()) put(Cards.INDOORS, "Heading: Indoors"); inside.forEach { put(it.key, it.name) } }
     var arranging by rememberSaveable { mutableStateOf(false) }
-    if (arranging) { Page { Arrange(h.db.sql, names) { arranging = false } }; return@BoxWithConstraints }
+    if (arranging) { Page { Arrange(h.db.sql, names, remember(h) { Sense.all(h.seen) }) { arranging = false } }; return@BoxWithConstraints }
     Page {
         val usual = Climate.dew?.let { it to Daily.dayOf(r.t.last(), zone) }
         if (warm) {

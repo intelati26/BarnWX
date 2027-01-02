@@ -160,7 +160,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     val cursor = remember(group, page) { mutableStateOf<Long?>(null) }
     var long by rememberSaveable { mutableLongStateOf(Zoom.DAY) }; var start by rememberSaveable { mutableStateOf<Long?>(null) }          // what the graphs show
     val zoom = Zoom(long, start); val set = { z: Zoom -> long = z.long; start = z.start }
-    val i = h.days.indexOfFirst { it.day == open }; val g = group
+    val i = h.days.indexOfFirst { it.day == open }; val g = group; val own = remember(h, g) { g?.let { Own.sense(it, h.seen) } }          // a card the user made
     LaunchedEffect(h, Climate.normals) { Sun.load(h.db.sql) }
     val show = { at: Int -> open = h.days[at].day }
     if (i >= 0) {
@@ -181,7 +181,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
     val wind = (if (zoom.start == null) "Wind, past " else "Wind, these ") + Zoom.words(zoom.long)
     Column(Modifier.fillMaxSize().padding(horizontal = 10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (g != null) { Tab("Back") { group = null }; Text(if (g == "drought") "Drought" else if (g == OTHERS) "Yours beside others" else degreeOf(g)?.let { "${it.label} degree days" } ?: tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
+            if (g != null) { Tab("Back") { group = null }; Text(if (g == "drought") "Drought" else if (g == OTHERS) "Yours beside others" else degreeOf(g)?.let { "${it.label} degree days" } ?: own?.name ?: tiles(h.now, h.seen).firstOrNull { it.key == g }?.name ?: "Temperature", color = look().ink, fontSize = 16.sp, fontWeight = FontWeight.Medium) }
             else listOf("Now", "Graphs", "Days", "Settings").forEach { name -> Tab(name, selected = page == name) { page = name } }
             Spacer(Modifier.weight(1f))
             if (cursor.value?.let { r != null && r.size > 0 && it in r.from..r.to } == true) CursorTag(cursor, r!!)
@@ -199,10 +199,10 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                 if (Elsewhere.site != null) item(key = "agree") { AgreeCard(h) { on -> h.days.indexOfFirst { it.date == on }.takeIf { it >= 0 }?.let(show) } }
             }
             g != null -> PageGrid(Columns) {
-                items(telling.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
+                items(if (own != null) listOf(Own.graph(own, all)) else telling.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
                 if (g == "wind") rose(r!!, wind)
                 if (g == "temp" && h.spans.isNotEmpty()) item { Card { Ranges(h) } }
-                item(key = "highs") { HighsCard(h, all.filter { g in it.tiles }.flatMap { p -> p.series.map { it.need } }.toSet(), g, if (h.days.isEmpty()) null else { k -> sensor = k; group = null; page = "Days"; view = "Highs" }, show) }
+                item(key = "highs") { HighsCard(h, if (own != null) setOfNotNull(own.field) else all.filter { g in it.tiles }.flatMap { p -> p.series.map { it.need } }.toSet(), if (own?.key == Heat.KEY) "wbgt" else g, if (h.days.isEmpty()) null else { k -> sensor = k; group = null; page = "Days"; view = "Highs" }, show) }
             }
             picking -> PageGrid(GridCells.Fixed(1)) {          // one under the other, so that the same time is in the same place
                 item(key = "picker") { Picker(h.db.sql, offered, r!!) }

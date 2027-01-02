@@ -2,7 +2,10 @@ package app.barnwx
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -66,7 +69,7 @@ class Sense(val key: String, val name: String, val field: Field?, val show: Show
         fun all(seen: Set<Field>): List<Sense> { val out = ArrayList<Sense>(); val had = HashSet<Field>()
             for (p in panels(seen)) { if (p.id in leave) continue
                 if (p.id == "wbgt" && Heat.can(seen)) out += Sense(Heat.KEY, "Heat stress, estimated", Field.SOLAR, Show.TEMP, "", 1)
-                for (s in p.series) if (s.label != Heat.LABEL && had.add(s.need)) { val name = when (s.need) { Field.TEMP -> "Temperature"; Field.DEW -> "Dew point"; Field.RH -> "Humidity"; Field.GUST -> "Wind gust"; Field.WIND, Field.WIND2, Field.WIND10 -> "Wind speed"; Field.PRES -> "Pressure"; Field.RRATE -> "Rain per hour"; Field.RDAY -> "Rain today"; else -> if (p.series.size == 1 || s.label == "Temperature") p.title else "${p.title}, ${s.label.lowercase()}" }
+                for (s in p.series) if (s.label != Heat.LABEL && !s.noted && had.add(s.need)) { val name = when (s.need) { Field.TEMP -> "Temperature"; Field.DEW -> "Dew point"; Field.RH -> "Humidity"; Field.GUST -> "Wind gust"; Field.WIND, Field.WIND2, Field.WIND10 -> "Wind speed"; Field.PRES -> "Pressure"; Field.RRATE -> "Rain per hour"; Field.RDAY -> "Rain today"; else -> if (p.series.count { !it.noted } == 1 || s.label == "Temperature") p.title else "${p.title}, ${s.label.lowercase()}" }
                     out += Sense(s.need.col, name, s.need, p.show, if (p.show != Show.PLAIN || p.unit.isEmpty()) "" else if (p.unit == "%") "%" else " ${p.unit}", p.dec, p.words)
                     if (s.need == Field.TEMP) out += Sense("feels", "Feels like", Field.TEMP, Show.TEMP, "", 1) } }
             for ((f, name, show, unit) in unseen) if (f in seen && had.add(f) && (f != Field.LDIST || Field.LTIME in seen)) out += Sense(f.col, name, f, show ?: Show.PLAIN, if (show == null) unit else "", if (f.scale == 1f) 0 else if (f.scale == 100f) 2 else 1)
@@ -161,6 +164,23 @@ object Watch {
     }
 }
 
+/** Those of [all] whose name has every word of [typed], in any order; "co2" finds CO₂. */
+internal fun findSense(all: List<Sense>, typed: String): List<Sense> {
+    val plain = { s: String -> s.lowercase().replace('\u2082', '2') }
+    val words = plain(typed).split(' ').filter { it.isNotEmpty() }
+    return all.filter { s -> val n = plain(s.name); words.all { it in n } }
+}
+
+/** One reading out of many: a list in a window of its own height, with a search once it is longer than that. [now] is the one chosen before. */
+@Composable
+internal fun SensePick(all: List<Sense>, now: Sense? = null, pick: (Sense) -> Unit) {
+    val c = look(); var typed by remember { mutableStateOf("") }; val found = findSense(all, typed)
+    if (all.size > 7) OutlinedTextField(typed, { typed = it }, Modifier.fillMaxWidth(), label = { Text("Search these ${all.size}") }, singleLine = true)
+    Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
+        if (found.isEmpty()) Text("Nothing by that name", color = c.soft, fontSize = 13.sp, modifier = Modifier.padding(vertical = 12.dp))
+        found.forEach { s -> Text(s.name, color = c.ink, fontSize = 15.sp, fontWeight = if (s === now) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.fillMaxWidth().clickable { pick(s) }.padding(horizontal = 4.dp, vertical = 11.dp)) } }
+}
+
 /** Picks the sensor, what it should do and how much of it. */
 @Composable
 internal fun WatchEdit(db: Db, senses: List<Sense>, start: Watch.Rule?, last: Long, done: () -> Unit) {
@@ -171,7 +191,7 @@ internal fun WatchEdit(db: Db, senses: List<Sense>, start: Watch.Rule?, last: Lo
     var limit by remember(s, diff) { mutableStateOf(start?.takeIf { it.sense == s.key && (it.kind >= Sense.Kind.RISE) == diff }?.limit) }          // null: not touched yet, so it starts at a round number near the reading
     val value = limit ?: if (diff) s.gap.back(s.step * (if (s.show == Show.TEMP) 10 else 4)) else s.round(if (now.isNaN()) 0f else now, if (s.counts || kind == Sense.Kind.ABOVE) 1 else -1)
     if (picking) { Text("What should it watch?", color = c.soft, fontSize = 13.sp)
-        FlowRow { all.forEach { x -> Choice(x.name, x === s && start != null) { s = x; if (kind !in x.kinds) kind = x.kinds[0]; hours = if (x === Sense.SILENT) 2 else 3; picking = false } } }; TextButton(done) { Text("Cancel") }; return }
+        SensePick(all, s.takeIf { start != null }) { x -> s = x; if (kind !in x.kinds) kind = x.kinds[0]; hours = if (x === Sense.SILENT) 2 else 3; picking = false }; TextButton(done) { Text("Cancel") }; return }
     Row(verticalAlignment = Alignment.CenterVertically) { Text(s.name, color = c.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f)); TextButton({ picking = true }) { Text("Change") } }
     if (!now.isNaN()) Text("Now ${s.say(now)}", color = c.soft, fontSize = 13.sp)
     if (s.kinds.size > 1) FlowRow { s.kinds.forEach { Choice(it.label, it == kind) { kind = it } } }

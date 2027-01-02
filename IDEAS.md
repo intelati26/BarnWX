@@ -48,7 +48,7 @@ Scope: the station and its climate, from the past up to now. Forecasts stay out,
 - **History of those alerts**, to filter and sort: replayed over all stored readings, so it needs no log and reaches back to the first one.
 - **Rise and fall** for every sensor, with an alert from the change shown.
 - **Highs**: the low, high and average of every sensor by day, week, month and year, with when.
-- **Your own front page**: cards in any order and size, or hidden. Warnings always show.
+- **Your own front page**: cards in any order and size, or hidden, and a card of your own for any reading the station sends, found by name in the list the alerts use. Warnings always show.
 - **Picked graphs**: any graphs together under one time marker, and the station beside an airport and nearby stations.
 - **Yours beside others**: the same comparison as a front card, with each place's last report against the reading of its own time.
 - **How you compare with the airport**: 30 days, 120 days or a year of its hourly reports, each beside your reading within 5 minutes, after station_compare.py: calm and windy nights, afternoons, by month, through the day, and by how warm it was. Not for nearby stations, whose readings are only fetched for the last day.

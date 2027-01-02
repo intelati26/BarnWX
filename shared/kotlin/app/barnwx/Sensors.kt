@@ -42,7 +42,7 @@ object Places {
     /** The ones among [seen] the user can place. */
     fun ids(seen: Set<Field>) = all.filter { id -> owner.any { (f, o) -> o == id && f in seen } }
     /** Whether a front tile is about indoors. */
-    fun tile(key: String) = key == "in" || key == "airin" || key == CARBON || key == Names.AIR || indoors(key)
+    fun tile(key: String) = key == "in" || key == "airin" || key == CARBON || key == Names.AIR || indoors(key) || Own.indoors(key)
 }
 
 /** Wind speed: the reading itself, or an average where a station sends only that. */
