@@ -106,7 +106,7 @@ object Neighbors {
     fun setKey(db: Sql, key: String) { Settings.set(db, KEY, key.trim()); forget(); load(db) }
     fun removeKey(db: Sql) { Settings.remove(db, KEY); Settings.remove(db, PICKS); forget(); load(db) }
     fun moved() = forget()
-    private fun forget() { stations = emptyList(); reports = emptyMap(); lines = emptyMap(); more = emptyMap(); said = ""; spot = null; asked = 0; searched = 0; drawnAt.clear() }
+    private fun forget() { stations = emptyList(); reports = emptyMap(); lines = emptyMap(); more = emptyMap(); said = ""; spot = null; asked = 0; searched = 0; drawnAt.clear(); Around.forget() }
 
     fun picked(id: String) = picks.any { it.id == id }
     fun pick(db: Sql, n: Neighbor) {
@@ -122,7 +122,7 @@ object Neighbors {
         LaunchedEffect(db, picks) { graphs(db) }
     }
 
-    private class Refused : IOException("Weather Underground did not accept the key")
+    internal class Refused : IOException("Weather Underground did not accept the key")
 
     /** The stations and their latest readings. [least]: not again within this many seconds. */
     suspend fun update(db: Sql, least: Long = EVERY - 5) {
@@ -152,6 +152,15 @@ object Neighbors {
                 } catch (e: CancellationException) { drawnAt.remove(p.id); throw e } catch (e: IOException) { said = "Graph not updated: ${e.why}"; if (e is Refused) return } catch (e: RuntimeException) { said = "Graph not updated: the answer could not be read" } }
         } finally { drawing.unlock() }
     }
+
+    /** A station's temperature and dew point for each hour (by its start) of [from] to [to], both included: at most [HISTORY] days. Averages over the hour, without what the service marks as wrong. */
+    internal fun history(db: Sql, id: String, from: java.time.LocalDate, to: java.time.LocalDate): Map<Long, FloatArray> {
+        val day = java.time.format.DateTimeFormatter.BASIC_ISO_DATE
+        return ask(db, "v2/pws/history/hourly", "stationId" to id, "units" to "e", "numericPrecision" to "decimal", "startDate" to from.format(day), "endDate" to to.format(day))?.let(::hours).orEmpty() }
+    const val HISTORY = 31L
+    /** The stamp of an hour is its last report's, such as 5:59. */
+    internal fun hours(o: JsonObject): Map<Long, FloatArray> = (o["observations"] as? JsonArray).orEmpty().mapNotNull { x -> val a = x as? JsonObject ?: return@mapNotNull null; if (a.number("qcStatus") == 0.0) return@mapNotNull null
+        val v = a["imperial"] as? JsonObject ?: return@mapNotNull null; val t = a.number("epoch")?.toLong() ?: return@mapNotNull null; val temp = v.value("tempAvg"); if (temp.isNaN()) null else Math.floorDiv(t, 3600L) * 3600 to floatArrayOf(temp, v.value("dewptAvg")) }.toMap()
 
     /** Null when there is nothing for it. Messages are written here: Java's own can hold the address, and that holds the key. */
     private fun ask(db: Sql, path: String, vararg more: Pair<String, String>): JsonObject? {
@@ -228,7 +237,7 @@ fun NeighborsChoice(db: Sql) {
         OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Weather Underground key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
         Button(onClick = { Neighbors.setKey(db, key); key = "" }, enabled = key.isNotBlank()) { Text("Save key") }
     }
-    Text("Weather Underground is sent the key, your location rounded to 0.1 degree (about ${Show.FAR.words(7f)}), and then the names of the stations found there, every 10 minutes and only while you look. Which ones you pick is not put in backups.", color = c.soft, fontSize = 13.sp)
+    Text("Weather Underground is sent the key, your location rounded to 0.1 degree (about ${Show.FAR.words(7f)}), and then the names of the stations found there, every 10 minutes and only while you look. Comparing over weeks asks for one month of a station at a time. Which ones you pick is not put in backups.", color = c.soft, fontSize = 13.sp)
 }
 
 /** The stations around the user's: a map, and all of them in a list. */

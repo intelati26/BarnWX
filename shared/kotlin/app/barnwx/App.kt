@@ -71,7 +71,7 @@ fun rainSum(days: List<Day>): String = rained(days).let { if (it.isNaN()) "-" el
  * Creates everything the screens watch; to be called before the first one is drawn. Otherwise the widget or a reading thread can be the first
  * to use one of these, in the middle of a drawing, which cannot see things made after it began and fails.
  */
-fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates, Watch, Cards, GraphPicks, Elsewhere, NowNote, Folds) }
+fun prepare() { listOf<Any?>(Sun, themeChoice, Names, Places, Unused, Climate, Nearby, Area, Live, Today, Alerts, Forecast, Drought, SixWeeks, Gauge, Neighbors, Units, Airport, Updates, Watch, Cards, GraphPicks, Elsewhere, Around, NowNote, Folds) }
 
 /** Buttons, switches and dialogs in the app's own blue and grays: one color says "tap this". */
 internal fun accented(l: Look, dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).let { s ->
@@ -197,6 +197,7 @@ private fun App(h: Home, bench: Boolean, changed: () -> Unit) {
                 items(offered.filter { isBeside(it.id) }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
                 item(key = "places") { Card { PlacesSaid(r!!); Another(h.db.sql) } }
                 if (Elsewhere.site != null) item(key = "agree") { AgreeCard(h) { on -> h.days.indexOfFirst { it.date == on }.takeIf { it >= 0 }?.let(show) } }
+                if (Neighbors.ready && Neighbors.picks.isNotEmpty()) item(key = "around") { AroundCard(h) { on -> h.days.indexOfFirst { it.date == on }.takeIf { it >= 0 }?.let(show) } }
             }
             g != null -> PageGrid(Columns) {
                 items(if (own != null) listOf(Own.graph(own, all)) else telling.filter { g in it.tiles }, key = { it.id }) { p -> PanelCard(p, h, r!!, zoom.start == null, cursor) }
