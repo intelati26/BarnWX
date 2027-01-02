@@ -40,6 +40,8 @@ fun condition(key: String, r: Readings, now: Long): Condition? {
             if (it > 200f) Condition("Very bad", Tone.WORST) else if (it > 150f) Condition("Unhealthy", Tone.BAD) else if (it > 100f) Condition("Sensitive", Tone.WARN) else if (it > 50f) Condition("Moderate", Tone.NOTE) else null }
         key == "in" || key == Names.AIR || key.startsWith("temp") && Places.indoors(key) -> r.last(if (key == "in") Field.TIN else if (key == Names.AIR) Field.TAIR else Field.T[key.drop(4).toInt() - 1]).let { if (it <= 40f) Condition("Cold", Tone.COLD) else if (it >= 90f) Condition("Hot", Tone.WARN) else null }
         key.startsWith("temp") && key.length > 4 -> r.last(Field.T[key.drop(4).toInt() - 1]).let { if (it <= 32f) Condition("Freezing", Tone.COLD) else if (it >= 100f) Condition("Hot", Tone.WARN) else null }
+        key == Places.CARBON || key == Places.METER && Places.indoors(key) -> r.last(if (key == Places.CARBON) Field.CO2 else Field.CO2X).let {          // the steps of carbonLimits
+            if (it > 5000f) Condition("Very high", Tone.BAD) else if (it > 2000f) Condition("High", Tone.WARN) else if (it > 1000f) Condition("Caution", Tone.NOTE) else null }
         key == "leak" -> if (Field.LEAK.any { r.last(it) == 1f }) Condition("Water", Tone.BAD) else null
         else -> null
     }

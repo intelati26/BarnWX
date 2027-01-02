@@ -31,7 +31,7 @@ object Names {
 
 /** Which of the sensors that can be anywhere are inside the house: the numbered temperature ones ("temp1") and the CO2 meter. Outdoors unless the user says otherwise; kept as settings. */
 object Places {
-    const val METER = "co2x"
+    const val METER = "co2x"; const val CARBON = "co2"
     private val all = (1..10).map { "temp$it" } + METER
     private val inside = mutableStateMapOf<String, Boolean>()
     private val owner = (1..10).flatMap { n -> listOf(Field.T, Field.RHS, Field.DEWS, Field.FEELSS).map { it[n - 1] to "temp$n" } }.toMap() + (Field.CO2X to METER)
@@ -42,7 +42,7 @@ object Places {
     /** The ones among [seen] the user can place. */
     fun ids(seen: Set<Field>) = all.filter { id -> owner.any { (f, o) -> o == id && f in seen } }
     /** Whether a front tile is about indoors. */
-    fun tile(key: String) = key == "in" || key == "airin" || key == Names.AIR || indoors(key)
+    fun tile(key: String) = key == "in" || key == "airin" || key == CARBON || key == Names.AIR || indoors(key)
 }
 
 /** Wind speed: the reading itself, or an average where a station sends only that. */
@@ -100,8 +100,8 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     add("pm25", "Fine particles, PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "air", s("Outdoor", 1, Field.PM25), day(Field.PM25D), from = 0f, least = 10f, limits = dustLimits) { airNote(it, Field.AQI, Field.PM25D) }
     add("pm25in", "Indoor PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), day(if (Field.PM25IN in seen) Field.PM25IND else Field.PM25ID), from = 0f, least = 10f, limits = dustLimits) { airNote(it, Field.AQIN, Field.PM25IND) ?: airNote(it, Field.AQII, Field.PM25ID) }
     add("pm10", "Indoor PM10", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), day(Field.PM10IND), from = 0f, least = 10f, limits = coarseLimits) { airNote(it, Field.AQI10, Field.PM10IND) }
-    add("co2", "Indoor CO\u2082", Show.PLAIN, "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), day(Field.CO2IND), least = 200f, limits = carbonLimits) { airNote(it, null, Field.CO2IND, 0) }
-    add("co2x", "CO\u2082 meter", Show.PLAIN, "ppm", 0, if (Places.indoors(Places.METER)) "airin" else "air", s("CO\u2082", 1, Field.CO2X), least = 200f, limits = if (Places.indoors(Places.METER)) carbonLimits else emptyList())
+    add("co2", "Indoor CO\u2082", Show.PLAIN, "ppm", 0, Places.CARBON, s("CO\u2082", 1, Field.CO2), day(Field.CO2IND), least = 200f, limits = carbonLimits) { airNote(it, null, Field.CO2IND, 0) }
+    add("co2x", "CO\u2082 meter", Show.PLAIN, "ppm", 0, Places.METER, s("CO\u2082", 1, Field.CO2X), least = 200f, limits = if (Places.indoors(Places.METER)) carbonLimits else emptyList())
     add("tair", "${Names.air} temperature", warm, F, 1, Names.AIR, s("Temperature", 1, Field.TAIR), least = 5f, limits = freezing)
     add("rhair", "${Names.air} humidity", Show.PLAIN, "%", 0, Names.AIR, s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f, limits = dampLimits)
     for (n in 1..10) {
@@ -148,17 +148,18 @@ fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
     }
     room("in", "Indoor", Field.TIN, Field.RHIN)
     for (n in 1..10) room("temp$n", Names.of("temp", n), Field.T[n - 1], Field.RHS[n - 1])
-    // particles first, then carbon dioxide; outdoors and indoors each on its own
-    fun air(key: String, name: String, pms: List<Pair<Field, Field>>, vararg carbon: Field) {
-        val co2 = carbon.firstOrNull { it in seen }
+    // particles, outdoors and indoors each on its own
+    fun air(key: String, name: String, pms: List<Pair<Field, Field>>) {
         val pm = pms.firstOrNull { it.first in seen }
         if (pm != null) { val (dust, index) = pm; val q = r.last(index)
-            add(Tile(key, name, if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", if (co2 != null) "CO\u2082 ${num(r.last(co2), 0)}" else if (!q.isNaN() && r.has(dust)) "PM2.5 ${num(r.last(dust), 1)}" else "PM2.5", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3")) }
-        else if (co2 != null) add(Tile(key, name, num(r.last(co2), 0), "ppm CO\u2082", r[co2], 200f, "CO\u2082, ppm"))
+            add(Tile(key, name, if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", if (!q.isNaN() && r.has(dust)) "PM2.5 ${num(r.last(dust), 1)}" else "PM2.5", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3")) }
         else if (key == "airin" && any(Field.PM10IN)) add(Tile(key, name, num(r.last(Field.PM10IN), 0), "PM10", r[Field.PM10IN], 10f, "PM10, \u00B5g/m\u00B3"))
     }
-    air("air", "Air", listOf(Field.PM25 to Field.AQI), *(if (Places.indoors(Places.METER)) emptyArray() else arrayOf(Field.CO2X)))
-    air("airin", "Indoor air", listOf(Field.PM25IN to Field.AQIN, Field.PM25I to Field.AQII), Field.CO2, *(if (Places.indoors(Places.METER)) arrayOf(Field.CO2X) else emptyArray()))
+    /** Carbon dioxide, with the [mean] of 24 hours where it is sent: the limit of 1000 ppm is for that. Said short, to fit a small card; its graph is of the same 24 hours. */
+    fun carbon(key: String, name: String, f: Field, mean: Field? = null) { if (any(f)) add(Tile(key, name, num(r.last(f), 0), mean?.takeIf { r.has(it) }?.let { "mean ${num(r.last(it), 0)}" } ?: "ppm", r[f], 200f, "CO\u2082, ppm")) }
+    air("air", "Air", listOf(Field.PM25 to Field.AQI))
+    air("airin", "Indoor air", listOf(Field.PM25IN to Field.AQIN, Field.PM25I to Field.AQII))
+    carbon(Places.CARBON, "CO\u2082", Field.CO2, Field.CO2IND); carbon(Places.METER, "CO\u2082 meter", Field.CO2X)
     room(Names.AIR, Names.air, Field.TAIR, Field.RHAIR)          // it can hang in another room than the indoor one
     for (n in 1..10) {
         val m = Field.SOILM[n - 1]; val t = Field.SOILT[n - 1]; val c = Field.SOILC.getOrNull(n - 1); val name = Names.of("soil", n)
