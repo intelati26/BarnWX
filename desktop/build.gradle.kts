@@ -31,6 +31,12 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
+// The tests' own temporary files go in one folder, emptied before and after every run: left in the system's, they once filled it.
+val testTemp = File(System.getProperty("java.io.tmpdir"), "barnwx-tests-" + rootDir.path.hashCode().toUInt())
+tasks.test { doFirst { testTemp.deleteRecursively(); testTemp.mkdirs() }; systemProperty("java.io.tmpdir", testTemp.path) }
+val clearTestTemp by tasks.registering { doLast { testTemp.deleteRecursively() } }
+tasks.test { finalizedBy(clearTestTemp) }
+
 tasks.test { useJUnitPlatform(); systemProperty("user.timezone", "America/Chicago"); testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } }
 
 // Only a copy built for a release or the alpha knows its version, and so looks for newer ones (see Updates). The name is the phone app's.
