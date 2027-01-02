@@ -60,7 +60,7 @@ object Csv {
             Field.PM25IN -> dust("Indoor PM2.5"); Field.PM25IND -> dust("Indoor PM2.5, 24 hours"); Field.PM10IN -> dust("Indoor PM10"); Field.PM10IND -> dust("Indoor PM10, 24 hours")
             Field.AQIN -> bare("Indoor AQI"); Field.AQIND -> bare("Indoor AQI, 24 hours"); Field.AQI10 -> bare("Indoor PM10 AQI"); Field.AQI10D -> bare("Indoor PM10 AQI, 24 hours")
             Field.PM25I -> dust("Indoor monitor PM2.5"); Field.PM25ID -> dust("Indoor monitor PM2.5, 24 hours"); Field.AQII -> bare("Indoor monitor AQI"); Field.AQIID -> bare("Indoor monitor AQI, 24 hours")
-            Field.CO2 -> gas("Indoor CO2"); Field.CO2IND -> gas("Indoor CO2, 24 hours"); Field.CO2X -> gas("CO2 meter"); Field.TAIR -> warm("Air sensor temperature"); Field.RHAIR -> damp("Air sensor humidity")
+            Field.CO2 -> gas("Indoor CO2"); Field.CO2IND -> gas("Indoor CO2, 24 hours"); Field.CO2X -> gas("CO2 meter"); Field.TAIR -> warm("${Names.air} temperature"); Field.RHAIR -> damp("${Names.air} humidity")
             Field.GDD -> Head("Growing degree days", Show.DAYS, ""); Field.ETOS -> Head("Evapotranspiration, short crop", Show.RAIN, "/day"); Field.ETRS -> Head("Evapotranspiration, tall crop", Show.RAIN, "/day")
             Field.BOUT -> good("outdoor"); Field.BIN -> good("indoor"); Field.B25 -> good("PM2.5"); Field.B25IN -> good("indoor PM2.5"); Field.BCO2 -> good("CO2"); Field.BCELL -> good("cellular gateway"); Field.BLIGHT -> dry("lightning")
             else -> each(Field.T, "temp") { warm("$it temperature") } ?: each(Field.RHS, "temp") { damp("$it humidity") } ?: each(Field.DEWS, "temp") { warm("$it dew point") } ?: each(Field.FEELSS, "temp") { warm("$it feels like") } ?: each(Field.B, "temp", ::good)

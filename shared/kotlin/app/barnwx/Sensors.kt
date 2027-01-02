@@ -3,26 +3,29 @@ package app.barnwx
 import androidx.compose.runtime.mutableStateMapOf
 import kotlin.math.abs
 
-/** What the user calls each numbered sensor ("temp1", "soil3"); kept as settings, so they are in backups. */
+/** What the user calls each numbered sensor ("temp1", "soil3") and the thermometer in the indoor air sensor; kept as settings, so they are in backups. */
 object Names {
+    const val AIR = "tair"
     private val given = mutableStateMapOf<String, String>()
     private val kinds = listOf("temp" to "Sensor", "soil" to "Soil", "leaf" to "Leaf", "leak" to "Leak", "relay" to "Relay")
     fun load(db: Sql) {
-        val now = kinds.flatMap { (k, _) -> (1..10).map { "$k$it" } }.mapNotNull { id -> Settings.get(db, "name_$id")?.let { id to it } }.toMap()
+        val now = kinds.flatMap { (k, _) -> (1..10).map { "$k$it" } }.plus(AIR).mapNotNull { id -> Settings.get(db, "name_$id")?.let { id to it } }.toMap()
         given.keys.retainAll(now.keys); given.putAll(now)
     }
     fun set(db: Sql, id: String, name: String) {
         if (name.isBlank()) { given.remove(id); Settings.remove(db, "name_$id") } else { given[id] = name; Settings.set(db, "name_$id", name) }
     }
     fun given(id: String) = given[id] ?: ""
-    fun plain(id: String) = id.trimEnd { it.isDigit() }.let { k -> "${kinds.first { it.first == k }.second} ${id.removePrefix(k)}" }
+    fun plain(id: String) = if (id == AIR) "Air sensor" else id.trimEnd { it.isDigit() }.let { k -> "${kinds.first { it.first == k }.second} ${id.removePrefix(k)}" }
     /** [n] counts from 1. */
     fun of(kind: String, n: Int) = given["$kind$n"]?.ifBlank { null } ?: plain("$kind$n")
-    /** The numbered sensors among [seen]. */
+    val air get() = given[AIR]?.ifBlank { null } ?: plain(AIR)
+    /** The sensors among [seen] that can be named. */
     fun ids(seen: Set<Field>): List<String> = buildList {
         for (n in 1..10) if (listOf(Field.T, Field.RHS).any { it[n - 1] in seen }) add("temp$n")
         for (n in 1..10) if (listOf(Field.SOILM, Field.SOILT, Field.SOILC).any { it.getOrNull(n - 1) in seen }) add("soil$n")
         for ((kind, list) in listOf("leaf" to Field.LEAF, "leak" to Field.LEAK, "relay" to Field.RELAY)) list.forEachIndexed { i, f -> if (f in seen) add("$kind${i + 1}") }
+        if (Field.TAIR in seen || Field.RHAIR in seen) add(AIR)
     }
 }
 
@@ -39,7 +42,7 @@ object Places {
     /** The ones among [seen] the user can place. */
     fun ids(seen: Set<Field>) = all.filter { id -> owner.any { (f, o) -> o == id && f in seen } }
     /** Whether a front tile is about indoors. */
-    fun tile(key: String) = key == "in" || key == "airin" || indoors(key)
+    fun tile(key: String) = key == "in" || key == "airin" || key == Names.AIR || indoors(key)
 }
 
 /** Wind speed: the reading itself, or an average where a station sends only that. */
@@ -49,6 +52,8 @@ private fun s(label: String, slot: Int, f: Field, mark: Mark = Mark.LINE) = Seri
 private fun Readings.has(f: Field) = !last(f).isNaN()
 /** Beside an air graph: the air quality [index], where there is one, and the [mean] of 24 hours, which is what most of its limits are for. */
 private fun airNote(r: Readings, index: Field?, mean: Field, dec: Int = 1): String? = listOfNotNull(index?.takeIf { r.has(it) }?.let { "AQI ${r.last(it).toInt()}" }, mean.takeIf { r.has(it) }?.let { "24 h mean ${num(r.last(it), dec)}" }).joinToString().ifEmpty { null }
+/** The mean of the 24 hours before each reading, as the station's maker sends it. The same gray on every air graph. */
+private fun day(f: Field) = Series("24 h mean", { it.soft }, need = f, extra = true, noted = true) { it[f] }
 private val leakWords = listOf("OK", "leak", "offline"); private val switchWords = listOf("off", "on")
 
 /**
@@ -92,13 +97,13 @@ fun panels(seen: Set<Field>, today: java.time.LocalDate? = null): List<Panel> {
     }
     add("tin", "Indoor temperature", warm, F, 1, "in", s("Temperature", 1, Field.TIN), s("Feels like", 2, Field.FEELSIN), s("Dew point", 3, Field.DEWIN), least = 5f, limits = freezing)
     add("rhin", "Indoor humidity", Show.PLAIN, "%", 0, "in", s("Humidity", 1, Field.RHIN), from = 0f, to = 100f, limits = dampLimits)
-    add("pm25", "Fine particles, PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "air", s("Outdoor", 1, Field.PM25), from = 0f, least = 10f, limits = dustLimits) { airNote(it, Field.AQI, Field.PM25D) }
-    add("pm25in", "Indoor PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), from = 0f, least = 10f, limits = dustLimits) { airNote(it, Field.AQIN, Field.PM25IND) ?: airNote(it, Field.AQII, Field.PM25ID) }
-    add("pm10", "Indoor PM10", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), from = 0f, least = 10f, limits = coarseLimits) { airNote(it, Field.AQI10, Field.PM10IND) }
-    add("co2", "Indoor CO\u2082", Show.PLAIN, "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), least = 200f, limits = carbonLimits) { airNote(it, null, Field.CO2IND, 0) }
+    add("pm25", "Fine particles, PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "air", s("Outdoor", 1, Field.PM25), day(Field.PM25D), from = 0f, least = 10f, limits = dustLimits) { airNote(it, Field.AQI, Field.PM25D) }
+    add("pm25in", "Indoor PM2.5", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("Indoor", 2, Field.PM25IN), s("Indoor monitor", 3, Field.PM25I), day(if (Field.PM25IN in seen) Field.PM25IND else Field.PM25ID), from = 0f, least = 10f, limits = dustLimits) { airNote(it, Field.AQIN, Field.PM25IND) ?: airNote(it, Field.AQII, Field.PM25ID) }
+    add("pm10", "Indoor PM10", Show.PLAIN, "\u00B5g/m\u00B3", 1, "airin", s("PM10", 1, Field.PM10IN), day(Field.PM10IND), from = 0f, least = 10f, limits = coarseLimits) { airNote(it, Field.AQI10, Field.PM10IND) }
+    add("co2", "Indoor CO\u2082", Show.PLAIN, "ppm", 0, "airin", s("CO\u2082", 1, Field.CO2), day(Field.CO2IND), least = 200f, limits = carbonLimits) { airNote(it, null, Field.CO2IND, 0) }
     add("co2x", "CO\u2082 meter", Show.PLAIN, "ppm", 0, if (Places.indoors(Places.METER)) "airin" else "air", s("CO\u2082", 1, Field.CO2X), least = 200f, limits = if (Places.indoors(Places.METER)) carbonLimits else emptyList())
-    add("tair", "Air sensor temperature", warm, F, 1, "airin", s("Temperature", 1, Field.TAIR), least = 5f, limits = freezing)
-    add("rhair", "Air sensor humidity", Show.PLAIN, "%", 0, "airin", s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f, limits = dampLimits)
+    add("tair", "${Names.air} temperature", warm, F, 1, Names.AIR, s("Temperature", 1, Field.TAIR), least = 5f, limits = freezing)
+    add("rhair", "${Names.air} humidity", Show.PLAIN, "%", 0, Names.AIR, s("Humidity", 1, Field.RHAIR), from = 0f, to = 100f, limits = dampLimits)
     for (n in 1..10) {
         val name = Names.of("soil", n)
         add("sm$n", "$name moisture", Show.PLAIN, "%", 0, "soil$n", s("Moisture", 1, Field.SOILM[n - 1]), from = 0f, to = 100f)
@@ -143,17 +148,18 @@ fun tiles(r: Readings, seen: Set<Field>): List<Tile> = buildList {
     }
     room("in", "Indoor", Field.TIN, Field.RHIN)
     for (n in 1..10) room("temp$n", Names.of("temp", n), Field.T[n - 1], Field.RHS[n - 1])
-    // particles first, then carbon dioxide and what the air sensor itself reads; outdoors and indoors each on its own
+    // particles first, then carbon dioxide; outdoors and indoors each on its own
     fun air(key: String, name: String, pms: List<Pair<Field, Field>>, vararg carbon: Field) {
         val co2 = carbon.firstOrNull { it in seen }
         val pm = pms.firstOrNull { it.first in seen }
         if (pm != null) { val (dust, index) = pm; val q = r.last(index)
             add(Tile(key, name, if (!q.isNaN()) "AQI ${q.toInt()}" else if (r.has(dust)) num(r.last(dust), 0) else "-", if (co2 != null) "CO\u2082 ${num(r.last(co2), 0)}" else if (!q.isNaN() && r.has(dust)) "PM2.5 ${num(r.last(dust), 1)}" else "PM2.5", r[dust], 10f, "PM2.5, \u00B5g/m\u00B3")) }
         else if (co2 != null) add(Tile(key, name, num(r.last(co2), 0), "ppm CO\u2082", r[co2], 200f, "CO\u2082, ppm"))
-        else if (key == "airin") { if (any(Field.PM10IN)) add(Tile(key, name, num(r.last(Field.PM10IN), 0), "PM10", r[Field.PM10IN], 10f, "PM10, \u00B5g/m\u00B3")) else room(key, "Air sensor", Field.TAIR, Field.RHAIR) }
+        else if (key == "airin" && any(Field.PM10IN)) add(Tile(key, name, num(r.last(Field.PM10IN), 0), "PM10", r[Field.PM10IN], 10f, "PM10, \u00B5g/m\u00B3"))
     }
     air("air", "Air", listOf(Field.PM25 to Field.AQI), *(if (Places.indoors(Places.METER)) emptyArray() else arrayOf(Field.CO2X)))
     air("airin", "Indoor air", listOf(Field.PM25IN to Field.AQIN, Field.PM25I to Field.AQII), Field.CO2, *(if (Places.indoors(Places.METER)) arrayOf(Field.CO2X) else emptyArray()))
+    room(Names.AIR, Names.air, Field.TAIR, Field.RHAIR)          // it can hang in another room than the indoor one
     for (n in 1..10) {
         val m = Field.SOILM[n - 1]; val t = Field.SOILT[n - 1]; val c = Field.SOILC.getOrNull(n - 1); val name = Names.of("soil", n)
         val more = if (any(t)) "soil ${Show.TEMP(r.last(t))}" else "soil moisture"

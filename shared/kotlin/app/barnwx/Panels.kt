@@ -71,8 +71,8 @@ var themeChoice by mutableStateOf("auto")
 @Composable fun look(): Look = when { !isDark() -> lightLook; themeChoice == "oled" -> oledLook; else -> darkLook }
 
 enum class Mark { LINE, BAR, DOT }
-/** [need] is the sensor it comes from. An [extra] one is not named where it has no values. From [loose] on it is a guess, drawn as dots. */
-class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mark.LINE, val need: Field, val extra: Boolean = false, val loose: Long? = null, val get: (Readings) -> FloatArray)
+/** [need] is the sensor it comes from. An [extra] one is not named where it has no values. From [loose] on it is a guess, drawn as dots. The newest value of a [noted] one is in the note beside the title, so the legend only writes one for a picked time. */
+class Series(val label: String, val color: (Look) -> Color, val mark: Mark = Mark.LINE, val need: Field, val extra: Boolean = false, val loose: Long? = null, val noted: Boolean = false, val get: (Readings) -> FloatArray)
 
 /** One chart; the charts themselves are in Sensors.kt. [show] is what its values are, [unit] what is written beside the title. [words] names the values 0, 1, 2 of a sensor that reports a state. [from] and [to] fix the scale's ends; [least] is the smallest top or span, so a flat line does not fill the panel with noise. */
 class Panel(val id: String, val title: String, val show: Show, val unit: String, val dec: Int, val series: List<Series>, val tiles: List<String>, val from: Float?, val to: Float?, val least: Float,
@@ -146,7 +146,7 @@ fun PanelView(whole: Panel, r: Readings, cursor: MutableState<Long?>, modifier: 
                 Legend(hide, q.label, names) { Row(verticalAlignment = Alignment.CenterVertically) {
                     Canvas(Modifier.size(8.dp)) { drawCircle(q.color(c)) }
                     Text(" ${q.label} ", color = c.soft, fontSize = 12.sp)
-                    Text(p.text(v), color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    if (!q.noted || i >= 0) Text(p.text(v), color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 } }
             }
             near.forEach { l -> val col = l.tone.ink(); Legend(hide, l.name, names + near.map { it.name }) { Row(verticalAlignment = Alignment.CenterVertically) {
